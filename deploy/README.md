@@ -18,6 +18,16 @@ as demais rotas para o Next.js.
 A homologação usa projeto, banco, número da Uazapi, secrets e bucket R2
 exclusivos. Nunca copie dados de produção para esse ambiente.
 
+Defina `IMAGE_REPOSITORY` no servidor usando somente letras minúsculas. Para
+este repositório:
+
+```dotenv
+IMAGE_REPOSITORY=zeracc/pacec
+```
+
+O nome visível do repositório GitHub pode continuar `PACEC`; a restrição de
+minúsculas pertence apenas ao caminho das imagens OCI no GHCR.
+
 ```bash
 docker compose \
   -p pacec-staging \

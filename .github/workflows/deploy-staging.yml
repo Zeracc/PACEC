@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: staging
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Validate required deployment configuration
         env:
           STAGING_HOST: ${{ secrets.STAGING_HOST }}
