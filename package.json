@@ -27,6 +27,7 @@
     "db:test:deploy": "bun run --filter @pacec/database test:deploy",
     "test:database": "bun run db:test:deploy && bun run --filter @pacec/database test:integration",
     "test:auth": "bun run db:test:deploy && bun run --filter @pacec/api test:auth",
+    "test:platform": "bun run --filter @pacec/api test:platform",
     "test:whatsapp": "bun run db:test:deploy && bun run --filter @pacec/api test:whatsapp",
     "test:commercial": "bun run db:test:deploy && bun run --filter @pacec/api test:commercial",
     "test:worker": "bun run db:test:deploy && bun run --filter @pacec/worker test:integration",
