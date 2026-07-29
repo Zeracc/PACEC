@@ -9,6 +9,7 @@
     "lint": "eslint src",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:auth": "bun test src/auth/auth.integration.test.ts",
+    "test:platform": "bun test src/platform/*.test.ts",
     "test:whatsapp": "bun test src/whatsapp/*.test.ts",
     "test:commercial": "bun test src/qualification/*.test.ts"
   },
