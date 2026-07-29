@@ -1,0 +1,22 @@
+{
+  "name": "@pacec/worker",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "bun --env-file=../../.env --watch src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "bun dist/main.js",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:integration": "bun test src/*.integration.test.ts"
+  },
+  "dependencies": {
+    "@pacec/config": "workspace:*",
+    "@pacec/contracts": "workspace:*",
+    "@pacec/database": "workspace:*",
+    "@pacec/logger": "workspace:*",
+    "dotenv": "^16.6.1",
+    "zod": "^3.24.2"
+  }
+}

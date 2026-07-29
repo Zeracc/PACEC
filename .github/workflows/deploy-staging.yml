@@ -1,0 +1,43 @@
+name: Deploy staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Immutable image tag produced by CI
+        required: true
+
+concurrency:
+  group: pacec-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate required deployment configuration
+        env:
+          STAGING_HOST: ${{ secrets.STAGING_HOST }}
+          STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+        run: |
+          test -n "$STAGING_HOST"
+          test -n "$STAGING_SSH_KEY"
+      - name: Configure SSH
+        env:
+          STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          STAGING_HOST_KEY: ${{ secrets.STAGING_HOST_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s' "$STAGING_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$STAGING_HOST_KEY" > ~/.ssh/known_hosts
+      - name: Deploy immutable version and verify health
+        env:
+          STAGING_HOST: ${{ secrets.STAGING_HOST }}
+          STAGING_USER: ${{ secrets.STAGING_USER }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          ssh "$STAGING_USER@$STAGING_HOST" \
+            "cd /opt/pacec && IMAGE_TAG='$IMAGE_TAG' ./scripts/deploy-staging.sh"

@@ -1,0 +1,58 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+
+import { AppController } from './app.controller.js';
+import { AuthController } from './auth/auth.controller.js';
+import { AuthService } from './auth/auth.service.js';
+import { AuthenticationGuard, AuthorizationGuard } from './auth/guards.js';
+import { PasswordService } from './auth/password.service.js';
+import { TokenService } from './auth/token.service.js';
+import { CommercialSettingsController } from './commercial/settings.controller.js';
+import { CommercialSettingsService } from './commercial/settings.service.js';
+import { ComplianceController } from './compliance/compliance.controller.js';
+import { ComplianceService } from './compliance/compliance.service.js';
+import { ConversationsController } from './conversations/conversations.controller.js';
+import { ConversationsService } from './conversations/conversations.service.js';
+import { DashboardController } from './dashboard/dashboard.controller.js';
+import { DashboardService } from './dashboard/dashboard.service.js';
+import { FollowUpsController } from './followups/followups.controller.js';
+import { FollowUpsService } from './followups/followups.service.js';
+import { LeadsController } from './leads/leads.controller.js';
+import { LeadsService } from './leads/leads.service.js';
+import { NotificationsController } from './notifications/notifications.controller.js';
+import { NotificationsService } from './notifications/notifications.service.js';
+import { UsersController } from './users/users.controller.js';
+import { UsersService } from './users/users.service.js';
+import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
+
+@Module({
+  imports: [WhatsAppModule],
+  controllers: [
+    AppController,
+    AuthController,
+    CommercialSettingsController,
+    ComplianceController,
+    ConversationsController,
+    DashboardController,
+    FollowUpsController,
+    LeadsController,
+    NotificationsController,
+    UsersController,
+  ],
+  providers: [
+    AuthService,
+    CommercialSettingsService,
+    ComplianceService,
+    ConversationsService,
+    DashboardService,
+    FollowUpsService,
+    LeadsService,
+    NotificationsService,
+    PasswordService,
+    TokenService,
+    UsersService,
+    { provide: APP_GUARD, useClass: AuthenticationGuard },
+    { provide: APP_GUARD, useClass: AuthorizationGuard },
+  ],
+})
+export class AppModule {}

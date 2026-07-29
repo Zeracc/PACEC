@@ -1,0 +1,58 @@
+{
+  "name": "pacec",
+  "private": true,
+  "packageManager": "bun@1.3.14",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "prepare": "husky",
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "typecheck": "turbo typecheck",
+    "check": "bun run lint && bun run typecheck && bun run build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:up": "docker compose up -d postgres postgres-test",
+    "db:down": "docker compose down",
+    "db:generate": "bun run --filter @pacec/database generate",
+    "db:migrate": "bun run --filter @pacec/database migrate:dev",
+    "db:deploy": "bun run --filter @pacec/database migrate:deploy",
+    "db:seed": "bun run --filter @pacec/database seed",
+    "pilot:configure": "bun run --filter @pacec/database pilot:configure",
+    "db:reset": "bun run --filter @pacec/database reset",
+    "db:test:reset": "bun run --filter @pacec/database test:reset",
+    "db:test:deploy": "bun run --filter @pacec/database test:deploy",
+    "test:database": "bun run db:test:deploy && bun run --filter @pacec/database test:integration",
+    "test:auth": "bun run db:test:deploy && bun run --filter @pacec/api test:auth",
+    "test:whatsapp": "bun run db:test:deploy && bun run --filter @pacec/api test:whatsapp",
+    "test:commercial": "bun run db:test:deploy && bun run --filter @pacec/api test:commercial",
+    "test:worker": "bun run db:test:deploy && bun run --filter @pacec/worker test:integration",
+    "lint-staged": "lint-staged",
+    "commitlint": "commitlint",
+    "postinstall": "bun run db:generate"
+  },
+  "lint-staged": {
+    "*.{js,mjs,cjs,ts,tsx}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml}": "prettier --write"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.20.0",
+    "@commitlint/cli": "^19.0.0",
+    "@commitlint/config-conventional": "^19.0.0",
+    "@types/bun": "latest",
+    "eslint": "^9.20.0",
+    "eslint-plugin-simple-import-sort": "^12.1.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.0.0",
+    "prettier": "latest",
+    "turbo": "latest",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "latest"
+  }
+}

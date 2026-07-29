@@ -1,0 +1,311 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  createRepositories,
+  getPrismaClient,
+  withTransaction,
+} from '@pacec/database';
+
+import type { AuthenticatedUser } from '../auth/types.js';
+
+@Injectable()
+export class ConversationsService {
+  list(user: AuthenticatedUser, query: Record<string, string | undefined>) {
+    return createRepositories(getPrismaClient()).conversations.list(
+      { organizationId: user.organizationId },
+      {
+        search: query.search?.trim(),
+        status: ['OPEN', 'PENDING', 'CLOSED'].includes(query.status ?? '')
+          ? (query.status as 'OPEN' | 'PENDING' | 'CLOSED')
+          : undefined,
+        assignedUserId: query.assignedUserId,
+        automationState: query.automationState,
+        page: this.integer(query.page, 1),
+        pageSize: this.integer(query.pageSize, 30, 100),
+      },
+    );
+  }
+
+  async details(user: AuthenticatedUser, id: string) {
+    const repositories = createRepositories(getPrismaClient());
+    const scope = { organizationId: user.organizationId };
+    const conversation = await repositories.conversations.details(scope, id);
+    if (!conversation) throw new NotFoundException('Conversation not found.');
+    await repositories.conversations.markRead(scope, id);
+    return conversation;
+  }
+
+  async sendMessage(
+    currentUser: AuthenticatedUser,
+    conversationId: string,
+    input: { text?: string; clientMessageId?: string },
+  ) {
+    const text = input.text?.trim();
+    if (!text || text.length > 4_096) {
+      throw new BadRequestException(
+        'Message text must contain 1 to 4096 characters.',
+      );
+    }
+    const clientMessageId = input.clientMessageId?.trim() || randomUUID();
+
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const existingMessage = await repositories.messages.findByClientMessageId(
+        scope,
+        clientMessageId,
+      );
+      if (existingMessage) {
+        return {
+          id: existingMessage.id,
+          clientMessageId,
+          status: existingMessage.status,
+          createdAt: existingMessage.createdAt,
+        };
+      }
+      const conversation = await repositories.conversations.findByIdWithDetails(
+        scope,
+        conversationId,
+      );
+      if (!conversation) throw new NotFoundException('Conversation not found.');
+      if (!conversation.whatsappInstance?.isActive) {
+        throw new BadRequestException('WhatsApp instance is not active.');
+      }
+      if (conversation.contact.optedOutAt) {
+        throw new BadRequestException('Contact opted out of messages.');
+      }
+
+      const message = await repositories.messages.create(scope, {
+        conversationId,
+        whatsappInstanceId: conversation.whatsappInstance.id,
+        createdByUserId: currentUser.id,
+        clientMessageId,
+        direction: 'OUTBOUND',
+        type: 'TEXT',
+        status: 'QUEUED',
+        content: text,
+      });
+      await repositories.outbox.enqueue(scope, {
+        type: 'WHATSAPP_SEND_TEXT',
+        conversationId,
+        messageId: message.id,
+        payload: {
+          organizationId: currentUser.organizationId,
+          messageId: message.id,
+          clientMessageId,
+          recipientPhone: conversation.contact.phone,
+          text,
+          provider: conversation.whatsappInstance.provider,
+          externalInstanceId: conversation.whatsappInstance.externalInstanceId,
+        },
+      });
+      await repositories.conversations.updateLastMessage(
+        scope,
+        conversationId,
+        message.createdAt,
+      );
+      return {
+        id: message.id,
+        clientMessageId,
+        status: message.status,
+        createdAt: message.createdAt,
+      };
+    });
+  }
+
+  async retryDeadLetter(
+    currentUser: AuthenticatedUser,
+    outboxMessageId: string,
+  ) {
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const result = await repositories.outbox.requeue(scope, outboxMessageId);
+      if (!result.count) throw new NotFoundException('Dead letter not found.');
+      await repositories.auditLogs.record(scope, {
+        userId: currentUser.id,
+        entityType: 'OutboxMessage',
+        entityId: outboxMessageId,
+        action: 'OUTBOX_REQUEUED',
+      });
+      return { requeued: true };
+    });
+  }
+
+  async assume(currentUser: AuthenticatedUser, id: string) {
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const conversation = await repositories.conversations.findById(scope, id);
+      if (!conversation) throw new NotFoundException('Conversation not found.');
+      await repositories.conversations.assign(scope, id, currentUser.id);
+      await repositories.conversations.transitionAutomation(
+        scope,
+        id,
+        'WAITING_HUMAN',
+        { userId: currentUser.id, reason: 'ASSUMED_BY_AGENT' },
+      );
+      await repositories.conversations.requestHuman(
+        scope,
+        id,
+        'ASSUMED_BY_AGENT',
+        currentUser.id,
+      );
+      await repositories.followUps.cancelPendingForConversation(
+        scope,
+        id,
+        'ASSUMED_BY_AGENT',
+      );
+      if (conversation.leadId) {
+        await repositories.leads.update(scope, conversation.leadId, {
+          nextActionAt: null,
+        });
+      }
+      await repositories.auditLogs.record(scope, {
+        userId: currentUser.id,
+        entityType: 'Conversation',
+        entityId: id,
+        action: 'CONVERSATION_ASSUMED',
+        before: { assignedUserId: conversation.assignedUserId },
+        after: { assignedUserId: currentUser.id },
+      });
+      return {
+        assignedUserId: currentUser.id,
+        automationState: 'WAITING_HUMAN',
+      };
+    });
+  }
+
+  async setAutomation(
+    currentUser: AuthenticatedUser,
+    id: string,
+    paused: boolean,
+    reason?: string,
+  ) {
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const conversation = await repositories.conversations.findById(scope, id);
+      if (!conversation) throw new NotFoundException('Conversation not found.');
+      if (paused) {
+        await repositories.conversations.transitionAutomation(
+          scope,
+          id,
+          'PAUSED',
+          { userId: currentUser.id, reason: reason ?? 'MANUAL_PAUSE' },
+        );
+        await repositories.conversations.pauseAutomation(scope, id, {
+          userId: currentUser.id,
+          reason,
+        });
+        await repositories.followUps.cancelPendingForConversation(
+          scope,
+          id,
+          'AUTOMATION_PAUSED',
+        );
+        if (conversation.leadId) {
+          await repositories.leads.update(scope, conversation.leadId, {
+            nextActionAt: null,
+          });
+        }
+      } else {
+        const transition = await repositories.conversations.lastStateTransition(
+          scope,
+          id,
+        );
+        const resumeState =
+          transition?.toState === 'PAUSED' &&
+          !['PAUSED', 'WAITING_HUMAN', 'CLOSED'].includes(transition.fromState)
+            ? transition.fromState
+            : 'AWAITING_SERVICE';
+        await repositories.conversations.resumeAutomation(
+          scope,
+          id,
+          resumeState,
+        );
+        await repositories.conversations.transitionAutomation(
+          scope,
+          id,
+          resumeState,
+          { userId: currentUser.id, reason: 'MANUAL_RESUME' },
+        );
+      }
+      await repositories.auditLogs.record(scope, {
+        userId: currentUser.id,
+        entityType: 'Conversation',
+        entityId: id,
+        action: paused ? 'AUTOMATION_PAUSED' : 'AUTOMATION_RESUMED',
+        after: { reason },
+      });
+      return { paused };
+    });
+  }
+
+  async addNote(
+    currentUser: AuthenticatedUser,
+    conversationId: string,
+    content?: string,
+  ) {
+    const normalized = content?.trim();
+    if (!normalized || normalized.length > 5_000) {
+      throw new BadRequestException('Note must contain 1 to 5000 characters.');
+    }
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const conversation = await repositories.conversations.findById(
+        scope,
+        conversationId,
+      );
+      if (!conversation) throw new NotFoundException('Conversation not found.');
+      return repositories.conversations.addNote(scope, {
+        conversationId,
+        leadId: conversation.leadId ?? undefined,
+        authorId: currentUser.id,
+        content: normalized,
+      });
+    });
+  }
+
+  async editNote(
+    currentUser: AuthenticatedUser,
+    noteId: string,
+    content?: string,
+  ) {
+    const normalized = content?.trim();
+    if (!normalized || normalized.length > 5_000) {
+      throw new BadRequestException('Note must contain 1 to 5000 characters.');
+    }
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const note = await repositories.conversations.findNote(scope, noteId);
+      if (!note) throw new NotFoundException('Note not found.');
+      if (
+        note.authorId !== currentUser.id &&
+        !['OWNER', 'ADMIN'].includes(currentUser.role)
+      ) {
+        throw new BadRequestException('Only the author can edit this note.');
+      }
+      const updated = await repositories.conversations.editNote(
+        scope,
+        noteId,
+        currentUser.id,
+        normalized,
+      );
+      await repositories.auditLogs.record(scope, {
+        userId: currentUser.id,
+        entityType: 'InternalNote',
+        entityId: noteId,
+        action: 'INTERNAL_NOTE_EDITED',
+      });
+      return updated;
+    });
+  }
+
+  private integer(value: string | undefined, fallback: number, max = 10_000) {
+    const number = Number.parseInt(value ?? '', 10);
+    return Number.isFinite(number)
+      ? Math.min(max, Math.max(1, number))
+      : fallback;
+  }
+}

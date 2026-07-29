@@ -1,0 +1,88 @@
+import { Module } from '@nestjs/common';
+import type { WhatsAppProvider } from '@pacec/contracts';
+
+import { loadApiEnvironment } from '../config/env.js';
+import { QualificationEngine } from '../qualification/qualification.engine.js';
+import { MessageTemplateFactory } from '../qualification/template.factory.js';
+import { MediaController } from './media.controller.js';
+import { MediaStorageService } from './media-storage.service.js';
+import { MockWhatsAppProvider } from './mock.provider.js';
+import { UazapiHttpClient } from './uazapi.http-client.js';
+import { UazapiWhatsAppProvider } from './uazapi.provider.js';
+import { UazapiWebhookController } from './uazapi-webhook.controller.js';
+import { WebhookIngestionService } from './webhook-ingestion.service.js';
+import { WebhookMetricsService } from './webhook-metrics.service.js';
+import { WebhookProcessingService } from './webhook-processing.service.js';
+import { WHATSAPP_PROVIDER } from './whatsapp.tokens.js';
+
+export { WHATSAPP_PROVIDER } from './whatsapp.tokens.js';
+
+export function selectWhatsAppProvider(
+  providerName: 'mock' | 'uazapi',
+  mockProvider: MockWhatsAppProvider,
+  uazapiProvider: UazapiWhatsAppProvider,
+): WhatsAppProvider {
+  switch (providerName) {
+    case 'mock':
+      return mockProvider;
+    case 'uazapi':
+      return uazapiProvider;
+  }
+}
+
+@Module({
+  controllers: [MediaController, UazapiWebhookController],
+  providers: [
+    WebhookIngestionService,
+    WebhookMetricsService,
+    WebhookProcessingService,
+    QualificationEngine,
+    MessageTemplateFactory,
+    MediaStorageService,
+    {
+      provide: MockWhatsAppProvider,
+      useFactory: () =>
+        new MockWhatsAppProvider(
+          loadApiEnvironment().MOCK_WHATSAPP_WEBHOOK_SECRET,
+        ),
+    },
+    {
+      provide: UazapiHttpClient,
+      useFactory: () => {
+        const environment = loadApiEnvironment();
+        return new UazapiHttpClient({
+          baseUrl: environment.UAZAPI_BASE_URL ?? 'http://localhost',
+          token: environment.UAZAPI_TOKEN ?? '',
+          timeoutMs: environment.UAZAPI_TIMEOUT_MS,
+          maxRetries: environment.UAZAPI_MAX_RETRIES,
+        });
+      },
+    },
+    {
+      provide: UazapiWhatsAppProvider,
+      useFactory: (client: UazapiHttpClient) => {
+        const environment = loadApiEnvironment();
+        return new UazapiWhatsAppProvider(client, {
+          instanceId: environment.UAZAPI_INSTANCE_ID ?? '',
+          webhookSecret: environment.UAZAPI_WEBHOOK_SECRET ?? '',
+        });
+      },
+      inject: [UazapiHttpClient],
+    },
+    {
+      provide: WHATSAPP_PROVIDER,
+      useFactory: (
+        mockProvider: MockWhatsAppProvider,
+        uazapiProvider: UazapiWhatsAppProvider,
+      ) =>
+        selectWhatsAppProvider(
+          loadApiEnvironment().WHATSAPP_PROVIDER,
+          mockProvider,
+          uazapiProvider,
+        ),
+      inject: [MockWhatsAppProvider, UazapiWhatsAppProvider],
+    },
+  ],
+  exports: [WHATSAPP_PROVIDER],
+})
+export class WhatsAppModule {}
