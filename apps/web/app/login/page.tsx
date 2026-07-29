@@ -1,0 +1,85 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { type FormEvent, useState } from 'react';
+
+import { api, jsonBody } from '../../src/lib/api';
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setLoading(true);
+    setError('');
+    try {
+      await api('/auth/login', {
+        method: 'POST',
+        ...jsonBody({
+          email: form.get('email'),
+          password: form.get('password'),
+        }),
+      });
+      router.replace('/dashboard');
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : 'Não foi possível entrar.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="login-page">
+      <section className="login-aside">
+        <div className="brand brand-light">
+          <span className="brand-mark">P</span>
+          <strong>PACEC</strong>
+        </div>
+        <div>
+          <p className="eyebrow">Atendimento que avança</p>
+          <h1>Transforme conversas em oportunidades organizadas.</h1>
+          <p>
+            Qualificação, atendimento e acompanhamento comercial em um só fluxo.
+          </p>
+        </div>
+        <small>Seguro, rastreável e feito para escritórios contábeis.</small>
+      </section>
+      <section className="login-panel">
+        <form className="login-form" onSubmit={submit}>
+          <p className="eyebrow">Bem-vindo</p>
+          <h2>Acesse seu painel</h2>
+          <p className="muted">Use as credenciais da sua organização.</p>
+          <label>
+            E-mail
+            <input
+              autoComplete="email"
+              name="email"
+              placeholder="voce@escritorio.com.br"
+              required
+              type="email"
+            />
+          </label>
+          <label>
+            Senha
+            <input
+              autoComplete="current-password"
+              minLength={8}
+              name="password"
+              required
+              type="password"
+            />
+          </label>
+          {error && <p className="form-error">{error}</p>}
+          <button className="primary-button" disabled={loading} type="submit">
+            {loading ? 'Entrando…' : 'Entrar'}
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}

@@ -1,0 +1,56 @@
+services:
+  postgres:
+    container_name: pacec-staging-postgres
+    environment:
+      POSTGRES_DB: pacec_staging
+      POSTGRES_USER: pacec_staging
+      POSTGRES_PASSWORD: ${STAGING_POSTGRES_PASSWORD:?Set STAGING_POSTGRES_PASSWORD}
+    ports: []
+    volumes:
+      - pacec_staging_postgres_data:/var/lib/postgresql/data
+
+  postgres-test:
+    profiles: ['disabled']
+
+  api:
+    image: ghcr.io/${IMAGE_REPOSITORY:?Set IMAGE_REPOSITORY}/api:${IMAGE_TAG:?Set IMAGE_TAG}
+    environment:
+      NODE_ENV: staging
+      DATABASE_URL: postgresql://pacec_staging:${STAGING_POSTGRES_PASSWORD}@postgres:5432/pacec_staging?schema=public
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY}
+      COOKIE_SECURE: 'true'
+      CORS_ORIGINS: ${STAGING_ORIGIN:?Set STAGING_ORIGIN}
+      TRUST_PROXY: 'true'
+      WHATSAPP_PROVIDER: uazapi
+      UAZAPI_BASE_URL: ${UAZAPI_BASE_URL:?Set UAZAPI_BASE_URL}
+      UAZAPI_TOKEN: ${UAZAPI_TOKEN:?Set UAZAPI_TOKEN}
+      UAZAPI_INSTANCE_ID: ${UAZAPI_INSTANCE_ID:?Set UAZAPI_INSTANCE_ID}
+      UAZAPI_WEBHOOK_SECRET: ${UAZAPI_WEBHOOK_SECRET:?Set UAZAPI_WEBHOOK_SECRET}
+      STORAGE_PROVIDER: r2
+      R2_ENDPOINT: ${R2_ENDPOINT:?Set R2_ENDPOINT}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?Set R2_ACCESS_KEY_ID}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?Set R2_SECRET_ACCESS_KEY}
+      R2_BUCKET: ${R2_BUCKET_STAGING:?Set R2_BUCKET_STAGING}
+
+  worker:
+    image: ghcr.io/${IMAGE_REPOSITORY}/worker:${IMAGE_TAG}
+    environment:
+      NODE_ENV: staging
+      DATABASE_URL: postgresql://pacec_staging:${STAGING_POSTGRES_PASSWORD}@postgres:5432/pacec_staging?schema=public
+      WHATSAPP_PROVIDER: uazapi
+      UAZAPI_BASE_URL: ${UAZAPI_BASE_URL}
+      UAZAPI_TOKEN: ${UAZAPI_TOKEN}
+
+  web:
+    image: ghcr.io/${IMAGE_REPOSITORY}/web:${IMAGE_TAG}
+    environment:
+      NODE_ENV: staging
+      NEXT_PUBLIC_API_URL: /api
+
+  proxy:
+    ports:
+      - '8080:8080'
+
+volumes:
+  pacec_staging_postgres_data:

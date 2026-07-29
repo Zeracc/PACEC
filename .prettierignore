@@ -1,0 +1,6 @@
+node_modules
+.next
+dist
+.turbo
+apps/web/next-env.d.ts
+packages/database/generated

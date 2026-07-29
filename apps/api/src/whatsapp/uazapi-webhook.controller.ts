@@ -1,0 +1,72 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  HttpCode,
+  Param,
+  Post,
+  UnauthorizedException,
+} from '@nestjs/common';
+import {
+  ApiBody,
+  ApiOperation,
+  ApiParam,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+
+import { Public } from '../auth/decorators.js';
+import { UazapiError } from './uazapi.error.js';
+import { UazapiWhatsAppProvider } from './uazapi.provider.js';
+import { WebhookIngestionService } from './webhook-ingestion.service.js';
+
+@ApiTags('webhooks')
+@Controller('webhooks/whatsapp/uazapi')
+export class UazapiWebhookController {
+  constructor(
+    private readonly provider: UazapiWhatsAppProvider,
+    private readonly ingestion: WebhookIngestionService,
+  ) {}
+
+  @Public()
+  @Post(':instanceId/:secret')
+  @HttpCode(202)
+  @ApiOperation({ summary: 'Recebe e normaliza um evento Uazapi' })
+  @ApiParam({
+    name: 'instanceId',
+    required: true,
+    description: 'Identificador externo da instância Uazapi.',
+  })
+  @ApiParam({
+    name: 'secret',
+    required: true,
+    description: 'Segredo local configurado em UAZAPI_WEBHOOK_SECRET.',
+  })
+  @ApiBody({
+    description: 'Payload original entregue pela Uazapi.',
+    schema: { type: 'object', additionalProperties: true },
+  })
+  @ApiResponse({ status: 202, description: 'Evento recebido e normalizado.' })
+  @ApiResponse({ status: 401, description: 'Segredo de webhook inválido.' })
+  async receive(
+    @Body() payload: unknown,
+    @Param('instanceId') instanceId: string,
+    @Param('secret') signature?: string,
+  ) {
+    if (!(await this.provider.verifyWebhook({ signature }))) {
+      throw new UnauthorizedException('Invalid webhook signature.');
+    }
+
+    try {
+      return await this.ingestion.accept(
+        instanceId,
+        await this.provider.normalizeWebhook(payload),
+      );
+    } catch (error) {
+      if (error instanceof UazapiError) {
+        throw new BadRequestException('Invalid Uazapi webhook payload.');
+      }
+      throw error;
+    }
+  }
+}

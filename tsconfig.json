@@ -1,0 +1,14 @@
+{
+  "extends": "@pacec/typescript-config/base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@pacec/contracts": ["packages/contracts/src/index.ts"],
+      "@pacec/config": ["packages/config/src/index.ts"],
+      "@pacec/database": ["packages/database/src/index.ts"],
+      "@pacec/logger": ["packages/logger/src/index.ts"],
+      "@pacec/ui": ["packages/ui/src/index.ts"]
+    }
+  },
+  "files": []
+}

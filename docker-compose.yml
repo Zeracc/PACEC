@@ -1,0 +1,108 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: pacec-postgres
+    environment:
+      POSTGRES_DB: pacec
+      POSTGRES_USER: pacec
+      POSTGRES_PASSWORD: pacec
+    ports:
+      - '5432:5432'
+    volumes:
+      - pacec_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pacec -d pacec']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres-test:
+    image: postgres:17-alpine
+    container_name: pacec-postgres-test
+    environment:
+      POSTGRES_DB: pacec_test
+      POSTGRES_USER: pacec
+      POSTGRES_PASSWORD: pacec
+    ports:
+      - '5433:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pacec -d pacec_test']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    profiles: ['full']
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      NODE_ENV: development
+      API_PORT: 3001
+      DATABASE_URL: postgresql://pacec:pacec@postgres:5432/pacec?schema=public
+      JWT_SECRET: ${JWT_SECRET:-local-compose-secret-with-at-least-32-characters}
+      COOKIE_SECURE: 'false'
+      CORS_ORIGINS: http://localhost:8080
+      TRUST_PROXY: 'true'
+      WHATSAPP_PROVIDER: mock
+      MOCK_WHATSAPP_WEBHOOK_SECRET: ${MOCK_WHATSAPP_WEBHOOK_SECRET:-local-mock-webhook-secret}
+      STORAGE_PROVIDER: disabled
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    profiles: ['full']
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://pacec:pacec@postgres:5432/pacec?schema=public
+      WHATSAPP_PROVIDER: mock
+      WORKER_POLL_INTERVAL_MS: 5000
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    profiles: ['full']
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: /api
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  proxy:
+    profiles: ['full']
+    image: nginx:1.27-alpine
+    ports:
+      - '8080:8080'
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8080/api/health']
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  pacec_postgres_data:
