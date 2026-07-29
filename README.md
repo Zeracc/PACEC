@@ -15,7 +15,6 @@ etapa pendente.
 <img width="1913" height="908" alt="image" src="https://github.com/user-attachments/assets/d22bca5c-a391-473f-bde1-543c3dcf0b90" />
 <img width="1916" height="909" alt="image" src="https://github.com/user-attachments/assets/d5cf3de9-eddb-42e6-ab55-357482cf205f" />
 
-
 ## O que o MVP já implementa
 
 - autenticação, papéis de acesso e isolamento por organização;
