@@ -1,0 +1,54 @@
+# Local pilot overlay: real Uazapi, isolated persistent database and optional R2.
+# Use together with docker-compose.yml and the project name "pacec-pilot".
+services:
+  postgres:
+    container_name: pacec-pilot-postgres
+    environment:
+      POSTGRES_DB: pacec_pilot
+      POSTGRES_USER: pacec_pilot
+      POSTGRES_PASSWORD: ${PILOT_POSTGRES_PASSWORD:?Set PILOT_POSTGRES_PASSWORD}
+    ports: !override
+      - '127.0.0.1:${PILOT_POSTGRES_PORT:-5442}:5432'
+    volumes: !override
+      - pacec_pilot_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pacec_pilot -d pacec_pilot']
+
+  postgres-test:
+    profiles: ['disabled']
+
+  api:
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: staging
+      DATABASE_URL: postgresql://pacec_pilot:${PILOT_POSTGRES_PASSWORD}@postgres:5432/pacec_pilot?schema=public
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY}
+      COOKIE_SECURE: ${PILOT_COOKIE_SECURE:-false}
+      CORS_ORIGINS: ${PILOT_ORIGIN:-http://localhost:8080}
+      TRUST_PROXY: 'true'
+      WHATSAPP_PROVIDER: uazapi
+      UAZAPI_BASE_URL: ${UAZAPI_BASE_URL:?Set UAZAPI_BASE_URL}
+      UAZAPI_TOKEN: ${UAZAPI_TOKEN:?Set UAZAPI_TOKEN}
+      UAZAPI_INSTANCE_ID: ${UAZAPI_INSTANCE_ID:?Set UAZAPI_INSTANCE_ID}
+      UAZAPI_WEBHOOK_SECRET: ${UAZAPI_WEBHOOK_SECRET:?Set UAZAPI_WEBHOOK_SECRET}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-disabled}
+
+  worker:
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: staging
+      DATABASE_URL: postgresql://pacec_pilot:${PILOT_POSTGRES_PASSWORD}@postgres:5432/pacec_pilot?schema=public
+      WORKER_HEALTH_FILE: /tmp/pacec-worker-ready
+      WHATSAPP_PROVIDER: uazapi
+      UAZAPI_BASE_URL: ${UAZAPI_BASE_URL}
+      UAZAPI_TOKEN: ${UAZAPI_TOKEN}
+
+  proxy:
+    ports: !override
+      - '127.0.0.1:${PILOT_HTTP_PORT:-8080}:8080'
+
+volumes:
+  pacec_pilot_postgres_data:

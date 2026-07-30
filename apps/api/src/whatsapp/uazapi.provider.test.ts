@@ -130,6 +130,69 @@ describe('UazapiWhatsAppProvider integration', () => {
     ).toBe(true);
   });
 
+  test('normalizes the EventType payload delivered by Uazapi v2.1', async () => {
+    const event = await createProvider(
+      'http://localhost:9999',
+    ).normalizeWebhook({
+      BaseUrl: 'https://free.uazapi.com',
+      EventType: 'messages',
+      instanceName: 'pilot-instance',
+      message: {
+        chatid: '5511988887777@s.whatsapp.net',
+        content: 'Quero conhecer os serviços',
+        fromMe: false,
+        id: 'internal-message-row',
+        messageTimestamp: 1_784_000_000_000,
+        messageType: 'Conversation',
+        messageid: 'provider-message-v21',
+        senderName: 'Contato piloto',
+        type: 'text',
+        wasSentByApi: false,
+      },
+    });
+
+    expect(event).toMatchObject({
+      provider: 'uazapi',
+      providerInstanceId: 'uazapi-instance-42',
+      externalEventId: 'uazapi-instance-42:messages:provider-message-v21',
+      type: 'message.received',
+      senderPhone: '5511988887777',
+      providerMessageId: 'provider-message-v21',
+      text: 'Quero conhecer os serviços',
+      senderName: 'Contato piloto',
+    });
+  });
+
+  test('normalizes the nested messages_update payload delivered by Uazapi v2.1', async () => {
+    const event = await createProvider(
+      'http://localhost:9999',
+    ).normalizeWebhook({
+      EventType: 'messages_update',
+      event: {
+        Chat: '5511988887777@s.whatsapp.net',
+        IsFromMe: false,
+        MessageIDs: ['provider-message-status-v21'],
+        Sender: '5511988887777@s.whatsapp.net',
+        Timestamp: 1_785_376_325,
+        Type: 'Delivered',
+        chatid: '5511988887777@s.whatsapp.net',
+      },
+      instanceName: 'pilot-instance',
+      state: 'delivered',
+    });
+
+    expect(event).toMatchObject({
+      provider: 'uazapi',
+      providerInstanceId: 'uazapi-instance-42',
+      externalEventId:
+        'uazapi-instance-42:messages_update:provider-message-status-v21',
+      type: 'message.delivered',
+      senderPhone: '5511988887777',
+      providerMessageId: 'provider-message-status-v21',
+    });
+    expect(event.occurredAt.getUTCFullYear()).toBeGreaterThan(2020);
+  });
+
   test('accepts a valid incoming webhook through the receiver route controller', async () => {
     const ingestion = {
       accept: async (
