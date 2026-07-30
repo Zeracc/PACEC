@@ -12,6 +12,18 @@ export type RequestWithContext = Request & {
   user?: { id: string; organizationId: string };
 };
 
+const uazapiWebhookSecretPattern =
+  /(\/webhooks\/whatsapp\/uazapi\/[^/?#]+\/)[^/?#]+/;
+
+/**
+ * Prevents the URL-based Uazapi webhook secret from reaching application logs.
+ * Keep this at the logging boundary because Express exposes route parameters
+ * through request.path before the controller can validate them.
+ */
+export function safeRequestPath(path: string) {
+  return path.replace(uazapiWebhookSecretPattern, '$1[REDACTED]');
+}
+
 export function requestContextMiddleware(
   request: Request,
   response: Response,
@@ -32,7 +44,7 @@ export function requestContextMiddleware(
       organizationId: contextualRequest.user?.organizationId,
       userId: contextualRequest.user?.id,
       method: request.method,
-      path: request.path,
+      path: safeRequestPath(request.path),
       status: response.statusCode,
       duration: Math.round(performance.now() - startedAt),
     });

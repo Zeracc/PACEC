@@ -8,7 +8,10 @@ import {
 import { logger } from '@pacec/logger';
 import type { Response } from 'express';
 
-import type { RequestWithContext } from './request.middleware.js';
+import {
+  type RequestWithContext,
+  safeRequestPath,
+} from './request.middleware.js';
 
 type ErrorDetails = {
   name: string;
@@ -112,7 +115,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       logger.error('http.request.failed', {
         requestId: request.requestId,
         method: request.method,
-        path: request.path,
+        path: safeRequestPath(request.path),
         status,
         errorName: details.name,
         errorCode: details.code ?? details.name,

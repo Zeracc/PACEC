@@ -162,6 +162,7 @@ mensagens reais devem ocorrer somente após autorização e homologação.
 - [Plano de produto e arquitetura](docs/context.md)
 - [Estado técnico e plano de execução](docs/execution-plan.md)
 - [Integração com Uazapi](docs/uazapi.md)
+- [Ambiente local do piloto com WhatsApp real](docs/pilot-environment.md)
 - [Roteiro de homologação do piloto](docs/pilot-homologation.md)
 - [Operação, staging e backups](deploy/README.md)
 - [Guia de contribuição](CONTRIBUTING.md)
