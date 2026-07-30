@@ -5,7 +5,7 @@ services:
       POSTGRES_DB: pacec_staging
       POSTGRES_USER: pacec_staging
       POSTGRES_PASSWORD: ${STAGING_POSTGRES_PASSWORD:?Set STAGING_POSTGRES_PASSWORD}
-    ports: []
+    ports: !override []
     volumes:
       - pacec_staging_postgres_data:/var/lib/postgresql/data
 
