@@ -17,10 +17,33 @@ import { UazapiError } from './uazapi.error.js';
 import { UazapiHttpClient } from './uazapi.http-client.js';
 
 type UazapiWebhookPayload = {
-  event: string;
+  event?: string | UazapiMessageUpdate;
+  EventType?: string;
   instance?: { id?: string; status?: string };
   message?: UazapiMessage;
   [key: string]: unknown;
+};
+
+type UazapiMessageUpdate = {
+  Chat?: string;
+  MessageIDs?: string[];
+  Sender?: string;
+  Timestamp?: number;
+  Type?: string;
+  chatid?: string;
+};
+
+type UazapiMessageContent = {
+  text?: string;
+  id?: string;
+  mediaId?: string;
+  url?: string;
+  file?: string;
+  mimetype?: string;
+  mimeType?: string;
+  fileName?: string;
+  filename?: string;
+  fileLength?: number;
 };
 
 type UazapiMessage = {
@@ -30,18 +53,7 @@ type UazapiMessage = {
   fromMe?: boolean;
   messageTimestamp?: number;
   text?: string;
-  content?: {
-    text?: string;
-    id?: string;
-    mediaId?: string;
-    url?: string;
-    file?: string;
-    mimetype?: string;
-    mimeType?: string;
-    fileName?: string;
-    filename?: string;
-    fileLength?: number;
-  };
+  content?: string | UazapiMessageContent;
   senderName?: string;
   status?: string | number;
   ack?: string | number;
@@ -49,7 +61,22 @@ type UazapiMessage = {
 
 const uazapiWebhookSchema = z
   .object({
-    event: z.string().min(1).max(100),
+    event: z
+      .union([
+        z.string().min(1).max(100),
+        z
+          .object({
+            Chat: z.string().max(500).optional(),
+            MessageIDs: z.array(z.string().min(1).max(500)).optional(),
+            Sender: z.string().max(500).optional(),
+            Timestamp: z.number().finite().optional(),
+            Type: z.string().max(100).optional(),
+            chatid: z.string().max(500).optional(),
+          })
+          .passthrough(),
+      ])
+      .optional(),
+    EventType: z.string().min(1).max(100).optional(),
     instance: z
       .object({
         id: z.string().min(1).max(255).optional(),
@@ -66,19 +93,23 @@ const uazapiWebhookSchema = z
         messageTimestamp: z.number().finite().optional(),
         text: z.string().max(10_000).optional(),
         content: z
-          .object({
-            text: z.string().max(10_000).optional(),
-            id: z.string().max(500).optional(),
-            mediaId: z.string().max(500).optional(),
-            url: z.string().url().optional(),
-            file: z.string().url().optional(),
-            mimetype: z.string().max(255).optional(),
-            mimeType: z.string().max(255).optional(),
-            fileName: z.string().max(255).optional(),
-            filename: z.string().max(255).optional(),
-            fileLength: z.number().int().nonnegative().optional(),
-          })
-          .passthrough()
+          .union([
+            z.string().max(10_000),
+            z
+              .object({
+                text: z.string().max(10_000).optional(),
+                id: z.string().max(500).optional(),
+                mediaId: z.string().max(500).optional(),
+                url: z.string().url().optional(),
+                file: z.string().url().optional(),
+                mimetype: z.string().max(255).optional(),
+                mimeType: z.string().max(255).optional(),
+                fileName: z.string().max(255).optional(),
+                filename: z.string().max(255).optional(),
+                fileLength: z.number().int().nonnegative().optional(),
+              })
+              .passthrough(),
+          ])
           .optional(),
         senderName: z.string().max(255).optional(),
         status: z.union([z.string().max(100), z.number().finite()]).optional(),
@@ -87,7 +118,10 @@ const uazapiWebhookSchema = z
       .passthrough()
       .optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine((payload) => typeof payload.event === 'string' || payload.EventType, {
+    message: 'event or EventType is required',
+  });
 
 type UazapiSendResponse = {
   id?: string;
@@ -162,17 +196,23 @@ export class UazapiWhatsAppProvider implements WhatsAppProvider {
     const parsed = uazapiWebhookSchema.safeParse(payload);
     if (!parsed.success) throw this.invalidWebhookPayload();
     const webhook = parsed.data as UazapiWebhookPayload;
+    const event =
+      typeof webhook.event === 'string' ? webhook.event : webhook.EventType;
+    if (!event) throw this.invalidWebhookPayload();
     const instanceId = webhook.instance?.id ?? this.options.instanceId;
     const message = webhook.message;
-    const providerMessageId = message?.messageid ?? message?.id;
+    const messageUpdate =
+      typeof webhook.event === 'object' ? webhook.event : undefined;
+    const providerMessageId =
+      message?.messageid ?? message?.id ?? messageUpdate?.MessageIDs?.[0];
     const externalEventId = this.externalEventId(
       instanceId,
-      webhook.event,
+      event,
       providerMessageId,
       payload,
     );
 
-    if (webhook.event === 'messages') {
+    if (event === 'messages') {
       if (!providerMessageId || !message?.chatid) {
         throw this.invalidWebhookPayload();
       }
@@ -184,34 +224,49 @@ export class UazapiWhatsAppProvider implements WhatsAppProvider {
         occurredAt: this.toDate(message.messageTimestamp),
         senderPhone: this.normalizePhone(message.chatid),
         providerMessageId,
-        text: message.text ?? message.content?.text,
+        text:
+          message.text ??
+          (typeof message.content === 'string'
+            ? message.content
+            : message.content?.text),
         senderName: message.senderName,
         media: this.normalizeMedia(message, providerMessageId),
         rawPayload: payload,
       };
     }
 
-    if (webhook.event === 'messages_update') {
-      if (!message || !providerMessageId) throw this.invalidWebhookPayload();
+    if (event === 'messages_update') {
+      const updatedMessage =
+        message ??
+        ({
+          messageid: providerMessageId,
+          chatid:
+            messageUpdate?.chatid ??
+            messageUpdate?.Chat ??
+            messageUpdate?.Sender,
+          messageTimestamp: messageUpdate?.Timestamp,
+          status: messageUpdate?.Type,
+        } satisfies UazapiMessage);
+      if (!providerMessageId) throw this.invalidWebhookPayload();
       return {
         provider: 'uazapi',
         externalEventId,
         providerInstanceId: instanceId,
-        type: this.messageStatusType(message),
-        occurredAt: this.toDate(message.messageTimestamp),
-        senderPhone: message.chatid
-          ? this.normalizePhone(message.chatid)
+        type: this.messageStatusType(updatedMessage),
+        occurredAt: this.toDate(updatedMessage.messageTimestamp),
+        senderPhone: updatedMessage.chatid
+          ? this.normalizePhone(updatedMessage.chatid)
           : undefined,
         providerMessageId,
         failureCode:
-          this.messageStatusType(message) === 'message.failed'
-            ? String(message.status ?? message.ack ?? 'unknown')
+          this.messageStatusType(updatedMessage) === 'message.failed'
+            ? String(updatedMessage.status ?? updatedMessage.ack ?? 'unknown')
             : undefined,
         rawPayload: payload,
       };
     }
 
-    if (webhook.event === 'connection') {
+    if (event === 'connection') {
       return {
         provider: 'uazapi',
         externalEventId,
@@ -263,8 +318,9 @@ export class UazapiWhatsAppProvider implements WhatsAppProvider {
     providerMessageId: string,
   ): NormalizedWebhookEvent['media'] {
     const content = message.content;
-    const mimeType = content?.mimeType ?? content?.mimetype;
-    if (!content || !mimeType) return undefined;
+    if (!content || typeof content === 'string') return undefined;
+    const mimeType = content.mimeType ?? content.mimetype;
+    if (!mimeType) return undefined;
     return {
       id: providerMessageId,
       url: content.url ?? content.file,
@@ -276,7 +332,7 @@ export class UazapiWhatsAppProvider implements WhatsAppProvider {
 
   private toDate(value?: number): Date {
     if (!value) return new Date();
-    const date = new Date(value);
+    const date = new Date(value < 1_000_000_000_000 ? value * 1_000 : value);
     return Number.isNaN(date.getTime()) ? new Date() : date;
   }
 
