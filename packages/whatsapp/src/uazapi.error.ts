@@ -1,3 +1,4 @@
+/** Stable error codes exposed by the provider-agnostic delivery boundary. */
 export type UazapiErrorCode =
   | 'UAZAPI_BAD_REQUEST'
   | 'UAZAPI_UNAUTHORIZED'
@@ -19,6 +20,19 @@ export class UazapiError extends Error {
     super(message);
     this.name = 'UazapiError';
   }
+}
+
+export function isUazapiError(error: unknown): error is UazapiError {
+  if (error instanceof UazapiError) return true;
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as Partial<UazapiError>;
+  return (
+    candidate.name === 'UazapiError' &&
+    typeof candidate.message === 'string' &&
+    typeof candidate.code === 'string' &&
+    candidate.code.startsWith('UAZAPI_') &&
+    typeof candidate.retryable === 'boolean'
+  );
 }
 
 export function mapUazapiHttpError(status: number): UazapiError {

@@ -1,14 +1,14 @@
 import { Module } from '@nestjs/common';
 import type { WhatsAppProvider } from '@pacec/contracts';
+import { UazapiHttpClient, UazapiWhatsAppProvider } from '@pacec/whatsapp';
 
+import { AppointmentSchedulingService } from '../appointments/appointment-scheduling.service.js';
 import { loadApiEnvironment } from '../config/env.js';
 import { QualificationEngine } from '../qualification/qualification.engine.js';
 import { MessageTemplateFactory } from '../qualification/template.factory.js';
 import { MediaController } from './media.controller.js';
 import { MediaStorageService } from './media-storage.service.js';
 import { MockWhatsAppProvider } from './mock.provider.js';
-import { UazapiHttpClient } from './uazapi.http-client.js';
-import { UazapiWhatsAppProvider } from './uazapi.provider.js';
 import { UazapiWebhookController } from './uazapi-webhook.controller.js';
 import { WebhookIngestionService } from './webhook-ingestion.service.js';
 import { WebhookMetricsService } from './webhook-metrics.service.js';
@@ -36,6 +36,7 @@ export function selectWhatsAppProvider(
     WebhookIngestionService,
     WebhookMetricsService,
     WebhookProcessingService,
+    AppointmentSchedulingService,
     QualificationEngine,
     MessageTemplateFactory,
     MediaStorageService,

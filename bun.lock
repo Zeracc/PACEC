@@ -33,6 +33,7 @@
         "@pacec/contracts": "workspace:*",
         "@pacec/database": "workspace:*",
         "@pacec/logger": "workspace:*",
+        "@pacec/whatsapp": "workspace:*",
         "class-transformer": "^0.5.1",
         "class-validator": "^0.15.1",
         "cookie-parser": "^1.4.7",
@@ -75,6 +76,8 @@
         "@pacec/contracts": "workspace:*",
         "@pacec/database": "workspace:*",
         "@pacec/logger": "workspace:*",
+        "@pacec/scheduling": "workspace:*",
+        "@pacec/whatsapp": "workspace:*",
         "dotenv": "^16.6.1",
         "zod": "^3.24.2",
       },
@@ -122,6 +125,10 @@
         "@pacec/config": "workspace:*",
       },
     },
+    "packages/scheduling": {
+      "name": "@pacec/scheduling",
+      "version": "0.0.0",
+    },
     "packages/typescript-config": {
       "name": "@pacec/typescript-config",
       "version": "0.0.0",
@@ -131,6 +138,15 @@
       "version": "0.0.0",
       "peerDependencies": {
         "react": "^19.0.0",
+      },
+    },
+    "packages/whatsapp": {
+      "name": "@pacec/whatsapp",
+      "version": "0.0.0",
+      "dependencies": {
+        "@pacec/contracts": "workspace:*",
+        "@pacec/logger": "workspace:*",
+        "zod": "^3.24.2",
       },
     },
   },
@@ -343,11 +359,15 @@
 
     "@pacec/logger": ["@pacec/logger@workspace:packages/logger"],
 
+    "@pacec/scheduling": ["@pacec/scheduling@workspace:packages/scheduling"],
+
     "@pacec/typescript-config": ["@pacec/typescript-config@workspace:packages/typescript-config"],
 
     "@pacec/ui": ["@pacec/ui@workspace:packages/ui"],
 
     "@pacec/web": ["@pacec/web@workspace:apps/web"],
+
+    "@pacec/whatsapp": ["@pacec/whatsapp@workspace:packages/whatsapp"],
 
     "@pacec/worker": ["@pacec/worker@workspace:apps/worker"],
 

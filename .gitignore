@@ -7,5 +7,9 @@ coverage
 .env
 .env.*
 !.env.example
+!.env.backup.example
+backups/
+*.dump
+*.dump.enc
 *.tsbuildinfo
 *.log

@@ -157,11 +157,22 @@ As instruções de staging, rollback, backup e restauração estão em
 [deploy/README.md](deploy/README.md). Deploy externo, DNS, webhooks e envio de
 mensagens reais devem ocorrer somente após autorização e homologação.
 
+O deploy de staging suportado deve ser executado com:
+
+```bash
+IMAGE_TAG=<tag-imutável> sh scripts/deploy-staging.sh
+```
+
+O script exige backup criptografado confirmado antes de aplicar migrações. Não
+substitua esse fluxo por `docker compose up` manual em um ambiente real.
+
 ## Documentação
 
 - [Plano de produto e arquitetura](docs/context.md)
 - [Estado técnico e plano de execução](docs/execution-plan.md)
 - [Integração com Uazapi](docs/uazapi.md)
+- [Automação WhatsApp e agenda do MVP](docs/mvp-whatsapp-automation.md)
+- [Docker, execução híbrida e proteção do banco](docs/docker-execution-guide.md)
 - [Ambiente local do piloto com WhatsApp real](docs/pilot-environment.md)
 - [Roteiro de homologação do piloto](docs/pilot-homologation.md)
 - [Operação, staging e backups](deploy/README.md)

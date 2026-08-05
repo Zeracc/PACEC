@@ -14,10 +14,9 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { UazapiError, UazapiWhatsAppProvider } from '@pacec/whatsapp';
 
 import { Public } from '../auth/decorators.js';
-import { UazapiError } from './uazapi.error.js';
-import { UazapiWhatsAppProvider } from './uazapi.provider.js';
 import { WebhookIngestionService } from './webhook-ingestion.service.js';
 
 @ApiTags('webhooks')

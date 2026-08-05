@@ -2,7 +2,7 @@ import { logger } from '@pacec/logger';
 
 import type { UazapiError } from './uazapi.error.js';
 
-/** Logs outbound request metadata only: never headers, body or credentials. */
+/** Logs outbound request metadata only: never headers, bodies or credentials. */
 export class UazapiLoggingInterceptor {
   request(path: string, attempt: number) {
     void path;

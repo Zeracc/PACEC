@@ -9,8 +9,10 @@ COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/database/package.json packages/database/package.json
 COPY packages/eslint-config/package.json packages/eslint-config/package.json
 COPY packages/logger/package.json packages/logger/package.json
+COPY packages/scheduling/package.json packages/scheduling/package.json
 COPY packages/typescript-config/package.json packages/typescript-config/package.json
 COPY packages/ui/package.json packages/ui/package.json
+COPY packages/whatsapp/package.json packages/whatsapp/package.json
 RUN bun install --frozen-lockfile --ignore-scripts
 
 FROM dependencies AS builder

@@ -40,4 +40,4 @@ jobs:
           IMAGE_TAG: ${{ inputs.image_tag }}
         run: |
           ssh "$STAGING_USER@$STAGING_HOST" \
-            "cd /opt/pacec && IMAGE_TAG='$IMAGE_TAG' ./scripts/deploy-staging.sh"
+            "cd /opt/pacec && IMAGE_TAG='$IMAGE_TAG' sh ./scripts/deploy-staging.sh"

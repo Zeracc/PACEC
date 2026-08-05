@@ -14,6 +14,23 @@ export type SendMediaInput = {
   clientMessageId?: string;
 };
 
+export type ChoiceOption = {
+  id: string;
+  title: string;
+  description?: string;
+};
+
+export type SendChoiceInput = {
+  organizationId: string;
+  recipientPhone: string;
+  body: string;
+  options: ChoiceOption[];
+  presentation?: 'auto' | 'button' | 'list';
+  footer?: string;
+  listButton?: string;
+  clientMessageId?: string;
+};
+
 export type GetMediaInput = {
   organizationId: string;
   mediaId: string;
@@ -50,6 +67,10 @@ export type NormalizedWebhookEvent = {
   senderName?: string;
   connectionStatus?: string;
   failureCode?: string;
+  selection?: {
+    id: string;
+    title?: string;
+  };
   media?: {
     id: string;
     url?: string;
@@ -68,6 +89,7 @@ export type VerifyWebhookInput = {
 /** Provider-agnostic contract used by the application domain. */
 export interface WhatsAppProvider {
   sendText(input: SendTextInput): Promise<SendMessageResult>;
+  sendChoice(input: SendChoiceInput): Promise<SendMessageResult>;
   sendMedia(input: SendMediaInput): Promise<SendMessageResult>;
   getMedia(input: GetMediaInput): Promise<MediaResult>;
   normalizeWebhook(payload: unknown): Promise<NormalizedWebhookEvent>;

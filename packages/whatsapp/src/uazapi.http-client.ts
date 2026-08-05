@@ -1,5 +1,3 @@
-import { Injectable } from '@nestjs/common';
-
 import { mapUazapiHttpError, UazapiError } from './uazapi.error.js';
 import { UazapiLoggingInterceptor } from './uazapi-logging.interceptor.js';
 
@@ -12,7 +10,6 @@ type UazapiHttpClientOptions = {
   loggingInterceptor?: UazapiLoggingInterceptor;
 };
 
-@Injectable()
 export class UazapiHttpClient {
   private readonly baseUrl: string;
   private readonly fetchFn: typeof fetch;

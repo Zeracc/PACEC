@@ -22,6 +22,7 @@ export type Message = {
   status: string;
   content: string | null;
   createdAt: string;
+  failureCode?: string | null;
   createdByUser?: { id: string; name: string } | null;
   media?: Array<{
     id: string;
@@ -81,6 +82,14 @@ export type Lead = {
   }>;
   conversations?: Conversation[];
   followUps?: FollowUp[];
+  appointments?: Array<{
+    id: string;
+    startsAt: string;
+    endsAt: string;
+    timezone: string;
+    status: 'SCHEDULED' | 'COMPLETED' | 'CANCELED' | 'NO_SHOW';
+    assignedUser?: { id: string; name: string; email: string } | null;
+  }>;
   internalNotes?: Array<{
     id: string;
     content: string;
@@ -97,6 +106,21 @@ export type FollowUp = {
   sequence?: { name: string } | null;
   lead?: { contact: Contact } | null;
   conversation?: { contact: Contact } | null;
+};
+
+export type Appointment = {
+  id: string;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  status: 'SCHEDULED' | 'COMPLETED' | 'CANCELED' | 'NO_SHOW';
+  meetingUrl?: string | null;
+  cancellationReason?: string | null;
+  contact: Contact;
+  service: { id: string; name: string };
+  lead: { id: string; status: string };
+  conversation: { id: string; status: string };
+  assignedUser?: { id: string; name: string; email: string } | null;
 };
 
 export type Pipeline = {

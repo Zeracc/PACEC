@@ -4,4 +4,6 @@ export interface HealthCheckResponse {
   service: string;
 }
 
+export * from './calendar.js';
+export * from './payments.js';
 export * from './whatsapp.js';

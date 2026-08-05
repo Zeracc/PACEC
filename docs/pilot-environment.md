@@ -102,10 +102,10 @@ PILOT_UAZAPI_TOKEN=
 ```
 
 `PILOT_UAZAPI_INSTANCE_ID` deve ser igual a `UAZAPI_INSTANCE_ID`.
-`PILOT_UAZAPI_TOKEN` deve ser igual a `UAZAPI_TOKEN` no piloto atual. A API e
-o worker ainda usam uma credencial Uazapi global por processo; a credencial
-criptografada no banco prepara o modelo por organização, mas não substitui as
-variáveis globais nessa versão.
+`PILOT_UAZAPI_TOKEN` deve ser o token da instância provisionada. O worker usa
+essa credencial criptografada no banco e precisa receber a mesma
+`ENCRYPTION_KEY`; `UAZAPI_TOKEN` global permanece como fallback durante a
+transição e pode ser igual ao token piloto.
 
 Use uma senha URL-safe em `PILOT_POSTGRES_PASSWORD`, porque o valor compõe uma
 connection string. Segredos podem ser gerados localmente sem serviços externos:
@@ -158,12 +158,61 @@ docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml 
 
 docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml --profile full up -d postgres
 
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\backup-pilot-postgres.ps1
+
 docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml --profile full run --rm api bun run db:deploy
 
 docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml --profile full run --rm api bun run pilot:configure
 
 docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml --profile full up -d
 ```
+
+O backup local é criado em `backups/`, que está ignorado pelo Git, e recebe um
+hash SHA-256. Copie o dump imediatamente para armazenamento criptografado fora
+do computador. Um arquivo no mesmo disco não protege contra falha da máquina ou
+reset do Docker Desktop.
+
+Em uma atualização posterior, repita `build`, `up -d postgres`, backup,
+`db:deploy` e `up -d`. Não execute `pilot:configure` novamente, a menos que a
+intenção seja atualizar conscientemente o administrador, o token Uazapi e a
+configuração padrão do piloto.
+
+## Rotação da instância Uazapi de teste
+
+Instâncias temporárias da Uazapi podem expirar e ser substituídas. Nesse caso,
+o banco persistente continuará apontando corretamente para a instância anterior
+até que uma rotação explícita seja executada.
+
+Atualize no `.env`, sem espaços nas extremidades:
+
+```dotenv
+UAZAPI_INSTANCE_ID=<novo-id>
+PILOT_UAZAPI_INSTANCE_ID=<novo-id>
+UAZAPI_TOKEN=<novo-token>
+PILOT_UAZAPI_TOKEN=<novo-token>
+```
+
+Faça backup e execute:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\backup-pilot-postgres.ps1
+
+docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml --profile full run --rm -e ALLOW_PILOT_UAZAPI_ROTATION=true api bun run --filter @pacec/database pilot:rotate-uazapi
+
+docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml --profile full up -d --force-recreate api worker
+```
+
+O comando:
+
+- exige correspondência entre as variáveis globais e as variáveis do piloto;
+- desativa outras instâncias Uazapi ativas da organização;
+- cria ou reativa a instância atual;
+- criptografa e atualiza o token;
+- não modifica administrador, serviços, leads ou conversas;
+- não exclui a instância antiga.
+
+Depois, configure o webhook da nova instância e valide uma mensagem. Não use
+`pilot:configure` para uma simples rotação.
 
 Depois do provisionamento, altere imediatamente:
 
@@ -241,6 +290,11 @@ docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml 
 Não use `down --volumes` a menos que a remoção definitiva dos dados do piloto
 tenha sido confirmada.
 
+O comando acima preserva o volume
+`pacec-pilot_pacec_pilot_postgres_data`. Não altere o argumento
+`-p pacec-pilot` ou o nome do volume entre atualizações: isso criaria outro
+banco vazio, embora o volume original ainda existisse.
+
 ## Invariantes de segurança para manutenção
 
 1. Nunca executar `bun run db:seed` no piloto, staging ou produção.
@@ -251,3 +305,9 @@ tenha sido confirmada.
 5. Aplicar `safeRequestPath` a todo log que inclua caminhos HTTP.
 6. Manter access logs desativados ou sanitizados para a rota secreta no proxy.
 7. Rotacionar imediatamente qualquer segredo que tenha sido publicado.
+8. Executar e confirmar backup antes de toda migração do piloto.
+9. Nunca usar `down --volumes`, `docker volume rm`, `docker volume prune`,
+   `docker system prune --volumes` ou reset do Docker Desktop no ambiente real.
+10. Não alterar apenas `PILOT_POSTGRES_PASSWORD` em um volume existente. A senha
+    deve ser modificada no PostgreSQL e na configuração da aplicação de forma
+    coordenada.

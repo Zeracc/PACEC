@@ -24,6 +24,23 @@ A instância deve ser salva para a organização em `WhatsAppInstance`, com `pro
 
 Para texto, o adapter usa `POST /send/text` com `number` e `text`, conforme a documentação da Uazapi. O identificador retornado (`messageid` ou `id`) é normalizado como `providerMessageId` e poderá ser persistido no modelo `Message` pelo fluxo de saída.
 
+Para seleção clicável, o adapter usa `POST /send/menu`. Até três opções são
+enviadas como `button`; acima disso, como `list`. Cada opção usa um identificador
+estável (`service:<uuid>` ou `appointment:<timestamp>`), normalizado no webhook
+pelo campo `buttonOrListid`. O domínio também aceita a resposta digitada como
+fallback.
+
+O worker localiza `WhatsAppInstance` pela organização e identificador externo.
+O token criptografado dessa instância tem prioridade; `UAZAPI_TOKEN` global é
+somente fallback de transição. O worker precisa receber a mesma
+`ENCRYPTION_KEY` usada no provisionamento da instância.
+
+Quando uma instância temporária expirar, não altere somente o `.env`: o registro
+persistente também precisa ser rotacionado. No piloto, use
+`bun run pilot:rotate-uazapi` pelo container da API. O comando desativa a
+instância anterior, ativa a atual e atualiza seu token criptografado sem
+reconfigurar os demais dados do escritório.
+
 ## Mídias e anexos
 
 O adapter obtém anexos por `POST /message/download`. A API valida o MIME e o
@@ -59,4 +76,10 @@ Na configuração de webhook da Uazapi, use uma requisição autenticada com o t
 
 ## Falhas e tentativas
 
-Cada chamada possui timeout. O adapter normaliza erros de autenticação, validação, limite e indisponibilidade. Apenas timeout, falha de rede, `408`, `429` e `5xx` são recuperáveis; erros `4xx` de credencial ou validação não são repetidos. O backoff exponencial curto tem no máximo três tentativas e propaga uma chave de idempotência quando o chamador fornece `clientMessageId`.
+Cada chamada possui timeout. O adapter normaliza erros de autenticação,
+validação, limite e indisponibilidade. Apenas timeout, falha de rede, `408`,
+`429` e `5xx` são recuperáveis; erros `4xx` de credencial ou validação não são
+repetidos. O cliente HTTP possui retry curto e propaga uma chave de idempotência
+quando o chamador fornece `clientMessageId`. A outbox mantém seu próprio limite
+persistente, backoff e dead letter; reiniciar API ou worker não perde a intenção
+de envio.

@@ -32,22 +32,25 @@ Registre data, responsável, `x-request-id`, resultado e evidência em cada item
 |   # | Cenário                             | Resultado esperado                                 | Status   |
 | --: | ----------------------------------- | -------------------------------------------------- | -------- |
 |   1 | Novo contato inicia conversa        | Webhook aceito e contato criado uma vez            | Pendente |
-|   2 | Sistema apresenta serviços          | Apenas serviços ativos são exibidos                | Pendente |
+|   2 | Sistema apresenta serviços          | Botões/lista mostram apenas serviços ativos        | Pendente |
 |   3 | Contato escolhe abertura de empresa | Lead único é associado à conversa                  | Pendente |
 |   4 | Sistema coleta os dados             | Uma pergunta por etapa e validações ativas         | Pendente |
 |   5 | Lead é criado                       | Origem WhatsApp e evento `LeadCreated` registrados | Pendente |
 |   6 | Lead aparece no painel              | Tabela e Kanban refletem a etapa inicial           | Pendente |
-|   7 | Automação transfere para humano     | Motivo `LEAD_QUALIFIED` registrado                 | Pendente |
-|   8 | Atendente assume                    | Automação e jobs anteriores são suspensos          | Pendente |
-|   9 | Atendente envia mensagem            | Mensagem, outbox e status Uazapi são rastreáveis   | Pendente |
-|  10 | Lead muda de etapa                  | Histórico, auditoria e evento são registrados      | Pendente |
-|  11 | Follow-up é agendado                | Data e próxima ação ficam visíveis                 | Pendente |
-|  12 | Contato responde                    | Mensagem inbound aparece sem duplicidade           | Pendente |
-|  13 | Follow-up é cancelado               | Nenhum envio posterior ocorre                      | Pendente |
-|  14 | Lead é marcado como ganho           | Data de conversão e cancelamentos são gravados     | Pendente |
-|  15 | Indicadores são atualizados         | Resumo, funil e tempos refletem o cenário          | Pendente |
+|   7 | Sistema oferece horários            | Lista respeita expediente, fuso e antecedência     | Pendente |
+|   8 | Contato agenda a reunião            | Reserva única, confirmação e lembretes são criados | Pendente |
+|   9 | Reunião aparece no painel           | Agenda e detalhe do lead mostram o mesmo registro  | Pendente |
+|  10 | Equipe conclui/cancela reunião      | Histórico, auditoria e jobs são atualizados        | Pendente |
+|  11 | Serviço sem reunião transfere       | Motivo `LEAD_QUALIFIED` é registrado               | Pendente |
+|  12 | Follow-up é automático              | Data e próxima ação ficam visíveis                 | Pendente |
+|  13 | Worker envia follow-up              | `SENT` ocorre após aceite do provedor              | Pendente |
+|  14 | Contato responde                    | Nutrição cancela, lembrete de reunião permanece    | Pendente |
+|  15 | Atendente envia mensagem            | Mensagem, outbox e status são rastreáveis          | Pendente |
+|  16 | Lead muda de etapa                  | Histórico, auditoria e evento são registrados      | Pendente |
+|  17 | Lead é marcado como ganho           | Conversão e cancelamentos são gravados             | Pendente |
+|  18 | Indicadores são atualizados         | Filas, agenda, funil e falhas refletem o cenário   | Pendente |
 
 Falhas devem ser classificadas como bloqueante, alta, média ou baixa. O piloto
 só pode ser considerado homologado quando não houver falha bloqueante/alta,
-os 15 itens tiverem evidência e o escritório confirmar por escrito que o fluxo
+os 18 itens tiverem evidência e o escritório confirmar por escrito que o fluxo
 é utilizável.
