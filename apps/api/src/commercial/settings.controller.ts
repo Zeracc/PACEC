@@ -46,9 +46,65 @@ export class CommercialSettingsController {
       requiresMeeting?: boolean;
       meetingDurationMinutes?: number;
       meetingLeadTimeHours?: number;
+      amountInCents?: number;
+      setupFeeInCents?: number;
+      billingCycle?: 'ONE_TIME' | 'MONTHLY';
     },
   ) {
     return this.settings.createService(user, input);
+  }
+
+  @Post('services/:id/prices')
+  @RequirePermissions('settings:manage')
+  createServicePrice(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body()
+    input: {
+      amountInCents?: number;
+      setupFeeInCents?: number;
+      billingCycle?: 'ONE_TIME' | 'MONTHLY';
+    },
+  ) {
+    return this.settings.createServicePrice(user, id, input);
+  }
+
+  @Post('services/:id/document-requirements')
+  @RequirePermissions('settings:manage')
+  createDocumentRequirement(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body()
+    input: {
+      code?: string;
+      name?: string;
+      description?: string;
+      isRequired?: boolean;
+      ocrEnabled?: boolean;
+      acceptedMimeTypes?: string[];
+      position?: number;
+    },
+  ) {
+    return this.settings.createDocumentRequirement(user, id, input);
+  }
+
+  @Patch('service-document-requirements/:id')
+  @RequirePermissions('settings:manage')
+  updateDocumentRequirement(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body()
+    input: {
+      name?: string;
+      description?: string;
+      isRequired?: boolean;
+      ocrEnabled?: boolean;
+      acceptedMimeTypes?: string[];
+      position?: number;
+      isActive?: boolean;
+    },
+  ) {
+    return this.settings.updateDocumentRequirement(user, id, input);
   }
 
   @Patch('services/:id')

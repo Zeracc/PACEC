@@ -3,11 +3,15 @@ import { getLogContext } from '@pacec/logger';
 import type {
   AppointmentStatus,
   ConversationStatus,
+  LeadDocumentStatus,
   LeadStatus,
   MessageDirection,
   MessageType,
   OutboxStatus,
   PrismaClient,
+  ProposalStatus,
+  SalePaymentStatus,
+  ServiceBillingCycle,
   WhatsAppProvider,
 } from '../generated/prisma/client.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -351,6 +355,17 @@ export class ServiceRepository {
   list(scope: OrganizationScope) {
     return this.client.service.findMany({
       where: { organizationId: scope.organizationId },
+      include: {
+        prices: {
+          where: { isActive: true },
+          orderBy: { version: 'desc' },
+          take: 1,
+        },
+        documentRequirements: {
+          where: { isActive: true },
+          orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+        },
+      },
       orderBy: { name: 'asc' },
     });
   }
@@ -394,6 +409,264 @@ export class ServiceRepository {
     return this.client.service.updateMany({
       where: { id, organizationId: scope.organizationId },
       data,
+    });
+  }
+}
+
+export class ServicePriceRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  currentForService(scope: OrganizationScope, serviceId: string) {
+    return this.client.servicePrice.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        serviceId,
+        isActive: true,
+      },
+      orderBy: { version: 'desc' },
+    });
+  }
+
+  async createVersion(
+    scope: OrganizationScope,
+    serviceId: string,
+    data: {
+      amountInCents: number;
+      setupFeeInCents: number;
+      billingCycle: ServiceBillingCycle;
+    },
+  ) {
+    await this.client.$queryRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`service-price:${serviceId}`}, 0))`,
+    );
+    const latest = await this.client.servicePrice.findFirst({
+      where: { organizationId: scope.organizationId, serviceId },
+      orderBy: { version: 'desc' },
+    });
+    await this.client.servicePrice.updateMany({
+      where: {
+        organizationId: scope.organizationId,
+        serviceId,
+        isActive: true,
+      },
+      data: { isActive: false, deactivatedAt: new Date() },
+    });
+    return this.client.servicePrice.create({
+      data: {
+        organizationId: scope.organizationId,
+        serviceId,
+        version: (latest?.version ?? 0) + 1,
+        currency: 'BRL',
+        ...data,
+      },
+    });
+  }
+}
+
+export class ServiceDocumentRequirementRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      serviceId: string;
+      code: string;
+      name: string;
+      description?: string;
+      isRequired: boolean;
+      ocrEnabled: boolean;
+      acceptedMimeTypes: Prisma.InputJsonValue;
+      position: number;
+    },
+  ) {
+    return this.client.serviceDocumentRequirement.create({
+      data: { organizationId: scope.organizationId, ...data },
+    });
+  }
+
+  findById(scope: OrganizationScope, id: string) {
+    return this.client.serviceDocumentRequirement.findFirst({
+      where: { id, organizationId: scope.organizationId },
+    });
+  }
+
+  findByCode(scope: OrganizationScope, serviceId: string, code: string) {
+    return this.client.serviceDocumentRequirement.findFirst({
+      where: { organizationId: scope.organizationId, serviceId, code },
+    });
+  }
+
+  update(
+    scope: OrganizationScope,
+    id: string,
+    data: {
+      name?: string;
+      description?: string | null;
+      isRequired?: boolean;
+      ocrEnabled?: boolean;
+      acceptedMimeTypes?: Prisma.InputJsonValue;
+      position?: number;
+      isActive?: boolean;
+    },
+  ) {
+    return this.client.serviceDocumentRequirement.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data,
+    });
+  }
+}
+
+export class ProposalRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      leadId: string;
+      serviceId: string;
+      servicePriceId?: string;
+      amountInCents: number;
+      setupFeeInCents: number;
+      discountInCents: number;
+      firstChargeAmountInCents: number;
+      billingCycle: ServiceBillingCycle;
+      notes?: string;
+      validUntil?: Date;
+    },
+  ) {
+    return this.client.proposal.create({
+      data: { organizationId: scope.organizationId, currency: 'BRL', ...data },
+    });
+  }
+
+  findById(scope: OrganizationScope, id: string) {
+    return this.client.proposal.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: {
+        lead: {
+          include: {
+            contact: true,
+            conversations: {
+              where: { status: { not: 'CLOSED' } },
+              include: { whatsappInstance: true },
+              orderBy: { lastMessageAt: 'desc' },
+              take: 1,
+            },
+          },
+        },
+        service: true,
+        sale: true,
+      },
+    });
+  }
+
+  updateStatus(
+    scope: OrganizationScope,
+    id: string,
+    expectedStatuses: ProposalStatus[],
+    data: {
+      status: ProposalStatus;
+      sentAt?: Date;
+      acceptedAt?: Date;
+      rejectedAt?: Date;
+      canceledAt?: Date;
+    },
+  ) {
+    return this.client.proposal.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        status: { in: expectedStatuses },
+      },
+      data,
+    });
+  }
+}
+
+export class SaleRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      proposalId: string;
+      leadId: string;
+      serviceId: string;
+      paymentStatus: SalePaymentStatus;
+      firstChargeAmountInCents: number;
+      recurringAmountInCents: number;
+      setupFeeInCents: number;
+      billingCycle: ServiceBillingCycle;
+      paidAt?: Date;
+    },
+  ) {
+    return this.client.sale.create({
+      data: { organizationId: scope.organizationId, currency: 'BRL', ...data },
+    });
+  }
+
+  findById(scope: OrganizationScope, id: string) {
+    return this.client.sale.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: { proposal: true },
+    });
+  }
+
+  updatePayment(
+    scope: OrganizationScope,
+    id: string,
+    paymentStatus: SalePaymentStatus,
+  ) {
+    return this.client.sale.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: {
+        paymentStatus,
+        paidAt: paymentStatus === 'PAID' ? new Date() : null,
+      },
+    });
+  }
+}
+
+export class LeadDocumentRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      leadId: string;
+      messageMediaId?: string;
+      requirementId?: string;
+      documentType: string;
+    },
+  ) {
+    return this.client.leadDocument.create({
+      data: { organizationId: scope.organizationId, ...data },
+      include: { messageMedia: true, requirement: true },
+    });
+  }
+
+  findById(scope: OrganizationScope, id: string) {
+    return this.client.leadDocument.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: { messageMedia: true, requirement: true },
+    });
+  }
+
+  findByMedia(scope: OrganizationScope, messageMediaId: string) {
+    return this.client.leadDocument.findFirst({
+      where: { organizationId: scope.organizationId, messageMediaId },
+    });
+  }
+
+  review(
+    scope: OrganizationScope,
+    id: string,
+    status: LeadDocumentStatus,
+    reviewNotes?: string,
+  ) {
+    return this.client.leadDocument.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { status, reviewNotes },
     });
   }
 }
@@ -608,14 +881,29 @@ export class LeadRepository {
       where: { id, organizationId: scope.organizationId },
       include: {
         contact: true,
-        service: true,
+        service: {
+          include: {
+            prices: {
+              where: { isActive: true },
+              orderBy: { version: 'desc' },
+              take: 1,
+            },
+            documentRequirements: {
+              where: { isActive: true },
+              orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+            },
+          },
+        },
         pipelineStage: true,
         owner: { select: { id: true, name: true, email: true } },
         qualification: true,
         history: { orderBy: { createdAt: 'desc' } },
         conversations: {
           include: {
-            messages: { orderBy: { createdAt: 'asc' } },
+            messages: {
+              include: { media: true },
+              orderBy: { createdAt: 'asc' },
+            },
             internalNotes: { orderBy: { createdAt: 'desc' } },
           },
           orderBy: { lastMessageAt: 'desc' },
@@ -628,6 +916,15 @@ export class LeadRepository {
           orderBy: { startsAt: 'asc' },
         },
         internalNotes: { orderBy: { createdAt: 'desc' } },
+        proposals: {
+          include: { sale: true },
+          orderBy: { createdAt: 'desc' },
+        },
+        sales: { orderBy: { soldAt: 'desc' } },
+        documents: {
+          include: { messageMedia: true, requirement: true },
+          orderBy: { createdAt: 'desc' },
+        },
       },
     });
   }
@@ -1360,6 +1657,16 @@ export class MessageMediaRepository {
   findById(scope: OrganizationScope, id: string) {
     return this.client.messageMedia.findFirst({
       where: { id, organizationId: scope.organizationId },
+    });
+  }
+
+  findForLead(scope: OrganizationScope, id: string, leadId: string) {
+    return this.client.messageMedia.findFirst({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        message: { conversation: { leadId } },
+      },
     });
   }
 }
@@ -2657,6 +2964,11 @@ export type Repositories = {
   whatsappInstances: WhatsAppInstanceRepository;
   contacts: ContactRepository;
   services: ServiceRepository;
+  servicePrices: ServicePriceRepository;
+  serviceDocumentRequirements: ServiceDocumentRequirementRepository;
+  proposals: ProposalRepository;
+  sales: SaleRepository;
+  leadDocuments: LeadDocumentRepository;
   pipelines: PipelineRepository;
   templates: MessageTemplateRepository;
   leads: LeadRepository;
@@ -2681,6 +2993,13 @@ export function createRepositories(client: DatabaseClient): Repositories {
     whatsappInstances: new WhatsAppInstanceRepository(client),
     contacts: new ContactRepository(client),
     services: new ServiceRepository(client),
+    servicePrices: new ServicePriceRepository(client),
+    serviceDocumentRequirements: new ServiceDocumentRequirementRepository(
+      client,
+    ),
+    proposals: new ProposalRepository(client),
+    sales: new SaleRepository(client),
+    leadDocuments: new LeadDocumentRepository(client),
     pipelines: new PipelineRepository(client),
     templates: new MessageTemplateRepository(client),
     leads: new LeadRepository(client),

@@ -11,7 +11,7 @@
     "test:auth": "bun test src/auth/auth.integration.test.ts",
     "test:platform": "bun test src/platform/*.test.ts",
     "test:whatsapp": "bun test src/whatsapp/*.test.ts",
-    "test:commercial": "bun test src/qualification/*.test.ts",
+    "test:commercial": "bun test src/qualification/*.test.ts && bun test src/commercial/*.test.ts",
     "test:conversations": "bun test src/conversations/*.test.ts"
   },
   "dependencies": {

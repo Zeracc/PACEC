@@ -7,6 +7,7 @@ import {
   createRepositories,
   getPrismaClient,
   type Prisma,
+  type ServiceBillingCycle,
   withTransaction,
 } from '@pacec/database';
 
@@ -30,7 +31,28 @@ type ServiceSettingsInput = {
   requiresMeeting?: boolean;
   meetingDurationMinutes?: number;
   meetingLeadTimeHours?: number;
+  amountInCents?: number;
+  setupFeeInCents?: number;
+  billingCycle?: ServiceBillingCycle;
 };
+
+type DocumentRequirementInput = {
+  code?: string;
+  name?: string;
+  description?: string;
+  isRequired?: boolean;
+  ocrEnabled?: boolean;
+  acceptedMimeTypes?: string[];
+  position?: number;
+  isActive?: boolean;
+};
+
+const supportedDocumentMimeTypes = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
 
 @Injectable()
 export class CommercialSettingsService {
@@ -56,6 +78,14 @@ export class CommercialSettingsService {
         isActive: input.isActive,
         ...configuration,
       });
+      if (input.amountInCents !== undefined) {
+        const price = this.priceConfiguration(input);
+        await repositories.servicePrices.createVersion(
+          scope,
+          service.id,
+          price,
+        );
+      }
       await repositories.auditLogs.record(scope, {
         userId: user.id,
         entityType: 'Service',
@@ -64,6 +94,155 @@ export class CommercialSettingsService {
         after: { name, isActive: service.isActive },
       });
       return service;
+    });
+  }
+
+  async createServicePrice(
+    user: AuthenticatedUser,
+    serviceId: string,
+    input: {
+      amountInCents?: number;
+      setupFeeInCents?: number;
+      billingCycle?: ServiceBillingCycle;
+    },
+  ) {
+    const price = this.priceConfiguration(input);
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: user.organizationId };
+      const service = await repositories.services.findById(scope, serviceId);
+      if (!service) throw new NotFoundException('Service not found.');
+      const created = await repositories.servicePrices.createVersion(
+        scope,
+        serviceId,
+        price,
+      );
+      await repositories.auditLogs.record(scope, {
+        userId: user.id,
+        entityType: 'ServicePrice',
+        entityId: created.id,
+        action: 'SERVICE_PRICE_VERSION_CREATED',
+        after: {
+          serviceId,
+          version: created.version,
+          amountInCents: created.amountInCents,
+          setupFeeInCents: created.setupFeeInCents,
+          billingCycle: created.billingCycle,
+        },
+      });
+      return created;
+    });
+  }
+
+  async createDocumentRequirement(
+    user: AuthenticatedUser,
+    serviceId: string,
+    input: DocumentRequirementInput,
+  ) {
+    const code = input.code?.trim().toLowerCase();
+    const name = input.name?.trim();
+    if (!code || !/^[a-z0-9_]{2,50}$/.test(code) || !name) {
+      throw new BadRequestException('Invalid document requirement.');
+    }
+    const configuration = this.documentRequirementConfiguration(input, true);
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: user.organizationId };
+      const [service, existing] = await Promise.all([
+        repositories.services.findById(scope, serviceId),
+        repositories.serviceDocumentRequirements.findByCode(
+          scope,
+          serviceId,
+          code,
+        ),
+      ]);
+      if (!service) throw new NotFoundException('Service not found.');
+      if (existing) {
+        throw new BadRequestException(
+          'Document requirement code already exists.',
+        );
+      }
+      const requirement = await repositories.serviceDocumentRequirements.create(
+        scope,
+        {
+          serviceId,
+          code,
+          name,
+          description: input.description?.trim(),
+          isRequired: configuration.isRequired!,
+          ocrEnabled: configuration.ocrEnabled!,
+          acceptedMimeTypes: configuration.acceptedMimeTypes!,
+          position: configuration.position!,
+        },
+      );
+      await repositories.auditLogs.record(scope, {
+        userId: user.id,
+        entityType: 'ServiceDocumentRequirement',
+        entityId: requirement.id,
+        action: 'DOCUMENT_REQUIREMENT_CREATED',
+        after: {
+          serviceId,
+          code,
+          name,
+          ...configuration,
+        },
+      });
+      return requirement;
+    });
+  }
+
+  async updateDocumentRequirement(
+    user: AuthenticatedUser,
+    id: string,
+    input: DocumentRequirementInput,
+  ) {
+    const name = input.name?.trim();
+    if (input.name !== undefined && !name) {
+      throw new BadRequestException('Document requirement name is required.');
+    }
+    const configuration = this.documentRequirementConfiguration(input, false);
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: user.organizationId };
+      const existing = await repositories.serviceDocumentRequirements.findById(
+        scope,
+        id,
+      );
+      if (!existing) {
+        throw new NotFoundException('Document requirement not found.');
+      }
+      const result = await repositories.serviceDocumentRequirements.update(
+        scope,
+        id,
+        {
+          name,
+          description:
+            input.description === undefined
+              ? undefined
+              : input.description.trim() || null,
+          isActive: input.isActive,
+          ...configuration,
+        },
+      );
+      await repositories.auditLogs.record(scope, {
+        userId: user.id,
+        entityType: 'ServiceDocumentRequirement',
+        entityId: id,
+        action: 'DOCUMENT_REQUIREMENT_UPDATED',
+        before: {
+          name: existing.name,
+          description: existing.description,
+          isRequired: existing.isRequired,
+          ocrEnabled: existing.ocrEnabled,
+          acceptedMimeTypes: existing.acceptedMimeTypes,
+          position: existing.position,
+          isActive: existing.isActive,
+        },
+        after: {
+          name,
+          description: input.description,
+          isActive: input.isActive,
+          ...configuration,
+        },
+      });
+      return { updated: result.count === 1 };
     });
   }
 
@@ -283,6 +462,75 @@ export class CommercialSettingsService {
       requiresMeeting: input.requiresMeeting,
       meetingDurationMinutes: duration,
       meetingLeadTimeHours: leadTime,
+    };
+  }
+
+  private priceConfiguration(input: {
+    amountInCents?: number;
+    setupFeeInCents?: number;
+    billingCycle?: ServiceBillingCycle;
+  }): {
+    amountInCents: number;
+    setupFeeInCents: number;
+    billingCycle: ServiceBillingCycle;
+  } {
+    const amountInCents = input.amountInCents;
+    const setupFeeInCents = input.setupFeeInCents ?? 0;
+    if (
+      !Number.isInteger(amountInCents) ||
+      amountInCents === undefined ||
+      amountInCents < 0 ||
+      amountInCents > 1_000_000_000 ||
+      !Number.isInteger(setupFeeInCents) ||
+      setupFeeInCents < 0 ||
+      setupFeeInCents > 1_000_000_000
+    ) {
+      throw new BadRequestException('Invalid service price.');
+    }
+    const billingCycle = input.billingCycle ?? 'ONE_TIME';
+    if (!['ONE_TIME', 'MONTHLY'].includes(billingCycle)) {
+      throw new BadRequestException('Invalid billing cycle.');
+    }
+    return { amountInCents, setupFeeInCents, billingCycle };
+  }
+
+  private documentRequirementConfiguration(
+    input: DocumentRequirementInput,
+    useDefaults: boolean,
+  ): {
+    isRequired?: boolean;
+    ocrEnabled?: boolean;
+    acceptedMimeTypes?: Prisma.InputJsonValue;
+    position?: number;
+  } {
+    const acceptedMimeTypes =
+      input.acceptedMimeTypes ??
+      (useDefaults ? [...supportedDocumentMimeTypes] : undefined);
+    if (
+      acceptedMimeTypes &&
+      (acceptedMimeTypes.length === 0 ||
+        new Set(acceptedMimeTypes).size !== acceptedMimeTypes.length ||
+        acceptedMimeTypes.some(
+          (mimeType) =>
+            !supportedDocumentMimeTypes.includes(
+              mimeType as (typeof supportedDocumentMimeTypes)[number],
+            ),
+        ))
+    ) {
+      throw new BadRequestException('Invalid accepted document format.');
+    }
+    const position = input.position ?? (useDefaults ? 0 : undefined);
+    if (
+      position !== undefined &&
+      (!Number.isInteger(position) || position < 0 || position > 1_000)
+    ) {
+      throw new BadRequestException('Invalid document requirement position.');
+    }
+    return {
+      isRequired: input.isRequired ?? (useDefaults ? true : undefined),
+      ocrEnabled: input.ocrEnabled ?? (useDefaults ? false : undefined),
+      acceptedMimeTypes: acceptedMimeTypes as Prisma.InputJsonValue | undefined,
+      position,
     };
   }
 }

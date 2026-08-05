@@ -10,6 +10,8 @@ import { AuthService } from './auth/auth.service.js';
 import { AuthenticationGuard, AuthorizationGuard } from './auth/guards.js';
 import { PasswordService } from './auth/password.service.js';
 import { TokenService } from './auth/token.service.js';
+import { SalesController } from './commercial/sales.controller.js';
+import { SalesService } from './commercial/sales.service.js';
 import { CommercialSettingsController } from './commercial/settings.controller.js';
 import { CommercialSettingsService } from './commercial/settings.service.js';
 import { ComplianceController } from './compliance/compliance.controller.js';
@@ -35,6 +37,7 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
     AppointmentsController,
     AuthController,
     CommercialSettingsController,
+    SalesController,
     ComplianceController,
     ConversationsController,
     DashboardController,
@@ -48,6 +51,7 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
     AppointmentSchedulingService,
     AppointmentsService,
     CommercialSettingsService,
+    SalesService,
     ComplianceService,
     ConversationsService,
     DashboardService,

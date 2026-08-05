@@ -94,6 +94,47 @@ enum AppointmentStatus {
   NO_SHOW
 }
 
+enum ServiceBillingCycle {
+  ONE_TIME
+  MONTHLY
+}
+
+enum ProposalStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CANCELED
+}
+
+enum SaleStatus {
+  CONFIRMED
+  CANCELED
+  REFUNDED
+}
+
+enum SalePaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum LeadDocumentStatus {
+  RECEIVED
+  VALIDATED
+  REJECTED
+}
+
+enum OcrProcessingStatus {
+  NOT_REQUESTED
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
 model Organization {
   id                      String                        @id @default(uuid()) @db.Uuid
   name                    String
@@ -126,6 +167,11 @@ model Organization {
   notifications           Notification[]
   noteRevisions           InternalNoteRevision[]
   appointments            Appointment[]
+  servicePrices           ServicePrice[]
+  proposals               Proposal[]
+  sales                   Sale[]
+  leadDocuments           LeadDocument[]
+  documentRequirements    ServiceDocumentRequirement[]
 }
 
 model User {
@@ -220,23 +266,69 @@ model Contact {
 }
 
 model Service {
-  id                     String        @id @default(uuid()) @db.Uuid
-  organizationId         String        @db.Uuid
+  id                     String                       @id @default(uuid()) @db.Uuid
+  organizationId         String                       @db.Uuid
   name                   String
   description            String?
   qualificationFields    Json?
-  requiresMeeting        Boolean       @default(false)
-  meetingDurationMinutes Int           @default(60)
-  meetingLeadTimeHours   Int           @default(2)
-  isActive               Boolean       @default(true)
-  createdAt              DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt              DateTime      @updatedAt @db.Timestamptz(3)
-  organization           Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requiresMeeting        Boolean                      @default(false)
+  meetingDurationMinutes Int                          @default(60)
+  meetingLeadTimeHours   Int                          @default(2)
+  isActive               Boolean                      @default(true)
+  createdAt              DateTime                     @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                     @updatedAt @db.Timestamptz(3)
+  organization           Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   leads                  Lead[]
   appointments           Appointment[]
+  prices                 ServicePrice[]
+  proposals              Proposal[]
+  sales                  Sale[]
+  documentRequirements   ServiceDocumentRequirement[]
 
   @@unique([organizationId, name])
   @@index([organizationId, isActive])
+}
+
+model ServicePrice {
+  id              String              @id @default(uuid()) @db.Uuid
+  organizationId  String              @db.Uuid
+  serviceId       String              @db.Uuid
+  version         Int
+  amountInCents   Int
+  setupFeeInCents Int                 @default(0)
+  currency        String              @default("BRL")
+  billingCycle    ServiceBillingCycle @default(ONE_TIME)
+  isActive        Boolean             @default(true)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+  deactivatedAt   DateTime?           @db.Timestamptz(3)
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  service         Service             @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  proposals       Proposal[]
+
+  @@unique([serviceId, version])
+  @@index([organizationId, serviceId, isActive])
+}
+
+model ServiceDocumentRequirement {
+  id                String         @id @default(uuid()) @db.Uuid
+  organizationId    String         @db.Uuid
+  serviceId         String         @db.Uuid
+  code              String
+  name              String
+  description       String?
+  isRequired        Boolean        @default(true)
+  ocrEnabled        Boolean        @default(false)
+  acceptedMimeTypes Json?
+  position          Int            @default(0)
+  isActive          Boolean        @default(true)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
+  organization      Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  service           Service        @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  documents         LeadDocument[]
+
+  @@unique([serviceId, code])
+  @@index([organizationId, serviceId, isActive, position])
 }
 
 model Pipeline {
@@ -299,11 +391,99 @@ model Lead {
   history          LeadHistory[]
   internalNotes    InternalNote[]
   appointments     Appointment[]
+  proposals        Proposal[]
+  sales            Sale[]
+  documents        LeadDocument[]
 
   @@index([organizationId, pipelineStageId])
   @@index([organizationId, ownerId])
   @@index([organizationId, status])
   @@index([nextActionAt])
+}
+
+model Proposal {
+  id                       String              @id @default(uuid()) @db.Uuid
+  organizationId           String              @db.Uuid
+  leadId                   String              @db.Uuid
+  serviceId                String              @db.Uuid
+  servicePriceId           String?             @db.Uuid
+  status                   ProposalStatus      @default(DRAFT)
+  currency                 String              @default("BRL")
+  amountInCents            Int
+  setupFeeInCents          Int                 @default(0)
+  discountInCents          Int                 @default(0)
+  firstChargeAmountInCents Int
+  billingCycle             ServiceBillingCycle
+  notes                    String?
+  validUntil               DateTime?           @db.Timestamptz(3)
+  sentAt                   DateTime?           @db.Timestamptz(3)
+  acceptedAt               DateTime?           @db.Timestamptz(3)
+  rejectedAt               DateTime?           @db.Timestamptz(3)
+  canceledAt               DateTime?           @db.Timestamptz(3)
+  createdAt                DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime            @updatedAt @db.Timestamptz(3)
+  organization             Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead                     Lead                @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  service                  Service             @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  servicePrice             ServicePrice?       @relation(fields: [servicePriceId], references: [id], onDelete: SetNull)
+  sale                     Sale?
+
+  @@index([organizationId, status, createdAt])
+  @@index([leadId, createdAt])
+}
+
+model Sale {
+  id                       String              @id @default(uuid()) @db.Uuid
+  organizationId           String              @db.Uuid
+  proposalId               String              @unique @db.Uuid
+  leadId                   String              @db.Uuid
+  serviceId                String              @db.Uuid
+  status                   SaleStatus          @default(CONFIRMED)
+  paymentStatus            SalePaymentStatus   @default(PENDING)
+  currency                 String              @default("BRL")
+  firstChargeAmountInCents Int
+  recurringAmountInCents   Int
+  setupFeeInCents          Int                 @default(0)
+  billingCycle             ServiceBillingCycle
+  soldAt                   DateTime            @default(now()) @db.Timestamptz(3)
+  paidAt                   DateTime?           @db.Timestamptz(3)
+  canceledAt               DateTime?           @db.Timestamptz(3)
+  createdAt                DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime            @updatedAt @db.Timestamptz(3)
+  organization             Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  proposal                 Proposal            @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  lead                     Lead                @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  service                  Service             @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status, soldAt])
+  @@index([leadId, soldAt])
+}
+
+model LeadDocument {
+  id             String                      @id @default(uuid()) @db.Uuid
+  organizationId String                      @db.Uuid
+  leadId         String                      @db.Uuid
+  messageMediaId String?                     @unique @db.Uuid
+  requirementId  String?                     @db.Uuid
+  documentType   String
+  status         LeadDocumentStatus          @default(RECEIVED)
+  ocrStatus      OcrProcessingStatus         @default(NOT_REQUESTED)
+  ocrProvider    String?
+  extractedText  String?
+  extractedData  Json?
+  confidence     Float?
+  ocrProcessedAt DateTime?                   @db.Timestamptz(3)
+  reviewNotes    String?
+  createdAt      DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                    @updatedAt @db.Timestamptz(3)
+  organization   Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead           Lead                        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  messageMedia   MessageMedia?               @relation(fields: [messageMediaId], references: [id], onDelete: SetNull)
+  requirement    ServiceDocumentRequirement? @relation(fields: [requirementId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, leadId, status])
+  @@index([leadId, requirementId])
+  @@index([ocrStatus, createdAt])
 }
 
 model LeadQualification {
@@ -394,20 +574,21 @@ model Message {
 }
 
 model MessageMedia {
-  id              String       @id @default(uuid()) @db.Uuid
-  organizationId  String       @db.Uuid
-  messageId       String       @db.Uuid
+  id              String        @id @default(uuid()) @db.Uuid
+  organizationId  String        @db.Uuid
+  messageId       String        @db.Uuid
   url             String?
   providerMediaId String?
   storageKey      String?
-  status          String       @default("PENDING")
+  status          String        @default("PENDING")
   errorCode       String?
   mimeType        String
   fileName        String?
   sizeBytes       Int?
-  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
-  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  message         Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  message         Message       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  leadDocument    LeadDocument?
 
   @@unique([organizationId, providerMediaId])
   @@index([organizationId, messageId])

@@ -13,6 +13,23 @@ type Service = {
   requiresMeeting: boolean;
   meetingDurationMinutes: number;
   meetingLeadTimeHours: number;
+  prices?: Array<{
+    id: string;
+    version: number;
+    amountInCents: number;
+    setupFeeInCents: number;
+    billingCycle: 'ONE_TIME' | 'MONTHLY';
+  }>;
+  documentRequirements?: Array<{
+    id: string;
+    code: string;
+    name: string;
+    description?: string | null;
+    isRequired: boolean;
+    ocrEnabled: boolean;
+    acceptedMimeTypes?: string[] | null;
+    position: number;
+  }>;
 };
 type Template = {
   id: string;
@@ -88,8 +105,49 @@ export default function SettingsPage() {
       requiresMeeting: data.get('requiresMeeting') === 'on',
       meetingDurationMinutes: Number(data.get('meetingDurationMinutes')),
       meetingLeadTimeHours: Number(data.get('meetingLeadTimeHours')),
+      amountInCents: moneyToCents(data.get('amount')),
+      setupFeeInCents: moneyToCents(data.get('setupFee')),
+      billingCycle: data.get('billingCycle'),
     });
     form.reset();
+  }
+
+  async function updatePrice(
+    event: FormEvent<HTMLFormElement>,
+    serviceId: string,
+  ) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    await mutate(`/services/${serviceId}/prices`, {
+      amountInCents: moneyToCents(data.get('amount')),
+      setupFeeInCents: moneyToCents(data.get('setupFee')),
+      billingCycle: data.get('billingCycle'),
+    });
+  }
+
+  async function createDocumentRequirement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const serviceId = String(data.get('serviceId'));
+    await mutate(`/services/${serviceId}/document-requirements`, {
+      code: data.get('code'),
+      name: data.get('name'),
+      description: data.get('description'),
+      isRequired: data.get('isRequired') === 'on',
+      ocrEnabled: data.get('ocrEnabled') === 'on',
+      acceptedMimeTypes: data.getAll('acceptedMimeTypes').map(String),
+      position: Number(data.get('position')),
+    });
+    form.reset();
+  }
+
+  async function deactivateDocumentRequirement(id: string) {
+    await mutate(
+      `/service-document-requirements/${id}`,
+      { isActive: false },
+      'PATCH',
+    );
   }
 
   async function createTemplate(event: FormEvent<HTMLFormElement>) {
@@ -226,7 +284,7 @@ export default function SettingsPage() {
           <h2>Serviços</h2>
           <div className="setting-list">
             {services.map((service) => (
-              <div key={service.id}>
+              <div className="service-setting" key={service.id}>
                 <span>
                   <strong>{service.name}</strong>
                   <small>
@@ -235,11 +293,57 @@ export default function SettingsPage() {
                     {service.requiresMeeting
                       ? ` · reunião de ${service.meetingDurationMinutes} min`
                       : ''}
+                    {service.prices?.[0]
+                      ? ` · ${formatMoney(service.prices[0].amountInCents)}${service.prices[0].billingCycle === 'MONTHLY' ? '/mês' : ''}`
+                      : ' · sem preço'}
                   </small>
                 </span>
-                <span className={service.isActive ? 'badge' : 'badge danger'}>
-                  {service.isActive ? 'Ativo' : 'Inativo'}
-                </span>
+                <div className="service-price-actions">
+                  <span className={service.isActive ? 'badge' : 'badge danger'}>
+                    {service.isActive ? 'Ativo' : 'Inativo'}
+                  </span>
+                  <form
+                    className="compact-price-form"
+                    onSubmit={(event) => void updatePrice(event, service.id)}
+                  >
+                    <input
+                      aria-label={`Novo preço de ${service.name}`}
+                      defaultValue={
+                        service.prices?.[0]
+                          ? (service.prices[0].amountInCents / 100).toFixed(2)
+                          : ''
+                      }
+                      inputMode="decimal"
+                      name="amount"
+                      placeholder="Valor"
+                      required
+                    />
+                    <input
+                      aria-label={`Taxa inicial de ${service.name}`}
+                      defaultValue={
+                        service.prices?.[0]
+                          ? (service.prices[0].setupFeeInCents / 100).toFixed(2)
+                          : '0.00'
+                      }
+                      inputMode="decimal"
+                      name="setupFee"
+                      placeholder="Taxa inicial"
+                      required
+                    />
+                    <select
+                      defaultValue={
+                        service.prices?.[0]?.billingCycle ?? 'ONE_TIME'
+                      }
+                      name="billingCycle"
+                    >
+                      <option value="ONE_TIME">Único</option>
+                      <option value="MONTHLY">Mensal</option>
+                    </select>
+                    <button className="secondary-button" type="submit">
+                      Salvar preço
+                    </button>
+                  </form>
+                </div>
               </div>
             ))}
           </div>
@@ -296,8 +400,149 @@ export default function SettingsPage() {
                 />
               </label>
             </div>
+            <fieldset>
+              <legend>Condição comercial inicial</legend>
+              <div className="form-row">
+                <label>
+                  Valor do serviço (R$)
+                  <input
+                    inputMode="decimal"
+                    min="0"
+                    name="amount"
+                    placeholder="499,00"
+                    required
+                  />
+                </label>
+                <label>
+                  Taxa inicial (R$)
+                  <input
+                    defaultValue="0"
+                    inputMode="decimal"
+                    min="0"
+                    name="setupFee"
+                    required
+                  />
+                </label>
+                <label>
+                  Cobrança
+                  <select defaultValue="ONE_TIME" name="billingCycle">
+                    <option value="ONE_TIME">Pagamento único</option>
+                    <option value="MONTHLY">Mensalidade</option>
+                  </select>
+                </label>
+              </div>
+            </fieldset>
             <button className="primary-button" type="submit">
               Adicionar serviço
+            </button>
+          </form>
+        </article>
+        <article className="panel full-span">
+          <h2>Checklists documentais</h2>
+          <p className="muted">
+            Defina os documentos esperados no onboarding de cada serviço e
+            marque os candidatos a OCR futuro.
+          </p>
+          <div className="document-requirement-grid section-gap">
+            {services.map((service) => (
+              <section className="requirement-group" key={service.id}>
+                <h3>{service.name}</h3>
+                {!service.documentRequirements?.length ? (
+                  <p className="muted">Nenhum documento configurado.</p>
+                ) : (
+                  service.documentRequirements.map((requirement) => (
+                    <div className="requirement-row" key={requirement.id}>
+                      <span>
+                        <strong>{requirement.name}</strong>
+                        <small>
+                          {requirement.isRequired ? 'Obrigatório' : 'Opcional'}
+                          {requirement.ocrEnabled ? ' · OCR futuro' : ''} ·{' '}
+                          {requirement.acceptedMimeTypes?.join(', ') ??
+                            'formatos padrão'}
+                        </small>
+                      </span>
+                      <button
+                        className="secondary-button"
+                        onClick={() =>
+                          void deactivateDocumentRequirement(requirement.id)
+                        }
+                        type="button"
+                      >
+                        Desativar
+                      </button>
+                    </div>
+                  ))
+                )}
+              </section>
+            ))}
+          </div>
+          <form
+            className="grid requirement-form section-gap"
+            onSubmit={createDocumentRequirement}
+          >
+            <label>
+              Serviço
+              <select name="serviceId" required>
+                <option value="">Selecione</option>
+                {services.map((service) => (
+                  <option key={service.id} value={service.id}>
+                    {service.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Código estável
+              <input
+                name="code"
+                pattern="[a-z0-9_]{2,50}"
+                placeholder="contrato_social"
+                required
+              />
+            </label>
+            <label>
+              Nome visível
+              <input name="name" placeholder="Contrato social" required />
+            </label>
+            <label>
+              Ordem
+              <input defaultValue={0} min={0} name="position" type="number" />
+            </label>
+            <label className="requirement-description">
+              Instruções para o cliente
+              <textarea name="description" rows={2} />
+            </label>
+            <fieldset className="requirement-formats">
+              <legend>Formatos aceitos</legend>
+              <div className="checkbox-grid">
+                {[
+                  ['application/pdf', 'PDF'],
+                  ['image/jpeg', 'JPEG'],
+                  ['image/png', 'PNG'],
+                  ['image/webp', 'WebP'],
+                ].map(([value, label]) => (
+                  <label className="checkbox-row" key={value}>
+                    <input
+                      defaultChecked
+                      name="acceptedMimeTypes"
+                      type="checkbox"
+                      value={value}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <label className="checkbox-row">
+              <input defaultChecked name="isRequired" type="checkbox" />
+              Documento obrigatório
+            </label>
+            <label className="checkbox-row">
+              <input name="ocrEnabled" type="checkbox" />
+              Preparar para OCR futuro
+            </label>
+            <button className="primary-button" type="submit">
+              Adicionar ao checklist
             </button>
           </form>
         </article>
@@ -386,4 +631,20 @@ export default function SettingsPage() {
       </section>
     </>
   );
+}
+
+function moneyToCents(value: FormDataEntryValue | null) {
+  const normalized = String(value ?? '')
+    .trim()
+    .replace(/\s/g, '')
+    .replace(/\.(?=\d{3}(?:\D|$))/g, '')
+    .replace(',', '.');
+  return Math.round(Number(normalized) * 100);
+}
+
+function formatMoney(value: number) {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(value / 100);
 }
