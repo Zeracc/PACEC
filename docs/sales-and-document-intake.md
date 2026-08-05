@@ -54,6 +54,71 @@ escritório. Nesta entrega ele não dispara processamento externo, evitando cust
 ou envio de dados a terceiros antes da escolha do provedor e da política de
 consentimento.
 
+## Roadmap da evolução futura de OCR
+
+Esta evolução deve ser implementada de forma assíncrona e liberada primeiro
+para o escritório piloto por feature flag.
+
+### Fase 1 — processamento assíncrono
+
+- publicar `LeadDocumentOcrRequested` na outbox somente para requisitos com
+  `ocrEnabled = true`;
+- criar um consumidor no worker que obtenha a mídia armazenada e execute o
+  `DocumentProcessor` configurado;
+- controlar tentativas, timeout, idempotência e fila de falhas;
+- registrar provedor, duração, custo estimado e erro normalizado, sem armazenar
+  credenciais ou conteúdo sensível nos logs;
+- permitir reprocessamento manual por um operador autorizado.
+
+Critério de aceite: o recebimento do webhook não aguarda o provedor de OCR, uma
+falha externa não perde o documento e a mesma solicitação não gera duas
+extrações concorrentes.
+
+### Fase 2 — extração contábil estruturada
+
+- definir schemas versionados por tipo documental;
+- começar por CNPJ, CPF, razão social, nome empresarial, endereço, datas e
+  quadro societário;
+- normalizar CNPJ/CPF e datas antes de persistir os campos;
+- armazenar confiança por campo e a versão do schema utilizado;
+- encaminhar campos abaixo do limite de confiança para revisão humana.
+
+Critério de aceite: o texto original permanece disponível para auditoria, os
+campos extraídos são validados pelo schema e nenhuma extração altera
+automaticamente o cadastro oficial do cliente.
+
+### Fase 3 — conferência humana e operação
+
+- exibir documento e campos extraídos lado a lado;
+- permitir corrigir, aprovar ou rejeitar cada campo;
+- registrar responsável, data e valores anteriores na auditoria;
+- mostrar pendências, falhas e tempo médio de processamento no painel;
+- medir taxa de acerto, revisão manual, custo por documento e economia de tempo.
+
+Critério de aceite: apenas dados aprovados seguem para o cadastro ou para uma
+integração contábil, e toda correção pode ser rastreada.
+
+### Fase 4 — integrações e evolução de produto
+
+- criar adaptadores de exportação sem acoplar o domínio a um único software
+  contábil;
+- disponibilizar webhook de documento aprovado e exportação CSV/JSON;
+- integrar, conforme demanda do cliente piloto, cadastro empresarial, abertura
+  de tarefas e dossiê documental;
+- adicionar limites por plano, consumo mensal e custo excedente de OCR;
+- evoluir consentimento, retenção, exclusão e acesso aos dados conforme a LGPD.
+
+Critério de aceite: uma integração indisponível pode ser reprocessada sem nova
+extração e sem bloquear o atendimento pelo WhatsApp.
+
+### Decisões necessárias antes da implementação
+
+1. Provedor inicial de OCR e região onde os dados serão processados.
+2. Tipos documentais do primeiro escritório piloto.
+3. Campos obrigatórios e limite mínimo de confiança por tipo.
+4. Política de consentimento, retenção e exclusão de documentos.
+5. Franquia mensal e forma de repassar o custo do OCR ao cliente.
+
 ## Endpoints
 
 ```text
