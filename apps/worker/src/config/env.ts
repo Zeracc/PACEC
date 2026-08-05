@@ -11,8 +11,9 @@ const workerEnvironmentSchema = z
     WORKER_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).default(30_000),
     WORKER_HEALTH_FILE: z.string().optional(),
     WHATSAPP_PROVIDER: z.enum(['mock', 'uazapi']).default('mock'),
-    UAZAPI_BASE_URL: z.string().url().optional(),
-    UAZAPI_TOKEN: z.string().min(16).optional(),
+    ENCRYPTION_KEY: z.string().optional(),
+    UAZAPI_BASE_URL: z.string().trim().url().optional(),
+    UAZAPI_TOKEN: z.string().trim().min(16).optional(),
     UAZAPI_TIMEOUT_MS: z.coerce
       .number()
       .int()
@@ -22,7 +23,7 @@ const workerEnvironmentSchema = z
   })
   .superRefine((environment, context) => {
     if (environment.WHATSAPP_PROVIDER !== 'uazapi') return;
-    for (const key of ['UAZAPI_BASE_URL', 'UAZAPI_TOKEN'] as const) {
+    for (const key of ['UAZAPI_BASE_URL', 'ENCRYPTION_KEY'] as const) {
       if (!environment[key]) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
@@ -30,6 +31,16 @@ const workerEnvironmentSchema = z
           message: 'Required when WHATSAPP_PROVIDER=uazapi',
         });
       }
+    }
+    if (
+      environment.ENCRYPTION_KEY &&
+      Buffer.from(environment.ENCRYPTION_KEY, 'base64').byteLength !== 32
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ENCRYPTION_KEY'],
+        message: 'Must be a 32-byte base64 key',
+      });
     }
   });
 

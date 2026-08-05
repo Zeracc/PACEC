@@ -1,10 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-import { Injectable } from '@nestjs/common';
 import type {
   GetMediaInput,
   MediaResult,
   NormalizedWebhookEvent,
+  SendChoiceInput,
   SendMediaInput,
   SendMessageResult,
   SendTextInput,
@@ -57,6 +57,8 @@ type UazapiMessage = {
   senderName?: string;
   status?: string | number;
   ack?: string | number;
+  buttonOrListid?: string;
+  convertOptions?: string;
 };
 
 const uazapiWebhookSchema = z
@@ -114,6 +116,8 @@ const uazapiWebhookSchema = z
         senderName: z.string().max(255).optional(),
         status: z.union([z.string().max(100), z.number().finite()]).optional(),
         ack: z.union([z.string().max(100), z.number().finite()]).optional(),
+        buttonOrListid: z.string().max(500).optional(),
+        convertOptions: z.string().max(10_000).optional(),
       })
       .passthrough()
       .optional(),
@@ -135,7 +139,6 @@ type UazapiProviderOptions = {
 };
 
 /** Uazapi v2 adapter. Its HTTP details do not escape the provider boundary. */
-@Injectable()
 export class UazapiWhatsAppProvider implements WhatsAppProvider {
   constructor(
     private readonly client: UazapiHttpClient,
@@ -148,6 +151,39 @@ export class UazapiWhatsAppProvider implements WhatsAppProvider {
       {
         number: input.recipientPhone,
         text: input.text,
+      },
+      input.clientMessageId,
+    );
+    return this.toSendMessageResult(payload);
+  }
+
+  async sendChoice(input: SendChoiceInput): Promise<SendMessageResult> {
+    const presentation =
+      input.presentation === 'auto' || !input.presentation
+        ? input.options.length <= 3
+          ? 'button'
+          : 'list'
+        : input.presentation;
+    const choices =
+      presentation === 'list'
+        ? [
+            '[Opções]',
+            ...input.options.map((option) =>
+              [option.title, option.id, option.description]
+                .filter(Boolean)
+                .join('|'),
+            ),
+          ]
+        : input.options.map((option) => `${option.title}|${option.id}`);
+    const payload = await this.client.post<UazapiSendResponse>(
+      '/send/menu',
+      {
+        number: input.recipientPhone,
+        type: presentation,
+        text: input.body,
+        choices,
+        footerText: input.footer,
+        listButton: presentation === 'list' ? input.listButton : undefined,
       },
       input.clientMessageId,
     );
@@ -230,6 +266,12 @@ export class UazapiWhatsAppProvider implements WhatsAppProvider {
             ? message.content
             : message.content?.text),
         senderName: message.senderName,
+        selection: message.buttonOrListid
+          ? {
+              id: message.buttonOrListid,
+              title: message.text || message.convertOptions || undefined,
+            }
+          : undefined,
         media: this.normalizeMedia(message, providerMessageId),
         rawPayload: payload,
       };

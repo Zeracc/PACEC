@@ -90,7 +90,7 @@ export class ConversationsService {
         content: text,
       });
       await repositories.outbox.enqueue(scope, {
-        type: 'WHATSAPP_SEND_TEXT',
+        type: 'WHATSAPP_SEND',
         conversationId,
         messageId: message.id,
         payload: {
@@ -98,7 +98,7 @@ export class ConversationsService {
           messageId: message.id,
           clientMessageId,
           recipientPhone: conversation.contact.phone,
-          text,
+          content: { kind: 'text', text },
           provider: conversation.whatsappInstance.provider,
           externalInstanceId: conversation.whatsappInstance.externalInstanceId,
         },
@@ -135,6 +135,159 @@ export class ConversationsService {
     });
   }
 
+  async retryFailedMessage(currentUser: AuthenticatedUser, messageId: string) {
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const result = await repositories.outbox.requeueByMessageId(
+        scope,
+        messageId,
+      );
+      if (!result.count) {
+        throw new NotFoundException(
+          'Failed message is not available for retry.',
+        );
+      }
+      await repositories.messages.markQueuedForRetry(scope, messageId);
+      await repositories.auditLogs.record(scope, {
+        userId: currentUser.id,
+        entityType: 'Message',
+        entityId: messageId,
+        action: 'MESSAGE_REQUEUED',
+      });
+      return { requeued: true, status: 'QUEUED' };
+    });
+  }
+
+  async disqualify(
+    currentUser: AuthenticatedUser,
+    conversationId: string,
+    lostReason?: string,
+  ) {
+    const reason = lostReason?.trim();
+    if (!reason || reason.length > 500) {
+      throw new BadRequestException(
+        'Lost reason must contain 1 to 500 characters.',
+      );
+    }
+
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const conversation = await repositories.conversations.findByIdWithDetails(
+        scope,
+        conversationId,
+      );
+      if (!conversation) throw new NotFoundException('Conversation not found.');
+      if (conversation.lead?.status === 'WON') {
+        throw new BadRequestException('A won lead cannot be disqualified.');
+      }
+
+      let lead = conversation.lead;
+      let created = false;
+      if (!lead) {
+        const stage =
+          await repositories.pipelines.findDefaultInitialStage(scope);
+        if (!stage) {
+          throw new BadRequestException(
+            'Configure a default pipeline before disqualifying this contact.',
+          );
+        }
+        lead = await repositories.leads.create(scope, {
+          contactId: conversation.contactId,
+          pipelineStageId: stage.id,
+          source: 'WHATSAPP',
+        });
+        created = true;
+        await repositories.conversations.attachLead(
+          scope,
+          conversationId,
+          lead.id,
+        );
+        await repositories.leads.recordHistory(scope, lead.id, {
+          userId: currentUser.id,
+          action: 'LEAD_CREATED',
+          after: {
+            source: 'WHATSAPP',
+            qualificationStatus: 'NOT_STARTED',
+          },
+        });
+        await repositories.outbox.enqueue(scope, {
+          type: 'DOMAIN_EVENT',
+          payload: {
+            eventName: 'LeadCreated',
+            aggregateType: 'Lead',
+            aggregateId: lead.id,
+            organizationId: currentUser.organizationId,
+            occurredAt: new Date().toISOString(),
+          },
+        });
+      }
+
+      if (lead.status !== 'LOST') {
+        const now = new Date();
+        await repositories.leads.update(scope, lead.id, {
+          status: 'LOST',
+          automationActive: false,
+          wonAt: null,
+          lostAt: now,
+          lostReason: reason,
+          nextActionAt: null,
+        });
+        await repositories.leads.recordHistory(scope, lead.id, {
+          userId: currentUser.id,
+          action: 'LEAD_LOST',
+          before: { status: lead.status },
+          after: {
+            status: 'LOST',
+            lostReason: reason,
+            qualificationStatus: created ? 'NOT_STARTED' : undefined,
+          },
+        });
+        await repositories.auditLogs.record(scope, {
+          userId: currentUser.id,
+          entityType: 'Lead',
+          entityId: lead.id,
+          action: 'LEAD_LOST',
+          before: { status: lead.status },
+          after: { status: 'LOST', lostReason: reason },
+        });
+        await repositories.outbox.enqueue(scope, {
+          type: 'DOMAIN_EVENT',
+          payload: {
+            eventName: 'LeadLost',
+            aggregateType: 'Lead',
+            aggregateId: lead.id,
+            organizationId: currentUser.organizationId,
+            occurredAt: now.toISOString(),
+          },
+        });
+      }
+
+      await repositories.followUps.cancelPendingForConversation(
+        scope,
+        conversationId,
+        'LEAD_LOST',
+      );
+      await repositories.followUps.cancelPendingForLead(
+        scope,
+        lead.id,
+        'LEAD_LOST',
+      );
+      await repositories.conversations.transitionAutomation(
+        scope,
+        conversationId,
+        'CLOSED',
+        { userId: currentUser.id, reason: 'LEAD_LOST' },
+      );
+      await repositories.conversations.updateStatus(
+        scope,
+        conversationId,
+        'CLOSED',
+      );
+
+      return { updated: lead.status !== 'LOST', leadId: lead.id, created };
+    });
+  }
+
   async assume(currentUser: AuthenticatedUser, id: string) {
     return withTransaction(async (repositories) => {
       const scope = { organizationId: currentUser.organizationId };
@@ -157,6 +310,7 @@ export class ConversationsService {
         scope,
         id,
         'ASSUMED_BY_AGENT',
+        'LEAD_NURTURE',
       );
       if (conversation.leadId) {
         await repositories.leads.update(scope, conversation.leadId, {

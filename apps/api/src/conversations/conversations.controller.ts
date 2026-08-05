@@ -74,6 +74,35 @@ export class ConversationsController {
     return this.conversations.retryDeadLetter(user, outboxMessageId);
   }
 
+  @Post('messages/:id/retry')
+  @HttpCode(202)
+  @RequirePermissions('conversations:write')
+  @ApiOperation({ summary: 'Reenvia uma mensagem com falha pelo painel' })
+  retryMessage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') messageId: string,
+  ) {
+    return this.conversations.retryFailedMessage(user, messageId);
+  }
+
+  @Post('conversations/:id/disqualify')
+  @HttpCode(200)
+  @RequirePermissions('conversations:write', 'leads:write')
+  @ApiOperation({
+    summary: 'Desqualifica o contato, mesmo antes da qualificacao',
+  })
+  disqualify(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') conversationId: string,
+    @Body() input: { lostReason?: string },
+  ) {
+    return this.conversations.disqualify(
+      user,
+      conversationId,
+      input.lostReason,
+    );
+  }
+
   @Post('conversations/:id/assume')
   @HttpCode(200)
   @RequirePermissions('conversations:write')

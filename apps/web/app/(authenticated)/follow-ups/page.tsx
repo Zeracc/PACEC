@@ -73,11 +73,16 @@ export default function FollowUpsPage() {
           value={status}
         >
           <option value="">Todos os status</option>
-          {['PENDING', 'PROCESSING', 'SENT', 'CANCELED', 'FAILED'].map(
-            (item) => (
-              <option key={item}>{item}</option>
-            ),
-          )}
+          {[
+            'PENDING',
+            'PROCESSING',
+            'QUEUED',
+            'SENT',
+            'CANCELED',
+            'FAILED',
+          ].map((item) => (
+            <option key={item}>{item}</option>
+          ))}
         </select>
       </header>
       {error && <p className="form-error">{error}</p>}

@@ -191,6 +191,38 @@ export default function LeadDetailsPage() {
           )}
         </article>
         <article className="panel full-span">
+          <h2>Reuniões</h2>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data e horário</th>
+                  <th>Status</th>
+                  <th>Responsável</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lead.appointments?.map((appointment) => (
+                  <tr key={appointment.id}>
+                    <td>
+                      {new Intl.DateTimeFormat('pt-BR', {
+                        timeZone: appointment.timezone,
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                      }).format(new Date(appointment.startsAt))}
+                    </td>
+                    <td>{appointment.status}</td>
+                    <td>{appointment.assignedUser?.name ?? 'Não atribuído'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!lead.appointments?.length && (
+              <div className="empty-state">Nenhuma reunião agendada.</div>
+            )}
+          </div>
+        </article>
+        <article className="panel full-span">
           <h2>Follow-ups</h2>
           <div className="table-wrap">
             <table>

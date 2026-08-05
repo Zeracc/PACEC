@@ -1,7 +1,10 @@
+import {
+  isUazapiError,
+  UazapiHttpClient,
+  UazapiWhatsAppProvider,
+} from '@pacec/whatsapp';
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { UazapiHttpClient } from './uazapi.http-client.js';
-import { UazapiWhatsAppProvider } from './uazapi.provider.js';
 import { UazapiWebhookController } from './uazapi-webhook.controller.js';
 import type { WebhookIngestionService } from './webhook-ingestion.service.js';
 
@@ -29,6 +32,18 @@ function createProvider(baseUrl: string, maxRetries = 0) {
 }
 
 describe('UazapiWhatsAppProvider integration', () => {
+  test('recognizes a provider error across package/runtime boundaries', () => {
+    expect(
+      isUazapiError({
+        name: 'UazapiError',
+        message: 'Credentials rejected.',
+        code: 'UAZAPI_UNAUTHORIZED',
+        retryable: false,
+        status: 401,
+      }),
+    ).toBe(true);
+  });
+
   test('sends text with the Uazapi endpoint and normalizes its identifier', async () => {
     let receivedToken = '';
     let receivedBody: unknown;
@@ -53,6 +68,75 @@ describe('UazapiWhatsAppProvider integration', () => {
     expect(receivedToken).toBe('uazapi-test-token-that-must-not-be-logged');
     expect(receivedBody).toEqual({ number: '5511999999999', text: 'OlÃ¡' });
     expect(result.providerMessageId).toBe('uazapi-message-123');
+  });
+
+  test('sends a clickable service menu using buttons or a list', async () => {
+    const requests: unknown[] = [];
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (request) => {
+        expect(new URL(request.url).pathname).toBe('/send/menu');
+        requests.push(await request.json());
+        return Response.json({ id: `menu-${requests.length}` });
+      },
+    });
+    runningServers.push(server);
+    const provider = createProvider(server.url.toString());
+
+    await provider.sendChoice({
+      organizationId: 'organization-1',
+      recipientPhone: '5511999999999',
+      body: 'Como podemos ajudar?',
+      options: [
+        { id: 'service:opening', title: 'Abertura de empresa' },
+        { id: 'service:accounting', title: 'Contabilidade mensal' },
+      ],
+      presentation: 'auto',
+      footer: 'Você também pode responder com o número.',
+    });
+    await provider.sendChoice({
+      organizationId: 'organization-1',
+      recipientPhone: '5511999999999',
+      body: 'Escolha um serviço:',
+      options: [
+        {
+          id: 'service:one',
+          title: 'Serviço 1',
+          description: 'Descrição 1',
+        },
+        { id: 'service:two', title: 'Serviço 2' },
+        { id: 'service:three', title: 'Serviço 3' },
+        { id: 'service:four', title: 'Serviço 4' },
+      ],
+      presentation: 'auto',
+      listButton: 'Ver serviços',
+    });
+
+    expect(requests).toEqual([
+      {
+        number: '5511999999999',
+        type: 'button',
+        text: 'Como podemos ajudar?',
+        choices: [
+          'Abertura de empresa|service:opening',
+          'Contabilidade mensal|service:accounting',
+        ],
+        footerText: 'Você também pode responder com o número.',
+      },
+      {
+        number: '5511999999999',
+        type: 'list',
+        text: 'Escolha um serviço:',
+        choices: [
+          '[Opções]',
+          'Serviço 1|service:one|Descrição 1',
+          'Serviço 2|service:two',
+          'Serviço 3|service:three',
+          'Serviço 4|service:four',
+        ],
+        listButton: 'Ver serviços',
+      },
+    ]);
   });
 
   test('retries only a recoverable upstream failure', async () => {
@@ -160,6 +244,31 @@ describe('UazapiWhatsAppProvider integration', () => {
       providerMessageId: 'provider-message-v21',
       text: 'Quero conhecer os serviços',
       senderName: 'Contato piloto',
+    });
+  });
+
+  test('normalizes a selected button as a stable domain choice', async () => {
+    const event = await createProvider(
+      'http://localhost:9999',
+    ).normalizeWebhook({
+      EventType: 'messages',
+      message: {
+        chatid: '5511988887777@s.whatsapp.net',
+        fromMe: false,
+        messageid: 'provider-choice-v21',
+        messageTimestamp: 1_784_000_000_000,
+        text: 'Abertura de empresa',
+        buttonOrListid: 'service:opening',
+        convertOptions: 'Abertura de empresa|service:opening',
+      },
+    });
+
+    expect(event).toMatchObject({
+      type: 'message.received',
+      selection: {
+        id: 'service:opening',
+        title: 'Abertura de empresa',
+      },
     });
   });
 

@@ -38,11 +38,12 @@ const apiEnvironmentSchema = z
       .string()
       .min(16)
       .default('local-mock-webhook-secret'),
-    UAZAPI_BASE_URL: z.string().url().optional(),
-    UAZAPI_TOKEN: z.string().min(16).optional(),
-    UAZAPI_INSTANCE_ID: z.string().min(1).max(255).optional(),
+    UAZAPI_BASE_URL: z.string().trim().url().optional(),
+    UAZAPI_TOKEN: z.string().trim().min(16).optional(),
+    UAZAPI_INSTANCE_ID: z.string().trim().min(1).max(255).optional(),
     UAZAPI_WEBHOOK_SECRET: z
       .string()
+      .trim()
       .min(16)
       .regex(/^[A-Za-z0-9_-]+$/, 'Must be URL-safe.')
       .optional(),

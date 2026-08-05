@@ -13,6 +13,7 @@
     "test:deploy": "cross-env PRISMA_TEST_DATABASE=true prisma migrate deploy",
     "seed": "prisma db seed",
     "pilot:configure": "bun prisma/pilot.ts",
+    "pilot:rotate-uazapi": "bun prisma/rotate-pilot-uazapi.ts",
     "reset": "prisma migrate reset --force",
     "test:reset": "cross-env PRISMA_TEST_DATABASE=true prisma migrate reset --force",
     "test:integration": "bun test prisma/integration.test.ts",

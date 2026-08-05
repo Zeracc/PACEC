@@ -38,7 +38,15 @@ export class CommercialSettingsController {
   createService(
     @CurrentUser() user: AuthenticatedUser,
     @Body()
-    input: { name?: string; description?: string; isActive?: boolean },
+    input: {
+      name?: string;
+      description?: string;
+      isActive?: boolean;
+      qualificationFields?: string[];
+      requiresMeeting?: boolean;
+      meetingDurationMinutes?: number;
+      meetingLeadTimeHours?: number;
+    },
   ) {
     return this.settings.createService(user, input);
   }
@@ -49,7 +57,15 @@ export class CommercialSettingsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body()
-    input: { name?: string; description?: string; isActive?: boolean },
+    input: {
+      name?: string;
+      description?: string;
+      isActive?: boolean;
+      qualificationFields?: string[];
+      requiresMeeting?: boolean;
+      meetingDurationMinutes?: number;
+      meetingLeadTimeHours?: number;
+    },
   ) {
     return this.settings.updateService(user, id, input);
   }

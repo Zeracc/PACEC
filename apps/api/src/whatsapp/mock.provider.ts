@@ -5,6 +5,7 @@ import type {
   GetMediaInput,
   MediaResult,
   NormalizedWebhookEvent,
+  SendChoiceInput,
   SendMediaInput,
   SendMessageResult,
   SendTextInput,
@@ -29,6 +30,13 @@ export class MockWhatsAppProvider implements WhatsAppProvider {
   async sendText(input: SendTextInput): Promise<SendMessageResult> {
     void input;
     return this.acceptMessage();
+  }
+
+  async sendChoice(input: SendChoiceInput): Promise<SendMessageResult> {
+    return {
+      providerMessageId: input.clientMessageId ?? `mock-choice-${randomUUID()}`,
+      acceptedAt: new Date(),
+    };
   }
 
   async sendMedia(input: SendMediaInput): Promise<SendMessageResult> {

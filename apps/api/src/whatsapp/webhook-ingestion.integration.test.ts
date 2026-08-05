@@ -14,10 +14,8 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 let organizationId = '';
 let externalInstanceId = '';
 const metrics = new WebhookMetricsService();
-const ingestion = new WebhookIngestionService(
-  metrics,
-  new WebhookProcessingService(),
-);
+const processing = new WebhookProcessingService();
+const ingestion = new WebhookIngestionService(metrics, processing);
 
 beforeAll(async () => {
   const prisma = getPrismaClient();
@@ -33,6 +31,24 @@ beforeAll(async () => {
       provider: 'UAZAPI',
       externalInstanceId,
       displayName: 'Instância de testes',
+    },
+  });
+  await prisma.service.create({
+    data: {
+      organizationId,
+      name: 'Abertura de empresa',
+      qualificationFields: ['activity'],
+    },
+  });
+  const pipeline = await prisma.pipeline.create({
+    data: { organizationId, name: 'Commercial', isDefault: true },
+  });
+  await prisma.pipelineStage.create({
+    data: {
+      organizationId,
+      pipelineId: pipeline.id,
+      name: 'New',
+      position: 1,
     },
   });
 });
@@ -59,6 +75,7 @@ describe('webhook ingestion and idempotency', () => {
       ingestion.accept(externalInstanceId, event),
       ingestion.accept(externalInstanceId, event),
     ]);
+    await processing.tick();
 
     expect([first.duplicate, second.duplicate].filter(Boolean)).toHaveLength(1);
     const stored = await getPrismaClient().processedWebhookEvent.findUnique({
@@ -87,6 +104,7 @@ describe('webhook ingestion and idempotency', () => {
       occurredAt: new Date(),
       rawPayload: { event: 'presence', state: 'composing' },
     });
+    await processing.tick();
     expect(result).toMatchObject({ accepted: true, duplicate: false });
 
     const stored = await getPrismaClient().processedWebhookEvent.findUnique({
@@ -98,5 +116,136 @@ describe('webhook ingestion and idempotency', () => {
       },
     });
     expect(stored?.payload).toEqual({ event: 'presence', state: 'composing' });
+  });
+
+  test('recovers a webhook left locked by an interrupted process', async () => {
+    const prisma = getPrismaClient();
+    const senderPhone = '5511988881111';
+    const externalEventId = `${externalInstanceId}:messages:recovered-1`;
+    const occurredAt = new Date();
+    await prisma.processedWebhookEvent.create({
+      data: {
+        organizationId,
+        provider: 'uazapi',
+        externalEventId,
+        eventType: 'message.received',
+        streamKey: `uazapi:${externalInstanceId}:${senderPhone}`,
+        status: 'PROCESSING',
+        attempts: 1,
+        availableAt: new Date(Date.now() - 10_000),
+        lockedAt: new Date(Date.now() - 6 * 60_000),
+        lockedBy: 'interrupted-process',
+        normalizedEvent: {
+          provider: 'uazapi',
+          externalEventId,
+          providerInstanceId: externalInstanceId,
+          type: 'message.received',
+          occurredAt: occurredAt.toISOString(),
+          senderPhone,
+          providerMessageId: 'recovered-1',
+          text: 'Olá',
+        },
+      },
+    });
+
+    await processing.tick();
+
+    const [stored, inbound] = await Promise.all([
+      prisma.processedWebhookEvent.findUnique({
+        where: {
+          provider_externalEventId: {
+            provider: 'uazapi',
+            externalEventId,
+          },
+        },
+      }),
+      prisma.message.findFirst({
+        where: {
+          organizationId,
+          providerMessageId: 'recovered-1',
+          direction: 'INBOUND',
+        },
+      }),
+    ]);
+    expect(stored).toMatchObject({
+      status: 'PROCESSED',
+      attempts: 2,
+      lockedAt: null,
+      lockedBy: null,
+    });
+    expect(inbound).not.toBeNull();
+  });
+
+  test('processes consecutive messages from one contact in arrival order', async () => {
+    const prisma = getPrismaClient();
+    const senderPhone = '5511977772222';
+    const streamKey = `uazapi:${externalInstanceId}:${senderPhone}`;
+    const firstAt = new Date(Date.now() - 2_000);
+    const secondAt = new Date(Date.now() - 1_000);
+    for (const event of [
+      {
+        externalEventId: `${externalInstanceId}:messages:ordered-1`,
+        providerMessageId: 'ordered-1',
+        occurredAt: firstAt,
+        text: 'Olá',
+      },
+      {
+        externalEventId: `${externalInstanceId}:messages:ordered-2`,
+        providerMessageId: 'ordered-2',
+        occurredAt: secondAt,
+        text: '1',
+      },
+    ]) {
+      await prisma.processedWebhookEvent.create({
+        data: {
+          organizationId,
+          provider: 'uazapi',
+          externalEventId: event.externalEventId,
+          eventType: 'message.received',
+          streamKey,
+          processedAt: event.occurredAt,
+          normalizedEvent: {
+            provider: 'uazapi',
+            externalEventId: event.externalEventId,
+            providerInstanceId: externalInstanceId,
+            type: 'message.received',
+            occurredAt: event.occurredAt.toISOString(),
+            senderPhone,
+            providerMessageId: event.providerMessageId,
+            text: event.text,
+          },
+        },
+      });
+    }
+
+    await processing.tick();
+
+    const contact = await prisma.contact.findUniqueOrThrow({
+      where: {
+        organizationId_phone: {
+          organizationId,
+          phone: `+${senderPhone}`,
+        },
+      },
+    });
+    const conversation = await prisma.conversation.findFirstOrThrow({
+      where: { organizationId, contactId: contact.id },
+      include: {
+        messages: { orderBy: { createdAt: 'asc' } },
+        lead: true,
+      },
+    });
+    expect(conversation.automationState).toBe('AWAITING_ACTIVITY');
+    expect(conversation.lead?.serviceId).not.toBeNull();
+    expect(
+      conversation.messages
+        .filter((message) => message.direction === 'INBOUND')
+        .map((message) => message.providerMessageId),
+    ).toEqual(['ordered-1', 'ordered-2']);
+    expect(
+      conversation.messages
+        .filter((message) => message.direction === 'OUTBOUND')
+        .map((message) => message.type),
+    ).toEqual(['INTERACTIVE', 'TEXT']);
   });
 });

@@ -14,6 +14,9 @@ export default function ConversationsPage() {
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [retryingMessageId, setRetryingMessageId] = useState<string | null>(
+    null,
+  );
 
   const loadList = useCallback(async () => {
     const query = search ? `?search=${encodeURIComponent(search)}` : '';
@@ -83,6 +86,32 @@ export default function ConversationsPage() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Falha na operação.');
     }
+  }
+
+  async function retryMessage(messageId: string) {
+    if (!selected) return;
+    setRetryingMessageId(messageId);
+    setError('');
+    try {
+      await api(`/messages/${messageId}/retry`, { method: 'POST' });
+      await open(selected.id);
+      await loadList();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : 'Falha ao tentar reenviar.',
+      );
+    } finally {
+      setRetryingMessageId(null);
+    }
+  }
+
+  function disqualify() {
+    if (!selected) return;
+    const reason = window.prompt('Informe o motivo da desqualificação:');
+    if (!reason?.trim()) return;
+    void action(`/conversations/${selected.id}/disqualify`, 'POST', {
+      lostReason: reason.trim(),
+    });
   }
 
   return (
@@ -207,6 +236,15 @@ export default function ConversationsPage() {
                       >
                         Agendar follow-up
                       </button>
+                      {selected.lead?.status !== 'WON' &&
+                        selected.lead?.status !== 'LOST' && (
+                          <button
+                            className="danger-button"
+                            onClick={disqualify}
+                          >
+                            Desqualificar
+                          </button>
+                        )}
                     </>
                   )}
                 </div>
@@ -239,7 +277,26 @@ export default function ConversationsPage() {
                       {message.status}
                     </small>
                     {message.status === 'FAILED' && (
-                      <span className="message-error">Falha no envio</span>
+                      <div className="message-failure">
+                        <span className="message-error">
+                          Falha no envio
+                          {message.failureCode
+                            ? `: ${message.failureCode}`
+                            : ''}
+                        </span>
+                        {message.direction === 'OUTBOUND' && canWrite && (
+                          <button
+                            className="message-retry"
+                            disabled={retryingMessageId === message.id}
+                            onClick={() => void retryMessage(message.id)}
+                            type="button"
+                          >
+                            {retryingMessageId === message.id
+                              ? 'Reenviando…'
+                              : 'Tentar novamente'}
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 ))}

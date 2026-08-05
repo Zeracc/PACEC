@@ -106,11 +106,26 @@ async function configurePilot() {
         'monthlyRevenue',
         'partners',
         'hasEmployees',
-        'deadline',
         'notes',
       ],
+      requiresMeeting: true,
+      meetingDurationMinutes: 60,
+      meetingLeadTimeHours: 2,
     },
-    update: { isActive: true },
+    update: {
+      qualificationFields: [
+        'activity',
+        'cityState',
+        'monthlyRevenue',
+        'partners',
+        'hasEmployees',
+        'notes',
+      ],
+      requiresMeeting: true,
+      meetingDurationMinutes: 60,
+      meetingLeadTimeHours: 2,
+      isActive: true,
+    },
   });
 
   const pipeline = await prisma.pipeline.upsert({

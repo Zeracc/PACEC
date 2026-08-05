@@ -12,6 +12,26 @@ import {
 
 import type { AuthenticatedUser } from '../auth/types.js';
 
+const supportedQualificationFields = [
+  'activity',
+  'cityState',
+  'monthlyRevenue',
+  'partners',
+  'hasEmployees',
+  'deadline',
+  'notes',
+] as const;
+
+type ServiceSettingsInput = {
+  name?: string;
+  description?: string;
+  isActive?: boolean;
+  qualificationFields?: string[];
+  requiresMeeting?: boolean;
+  meetingDurationMinutes?: number;
+  meetingLeadTimeHours?: number;
+};
+
 @Injectable()
 export class CommercialSettingsService {
   private repositories() {
@@ -24,27 +44,17 @@ export class CommercialSettingsService {
     });
   }
 
-  async createService(
-    user: AuthenticatedUser,
-    input: { name?: string; description?: string; isActive?: boolean },
-  ) {
+  async createService(user: AuthenticatedUser, input: ServiceSettingsInput) {
     const name = input.name?.trim();
     if (!name) throw new BadRequestException('Service name is required.');
+    const configuration = this.serviceConfiguration(input, true);
     return withTransaction(async (repositories) => {
       const scope = { organizationId: user.organizationId };
       const service = await repositories.services.create(scope, {
         name,
         description: input.description?.trim(),
         isActive: input.isActive,
-        qualificationFields: [
-          'activity',
-          'cityState',
-          'monthlyRevenue',
-          'partners',
-          'hasEmployees',
-          'deadline',
-          'notes',
-        ],
+        ...configuration,
       });
       await repositories.auditLogs.record(scope, {
         userId: user.id,
@@ -60,8 +70,9 @@ export class CommercialSettingsService {
   async updateService(
     user: AuthenticatedUser,
     id: string,
-    input: { name?: string; description?: string; isActive?: boolean },
+    input: ServiceSettingsInput,
   ) {
+    const configuration = this.serviceConfiguration(input, false);
     return withTransaction(async (repositories) => {
       const scope = { organizationId: user.organizationId };
       const existing = await repositories.services.findById(scope, id);
@@ -70,6 +81,7 @@ export class CommercialSettingsService {
         name: input.name?.trim(),
         description: input.description?.trim(),
         isActive: input.isActive,
+        ...configuration,
       });
       await repositories.auditLogs.record(scope, {
         userId: user.id,
@@ -80,11 +92,16 @@ export class CommercialSettingsService {
           name: existing.name,
           description: existing.description,
           isActive: existing.isActive,
+          qualificationFields: existing.qualificationFields,
+          requiresMeeting: existing.requiresMeeting,
+          meetingDurationMinutes: existing.meetingDurationMinutes,
+          meetingLeadTimeHours: existing.meetingLeadTimeHours,
         },
         after: {
           name: input.name?.trim(),
           description: input.description?.trim(),
           isActive: input.isActive,
+          ...configuration,
         },
       });
       return { updated: result.count === 1 };
@@ -217,5 +234,55 @@ export class CommercialSettingsService {
       });
       return template;
     });
+  }
+
+  private serviceConfiguration(
+    input: ServiceSettingsInput,
+    useDefaults: boolean,
+  ): {
+    qualificationFields?: Prisma.InputJsonValue;
+    requiresMeeting?: boolean;
+    meetingDurationMinutes?: number;
+    meetingLeadTimeHours?: number;
+  } {
+    const fields =
+      input.qualificationFields ??
+      (useDefaults ? [...supportedQualificationFields] : undefined);
+    if (
+      fields &&
+      (new Set(fields).size !== fields.length ||
+        fields.some(
+          (field) =>
+            !supportedQualificationFields.includes(
+              field as (typeof supportedQualificationFields)[number],
+            ),
+        ))
+    ) {
+      throw new BadRequestException('Invalid qualification fields.');
+    }
+    const duration = input.meetingDurationMinutes;
+    if (
+      duration !== undefined &&
+      (!Number.isInteger(duration) || duration < 15 || duration > 240)
+    ) {
+      throw new BadRequestException(
+        'Meeting duration must be between 15 and 240 minutes.',
+      );
+    }
+    const leadTime = input.meetingLeadTimeHours;
+    if (
+      leadTime !== undefined &&
+      (!Number.isInteger(leadTime) || leadTime < 0 || leadTime > 168)
+    ) {
+      throw new BadRequestException(
+        'Meeting lead time must be between 0 and 168 hours.',
+      );
+    }
+    return {
+      qualificationFields: fields as Prisma.InputJsonValue | undefined,
+      requiresMeeting: input.requiresMeeting,
+      meetingDurationMinutes: duration,
+      meetingLeadTimeHours: leadTime,
+    };
   }
 }

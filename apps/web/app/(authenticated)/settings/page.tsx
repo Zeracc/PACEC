@@ -9,6 +9,10 @@ type Service = {
   name: string;
   description?: string | null;
   isActive: boolean;
+  qualificationFields?: string[] | null;
+  requiresMeeting: boolean;
+  meetingDurationMinutes: number;
+  meetingLeadTimeHours: number;
 };
 type Template = {
   id: string;
@@ -33,6 +37,16 @@ type OrganizationSettings = {
   timezone: string;
   businessHours?: Record<string, [string, string]> | null;
 };
+
+const qualificationFieldOptions = [
+  ['activity', 'Atividade principal'],
+  ['cityState', 'Cidade e estado'],
+  ['monthlyRevenue', 'Faturamento estimado'],
+  ['partners', 'Quantidade de sócios'],
+  ['hasEmployees', 'Existência de funcionários'],
+  ['deadline', 'Data desejada (serviços sem agendamento)'],
+  ['notes', 'Observações'],
+] as const;
 
 export default function SettingsPage() {
   const [services, setServices] = useState<Service[]>([]);
@@ -70,6 +84,10 @@ export default function SettingsPage() {
     await mutate('/services', {
       name: data.get('name'),
       description: data.get('description'),
+      qualificationFields: data.getAll('qualificationFields').map(String),
+      requiresMeeting: data.get('requiresMeeting') === 'on',
+      meetingDurationMinutes: Number(data.get('meetingDurationMinutes')),
+      meetingLeadTimeHours: Number(data.get('meetingLeadTimeHours')),
     });
     form.reset();
   }
@@ -211,7 +229,13 @@ export default function SettingsPage() {
               <div key={service.id}>
                 <span>
                   <strong>{service.name}</strong>
-                  <small>{service.description ?? 'Sem descrição'}</small>
+                  <small>
+                    {service.description ?? 'Sem descrição'} ·{' '}
+                    {service.qualificationFields?.length ?? 0} perguntas
+                    {service.requiresMeeting
+                      ? ` · reunião de ${service.meetingDurationMinutes} min`
+                      : ''}
+                  </small>
                 </span>
                 <span className={service.isActive ? 'badge' : 'badge danger'}>
                   {service.isActive ? 'Ativo' : 'Inativo'}
@@ -228,6 +252,50 @@ export default function SettingsPage() {
               Descrição
               <textarea name="description" rows={2} />
             </label>
+            <fieldset>
+              <legend>Dados coletados no WhatsApp</legend>
+              <div className="checkbox-grid">
+                {qualificationFieldOptions.map(([value, label]) => (
+                  <label className="checkbox-row" key={value}>
+                    <input
+                      defaultChecked
+                      name="qualificationFields"
+                      type="checkbox"
+                      value={value}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <label className="checkbox-row">
+              <input name="requiresMeeting" type="checkbox" />
+              Exigir reunião para concluir
+            </label>
+            <div className="form-row">
+              <label>
+                Duração da reunião (min)
+                <input
+                  defaultValue={60}
+                  max={240}
+                  min={15}
+                  name="meetingDurationMinutes"
+                  required
+                  type="number"
+                />
+              </label>
+              <label>
+                Antecedência mínima (h)
+                <input
+                  defaultValue={2}
+                  max={168}
+                  min={0}
+                  name="meetingLeadTimeHours"
+                  required
+                  type="number"
+                />
+              </label>
+            </div>
             <button className="primary-button" type="submit">
               Adicionar serviço
             </button>

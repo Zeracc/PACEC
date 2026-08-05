@@ -18,6 +18,7 @@ const navigation = [
   { href: '/conversations', label: 'Conversas', icon: '◌' },
   { href: '/leads', label: 'Leads', icon: '◇' },
   { href: '/pipeline', label: 'Funil', icon: '▥' },
+  { href: '/appointments', label: 'Agenda', icon: '▦' },
   { href: '/follow-ups', label: 'Acompanhamentos', icon: '↗' },
   { href: '/notifications', label: 'Alertas', icon: '◉' },
   { href: '/contacts', label: 'Contatos', icon: '◎', admin: true },

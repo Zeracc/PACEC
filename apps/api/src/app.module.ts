@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 
 import { AppController } from './app.controller.js';
+import { AppointmentSchedulingService } from './appointments/appointment-scheduling.service.js';
+import { AppointmentsController } from './appointments/appointments.controller.js';
+import { AppointmentsService } from './appointments/appointments.service.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
 import { AuthenticationGuard, AuthorizationGuard } from './auth/guards.js';
@@ -29,6 +32,7 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
   imports: [WhatsAppModule],
   controllers: [
     AppController,
+    AppointmentsController,
     AuthController,
     CommercialSettingsController,
     ComplianceController,
@@ -41,6 +45,8 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
   ],
   providers: [
     AuthService,
+    AppointmentSchedulingService,
+    AppointmentsService,
     CommercialSettingsService,
     ComplianceService,
     ConversationsService,

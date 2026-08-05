@@ -52,6 +52,14 @@ export class WebhookIngestionService {
         provider: event.provider,
         externalEventId: event.externalEventId,
         eventType: event.type,
+        streamKey:
+          event.type === 'message.received' && event.senderPhone
+            ? [
+                event.provider,
+                externalInstanceId,
+                event.senderPhone.replace(/\D/g, ''),
+              ].join(':')
+            : undefined,
         normalizedEvent: this.toJson({
           ...event,
           occurredAt: event.occurredAt.toISOString(),
@@ -70,11 +78,7 @@ export class WebhookIngestionService {
       };
     }
 
-    this.processing.schedule({
-      organizationId: instance.organizationId,
-      whatsappInstanceId: instance.id,
-      event,
-    });
+    this.processing.schedule();
     return {
       accepted: true,
       duplicate: false,

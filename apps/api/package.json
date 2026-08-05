@@ -11,7 +11,8 @@
     "test:auth": "bun test src/auth/auth.integration.test.ts",
     "test:platform": "bun test src/platform/*.test.ts",
     "test:whatsapp": "bun test src/whatsapp/*.test.ts",
-    "test:commercial": "bun test src/qualification/*.test.ts"
+    "test:commercial": "bun test src/qualification/*.test.ts",
+    "test:conversations": "bun test src/conversations/*.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1096.0",
@@ -24,6 +25,7 @@
     "@pacec/contracts": "workspace:*",
     "@pacec/database": "workspace:*",
     "@pacec/logger": "workspace:*",
+    "@pacec/whatsapp": "workspace:*",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "cookie-parser": "^1.4.7",
