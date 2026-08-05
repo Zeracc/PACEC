@@ -55,7 +55,12 @@ export type Conversation = {
 export type Lead = {
   id: string;
   contact: Contact;
-  service?: { id: string; name: string } | null;
+  service?: {
+    id: string;
+    name: string;
+    prices?: ServicePrice[];
+    documentRequirements?: ServiceDocumentRequirement[];
+  } | null;
   pipelineStage: {
     id: string;
     name: string;
@@ -95,6 +100,74 @@ export type Lead = {
     content: string;
     createdAt: string;
   }>;
+  proposals?: Proposal[];
+  sales?: Sale[];
+  documents?: LeadDocument[];
+};
+
+export type ServicePrice = {
+  id: string;
+  amountInCents: number;
+  setupFeeInCents: number;
+  billingCycle: 'ONE_TIME' | 'MONTHLY';
+  version: number;
+};
+
+export type ServiceDocumentRequirement = {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  isRequired: boolean;
+  ocrEnabled: boolean;
+  acceptedMimeTypes?: string[] | null;
+  position: number;
+};
+
+export type Proposal = {
+  id: string;
+  status: 'DRAFT' | 'SENT' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'CANCELED';
+  amountInCents: number;
+  setupFeeInCents: number;
+  discountInCents: number;
+  firstChargeAmountInCents: number;
+  billingCycle: 'ONE_TIME' | 'MONTHLY';
+  notes?: string | null;
+  validUntil?: string | null;
+  sentAt?: string | null;
+  acceptedAt?: string | null;
+  createdAt: string;
+  sale?: Sale | null;
+};
+
+export type Sale = {
+  id: string;
+  status: 'CONFIRMED' | 'CANCELED' | 'REFUNDED';
+  paymentStatus: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
+  firstChargeAmountInCents: number;
+  recurringAmountInCents: number;
+  setupFeeInCents: number;
+  billingCycle: 'ONE_TIME' | 'MONTHLY';
+  soldAt: string;
+  paidAt?: string | null;
+};
+
+export type LeadDocument = {
+  id: string;
+  documentType: string;
+  status: 'RECEIVED' | 'VALIDATED' | 'REJECTED';
+  ocrStatus:
+    'NOT_REQUESTED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+  confidence?: number | null;
+  reviewNotes?: string | null;
+  createdAt: string;
+  messageMedia?: {
+    id: string;
+    fileName?: string | null;
+    mimeType: string;
+    status: string;
+  } | null;
+  requirement?: ServiceDocumentRequirement | null;
 };
 
 export type FollowUp = {

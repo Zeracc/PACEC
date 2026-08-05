@@ -26,6 +26,9 @@ etapa pendente.
   adapter Uazapi preparado para homologação;
 - webhook idempotente, fila transacional de saída, auditoria, opt-out e
   exportação de dados;
+- preços versionados, propostas por WhatsApp, registro de venda e pagamento
+  manual;
+- classificação de documentos recebidos com fronteira preparada para OCR;
 - anexos opcionais em R2/S3, com segregação por organização e URLs assinadas;
 - imagens Docker, CI, roteiro de staging e scripts de backup criptografado.
 
@@ -172,6 +175,7 @@ substitua esse fluxo por `docker compose up` manual em um ambiente real.
 - [Estado técnico e plano de execução](docs/execution-plan.md)
 - [Integração com Uazapi](docs/uazapi.md)
 - [Automação WhatsApp e agenda do MVP](docs/mvp-whatsapp-automation.md)
+- [Propostas, vendas e preparação para OCR](docs/sales-and-document-intake.md)
 - [Docker, execução híbrida e proteção do banco](docs/docker-execution-guide.md)
 - [Ambiente local do piloto com WhatsApp real](docs/pilot-environment.md)
 - [Roteiro de homologação do piloto](docs/pilot-homologation.md)
