@@ -8,7 +8,7 @@ import type { Appointment } from '../../../src/lib/types';
 
 const statusLabels = {
   SCHEDULED: 'Agendada',
-  COMPLETED: 'Concluída',
+  COMPLETED: 'Realizada',
   CANCELED: 'Cancelada',
   NO_SHOW: 'Não compareceu',
 } as const;
@@ -32,7 +32,7 @@ export default function AppointmentsPage() {
 
   async function update(
     id: string,
-    action: 'cancel' | 'outcome',
+    action: 'cancel' | 'outcome' | 'reschedule' | 'lost',
     body: unknown,
   ) {
     setError('');
@@ -47,6 +47,25 @@ export default function AppointmentsPage() {
         caught instanceof Error ? caught.message : 'Falha ao atualizar.',
       );
     }
+  }
+
+  async function reschedule(appointment: Appointment) {
+    const value = window.prompt('Informe o novo horário (AAAA-MM-DD HH:MM):');
+    if (!value) return;
+    const startsAt = new Date(value.replace(' ', 'T'));
+    if (Number.isNaN(startsAt.getTime())) {
+      setError('Data e horário inválidos.');
+      return;
+    }
+    await update(appointment.id, 'reschedule', {
+      startsAt: startsAt.toISOString(),
+    });
+  }
+
+  async function markLost(appointment: Appointment) {
+    const reason = window.prompt('Informe o motivo da perda:');
+    if (!reason?.trim()) return;
+    await update(appointment.id, 'lost', { reason });
   }
 
   return (
@@ -84,66 +103,98 @@ export default function AppointmentsPage() {
               </tr>
             </thead>
             <tbody>
-              {appointments.map((appointment) => (
-                <tr key={appointment.id}>
-                  <td>
-                    <strong>
-                      {new Intl.DateTimeFormat('pt-BR', {
-                        timeZone: appointment.timezone,
-                        dateStyle: 'short',
-                        timeStyle: 'short',
-                      }).format(new Date(appointment.startsAt))}
-                    </strong>
-                    <small className="block muted">
-                      {appointment.timezone}
-                    </small>
-                  </td>
-                  <td>
-                    {appointment.contact.name ?? appointment.contact.phone}
-                  </td>
-                  <td>{appointment.service.name}</td>
-                  <td>{appointment.assignedUser?.name ?? 'Não atribuído'}</td>
-                  <td>
-                    <span
-                      className={
-                        appointment.status === 'CANCELED' ||
-                        appointment.status === 'NO_SHOW'
-                          ? 'badge danger'
-                          : 'badge'
-                      }
-                    >
-                      {statusLabels[appointment.status]}
-                    </span>
-                  </td>
-                  <td>
-                    {appointment.status === 'SCHEDULED' &&
-                      user.role !== 'VIEWER' && (
-                        <div className="inline-actions">
-                          <button
-                            className="secondary-button"
-                            onClick={() =>
-                              void update(appointment.id, 'outcome', {
-                                status: 'COMPLETED',
-                              })
-                            }
-                          >
-                            Concluir
-                          </button>
-                          <button
-                            className="danger-button"
-                            onClick={() =>
-                              void update(appointment.id, 'cancel', {
-                                reason: 'Cancelada pelo painel',
-                              })
-                            }
-                          >
-                            Cancelar
-                          </button>
-                        </div>
-                      )}
-                  </td>
-                </tr>
-              ))}
+              {appointments.map((appointment) => {
+                const hasStarted =
+                  new Date(appointment.startsAt).getTime() <= Date.now();
+                return (
+                  <tr key={appointment.id}>
+                    <td>
+                      <strong>
+                        {new Intl.DateTimeFormat('pt-BR', {
+                          timeZone: appointment.timezone,
+                          dateStyle: 'short',
+                          timeStyle: 'short',
+                        }).format(new Date(appointment.startsAt))}
+                      </strong>
+                      <small className="block muted">
+                        {appointment.timezone}
+                      </small>
+                    </td>
+                    <td>
+                      {appointment.contact.name ?? appointment.contact.phone}
+                    </td>
+                    <td>{appointment.service.name}</td>
+                    <td>{appointment.assignedUser?.name ?? 'Não atribuído'}</td>
+                    <td>
+                      <span
+                        className={
+                          appointment.status === 'CANCELED' ||
+                          appointment.status === 'NO_SHOW'
+                            ? 'badge danger'
+                            : 'badge'
+                        }
+                      >
+                        {statusLabels[appointment.status]}
+                      </span>
+                    </td>
+                    <td>
+                      {appointment.status === 'SCHEDULED' &&
+                        user.role !== 'VIEWER' && (
+                          <div className="inline-actions">
+                            <button
+                              className="secondary-button"
+                              onClick={() => void reschedule(appointment)}
+                            >
+                              Reagendar
+                            </button>
+                            {hasStarted && (
+                              <>
+                                <button
+                                  className="primary-button"
+                                  onClick={() =>
+                                    void update(appointment.id, 'outcome', {
+                                      status: 'COMPLETED',
+                                    })
+                                  }
+                                >
+                                  Realizada
+                                </button>
+                                <button
+                                  className="secondary-button"
+                                  onClick={() =>
+                                    void update(appointment.id, 'outcome', {
+                                      status: 'NO_SHOW',
+                                    })
+                                  }
+                                >
+                                  Não compareceu
+                                </button>
+                                <button
+                                  className="danger-button"
+                                  onClick={() => void markLost(appointment)}
+                                >
+                                  Perdido
+                                </button>
+                              </>
+                            )}
+                            {!hasStarted && (
+                              <button
+                                className="danger-button"
+                                onClick={() =>
+                                  void update(appointment.id, 'cancel', {
+                                    reason: 'Cancelada pelo painel',
+                                  })
+                                }
+                              >
+                                Cancelar
+                              </button>
+                            )}
+                          </div>
+                        )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           {!appointments.length && (

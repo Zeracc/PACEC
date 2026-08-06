@@ -4,6 +4,7 @@ import { UazapiHttpClient, UazapiWhatsAppProvider } from '@pacec/whatsapp';
 
 import { AppointmentSchedulingService } from '../appointments/appointment-scheduling.service.js';
 import { loadApiEnvironment } from '../config/env.js';
+import { ProcessesService } from '../processes/processes.service.js';
 import { QualificationEngine } from '../qualification/qualification.engine.js';
 import { MessageTemplateFactory } from '../qualification/template.factory.js';
 import { MediaController } from './media.controller.js';
@@ -40,6 +41,7 @@ export function selectWhatsAppProvider(
     QualificationEngine,
     MessageTemplateFactory,
     MediaStorageService,
+    ProcessesService,
     {
       provide: MockWhatsAppProvider,
       useFactory: () =>

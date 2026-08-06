@@ -21,6 +21,7 @@ const mockEnvironment = {
   NODE_ENV: 'development',
   DATABASE_URL: process.env.TEST_DATABASE_URL!,
   WORKER_POLL_INTERVAL_MS: 30_000,
+  OCR_PROVIDER: 'mock',
   WHATSAPP_PROVIDER: 'mock',
   UAZAPI_TIMEOUT_MS: 10_000,
 } satisfies WorkerEnvironment;
@@ -131,6 +132,66 @@ describe('follow-up processor', () => {
     expect(deliveredFollowUps[1]?.status).toBe('PENDING');
   });
 
+  test('queues appointment reminders at their due time outside business hours', async () => {
+    const prisma = getPrismaClient();
+    const reminderOrganization = await prisma.organization.create({
+      data: {
+        name: 'Appointment reminder test',
+        slug: 'appointment-reminder-test',
+        businessHours: Object.fromEntries(
+          [
+            'sunday',
+            'monday',
+            'tuesday',
+            'wednesday',
+            'thursday',
+            'friday',
+            'saturday',
+          ].map((day) => [day, ['00:00', '00:01']]),
+        ),
+      },
+    });
+    const contact = await prisma.contact.create({
+      data: {
+        organizationId: reminderOrganization.id,
+        phone: '+5511955554444',
+      },
+    });
+    const instance = await prisma.whatsAppInstance.create({
+      data: {
+        organizationId: reminderOrganization.id,
+        provider: 'UAZAPI',
+        externalInstanceId: 'appointment-reminder-instance',
+        displayName: 'Appointment reminder instance',
+      },
+    });
+    const conversation = await prisma.conversation.create({
+      data: {
+        organizationId: reminderOrganization.id,
+        contactId: contact.id,
+        whatsappInstanceId: instance.id,
+        automationState: 'MEETING_SCHEDULED',
+      },
+    });
+    const reminder = await prisma.followUp.create({
+      data: {
+        organizationId: reminderOrganization.id,
+        conversationId: conversation.id,
+        purpose: 'APPOINTMENT_REMINDER',
+        content: 'Lembrete de reunião em 1 hora.',
+        scheduledAt: new Date(Date.now() - 1_000),
+      },
+    });
+
+    await new FollowUpProcessor('appointment-reminder-worker').tick();
+
+    expect(
+      await prisma.followUp.findUniqueOrThrow({
+        where: { id: reminder.id },
+      }),
+    ).toMatchObject({ status: 'QUEUED' });
+  });
+
   test('continues processing legacy text jobs already present in the queue', async () => {
     const prisma = getPrismaClient();
     const conversation = await prisma.conversation.findUniqueOrThrow({
@@ -204,4 +265,213 @@ describe('follow-up processor', () => {
       lockedBy: null,
     });
   });
+
+  test('enforces consent and the service window before calling Uazapi', async () => {
+    const prisma = getPrismaClient();
+    await prisma.outboxMessage.updateMany({
+      where: { status: { in: ['PENDING', 'FAILED'] } },
+      data: { status: 'CANCELED' },
+    });
+    let providerCalls = 0;
+    const server = Bun.serve({
+      port: 0,
+      fetch: () => {
+        providerCalls += 1;
+        return Response.json({ messageid: `uazapi-safe-${providerCalls}` });
+      },
+    });
+    const environment = {
+      ...mockEnvironment,
+      WHATSAPP_PROVIDER: 'uazapi',
+      UAZAPI_BASE_URL: server.url.origin,
+      UAZAPI_TOKEN: 'uazapi-token-for-safety-tests',
+      ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    } satisfies WorkerEnvironment;
+
+    try {
+      const instance = await prisma.whatsAppInstance.create({
+        data: {
+          organizationId,
+          provider: 'UAZAPI',
+          externalInstanceId: 'safety-policy-instance',
+          displayName: 'Safety policy instance',
+        },
+      });
+      const contact = await prisma.contact.create({
+        data: { organizationId, phone: '+5511966665555' },
+      });
+      const conversation = await prisma.conversation.create({
+        data: {
+          organizationId,
+          contactId: contact.id,
+          whatsappInstanceId: instance.id,
+        },
+      });
+      await prisma.message.create({
+        data: {
+          organizationId,
+          conversationId: conversation.id,
+          whatsappInstanceId: instance.id,
+          providerMessageId: 'inbound-safety-policy',
+          direction: 'INBOUND',
+          status: 'DELIVERED',
+          content: 'Olá',
+        },
+      });
+      const blocked = await createOutboundTestMessage({
+        organizationId,
+        conversationId: conversation.id,
+        whatsappInstanceId: instance.id,
+        externalInstanceId: instance.externalInstanceId,
+        recipientPhone: contact.phone,
+        content: 'Mensagem sem opt-in',
+      });
+
+      await new OutboxProcessor(environment, 'safety-block-worker').tick();
+
+      expect(providerCalls).toBe(0);
+      expect(
+        await prisma.message.findUnique({ where: { id: blocked.messageId } }),
+      ).toMatchObject({
+        status: 'FAILED',
+        failureCode: 'WHATSAPP_CONSENT_REQUIRED',
+      });
+
+      await prisma.whatsAppConsent.create({
+        data: {
+          organizationId,
+          contactId: contact.id,
+          action: 'GRANTED',
+          source: 'TEST_USER_INITIATED',
+          categories: ['SERVICE'],
+          evidence: 'integration-test',
+          occurredAt: new Date(),
+        },
+      });
+      await prisma.message.updateMany({
+        where: { conversationId: conversation.id, direction: 'INBOUND' },
+        data: { createdAt: new Date(Date.now() - 25 * 60 * 60_000) },
+      });
+      const expired = await createOutboundTestMessage({
+        organizationId,
+        conversationId: conversation.id,
+        whatsappInstanceId: instance.id,
+        externalInstanceId: instance.externalInstanceId,
+        recipientPhone: contact.phone,
+        content: 'Mensagem fora da janela',
+      });
+
+      await new OutboxProcessor(environment, 'safety-window-worker').tick();
+
+      expect(providerCalls).toBe(0);
+      expect(
+        await prisma.message.findUnique({ where: { id: expired.messageId } }),
+      ).toMatchObject({
+        status: 'FAILED',
+        failureCode: 'WHATSAPP_SERVICE_WINDOW_EXPIRED',
+      });
+      await prisma.message.create({
+        data: {
+          organizationId,
+          conversationId: conversation.id,
+          whatsappInstanceId: instance.id,
+          providerMessageId: 'inbound-safety-policy-renewed',
+          direction: 'INBOUND',
+          status: 'DELIVERED',
+          content: 'Continuar',
+        },
+      });
+      const allowed = await createOutboundTestMessage({
+        organizationId,
+        conversationId: conversation.id,
+        whatsappInstanceId: instance.id,
+        externalInstanceId: instance.externalInstanceId,
+        recipientPhone: contact.phone,
+        content: 'Mensagem consentida',
+      });
+
+      await new OutboxProcessor(environment, 'safety-allow-worker').tick();
+
+      expect(providerCalls).toBe(1);
+      expect(
+        await prisma.message.findUnique({ where: { id: allowed.messageId } }),
+      ).toMatchObject({
+        status: 'SENT',
+        providerMessageId: 'uazapi-safe-1',
+      });
+
+      await prisma.whatsAppInstance.update({
+        where: { id: instance.id },
+        data: {
+          qualityCircuitState: 'OPEN',
+          qualityCircuitOpenedAt: new Date(),
+          qualityCircuitReason: 'INTEGRATION_TEST',
+        },
+      });
+      const circuitBlocked = await createOutboundTestMessage({
+        organizationId,
+        conversationId: conversation.id,
+        whatsappInstanceId: instance.id,
+        externalInstanceId: instance.externalInstanceId,
+        recipientPhone: contact.phone,
+        content: 'Mensagem com circuito aberto',
+      });
+
+      await new OutboxProcessor(environment, 'safety-circuit-worker').tick();
+
+      expect(providerCalls).toBe(1);
+      expect(
+        await prisma.message.findUnique({
+          where: { id: circuitBlocked.messageId },
+        }),
+      ).toMatchObject({
+        status: 'FAILED',
+        failureCode: 'WHATSAPP_CIRCUIT_OPEN',
+      });
+    } finally {
+      server.stop(true);
+    }
+  });
 });
+
+async function createOutboundTestMessage(input: {
+  organizationId: string;
+  conversationId: string;
+  whatsappInstanceId: string;
+  externalInstanceId: string;
+  recipientPhone: string;
+  content: string;
+}) {
+  const prisma = getPrismaClient();
+  const clientMessageId = randomUUID();
+  const message = await prisma.message.create({
+    data: {
+      organizationId: input.organizationId,
+      conversationId: input.conversationId,
+      whatsappInstanceId: input.whatsappInstanceId,
+      clientMessageId,
+      direction: 'OUTBOUND',
+      type: 'TEXT',
+      status: 'QUEUED',
+      content: input.content,
+    },
+  });
+  await prisma.outboxMessage.create({
+    data: {
+      organizationId: input.organizationId,
+      conversationId: input.conversationId,
+      messageId: message.id,
+      type: 'WHATSAPP_SEND',
+      payload: {
+        organizationId: input.organizationId,
+        messageId: message.id,
+        clientMessageId,
+        recipientPhone: input.recipientPhone,
+        content: { kind: 'text', text: input.content },
+        provider: 'UAZAPI',
+        externalInstanceId: input.externalInstanceId,
+      },
+    },
+  });
+  return { messageId: message.id };
+}

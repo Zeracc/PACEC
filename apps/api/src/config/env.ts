@@ -33,6 +33,16 @@ const apiEnvironmentSchema = z
       .transform((value) => value === 'true')
       .default('false'),
     ENCRYPTION_KEY: z.string().optional(),
+    CALENDAR_PROVIDER: z.enum(['local']).default('local'),
+    CALENDAR_MEETING_URL: z.string().trim().url().optional(),
+    CALENDAR_MEETING_LOCATION: z.string().trim().max(500).optional(),
+    PUBLIC_APP_URL: z.string().trim().url().default('http://localhost:3000'),
+    PAYMENT_PROVIDER: z.enum(['mock']).default('mock'),
+    PAYMENT_DUE_DAYS: z.coerce.number().int().min(1).max(90).default(7),
+    MOCK_PAYMENT_WEBHOOK_SECRET: z
+      .string()
+      .min(16)
+      .default('local-mock-payment-webhook-secret'),
     WHATSAPP_PROVIDER: z.enum(['mock', 'uazapi']).default('mock'),
     MOCK_WHATSAPP_WEBHOOK_SECRET: z
       .string()
@@ -54,7 +64,8 @@ const apiEnvironmentSchema = z
       .max(60_000)
       .default(10_000),
     UAZAPI_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(2),
-    STORAGE_PROVIDER: z.enum(['disabled', 'r2']).default('disabled'),
+    STORAGE_PROVIDER: z.enum(['local', 'r2']).default('local'),
+    LOCAL_STORAGE_PATH: z.string().trim().min(1).default('.data/documents'),
     R2_ENDPOINT: z.string().url().optional(),
     R2_ACCESS_KEY_ID: z.string().min(1).optional(),
     R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),

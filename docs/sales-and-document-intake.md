@@ -1,7 +1,25 @@
-# Propostas, vendas e preparação para OCR
+# Propostas, processos documentais e OCR
+
+## Estado implementado em 2026-08-06
+
+O aceite da proposta cria de forma idempotente um `BusinessProcess` e copia os
+requisitos ativos do serviço para `ProcessChecklistItem`. Essa cópia preserva o
+checklist do processo mesmo que a configuração do serviço mude depois.
+
+O sistema solicita um item por vez. Quando existe exatamente um item com status
+`REQUESTED`, a mídia recebida é associada automaticamente ao processo e ao item.
+Zero ou mais de uma pendência mantêm a mídia sem classificação automática e
+encaminham a conversa para revisão humana.
+
+Itens elegíveis publicam `OCR_PROCESS` na outbox. O worker usa
+`OCR_PROVIDER=mock` no ambiente local para produzir um schema vazio e
+determinístico de RG/CNH ou comprovante de endereço. O resultado nunca altera o
+cadastro e só muda o item para aprovado após revisão explícita no painel
+**Processos**. Um provider real continua dependendo das decisões de LGPD e
+fornecedor listadas abaixo.
 
 O fluxo comercial preserva o preço histórico e permite registrar uma primeira
-venda sem depender de gateway de pagamento ou provedor de OCR.
+venda sem depender de gateway de pagamento ou provedor externo de OCR.
 
 ## Fluxo de venda
 
@@ -44,27 +62,26 @@ No detalhe do lead, o progresso considera os itens obrigatórios com pelo menos
 um documento recebido e não rejeitado. A validação humana continua explícita e
 é mostrada separadamente no checklist.
 
-O contrato `DocumentProcessor` em `@pacec/contracts` é o ponto de extensão para
-um adaptador futuro. O adaptador deverá ler a mídia armazenada, atualizar os
-estados `PENDING -> PROCESSING -> COMPLETED | FAILED` e nunca fazer chamadas
-externas dentro da transação que registra o documento.
+Os contratos `DocumentProcessor` e `OcrProvider` em `@pacec/contracts` são o
+ponto de extensão dos adapters. O worker atualiza os estados
+`PENDING -> PROCESSING -> COMPLETED | FAILED`; nenhuma chamada de OCR ocorre na
+transação que registra a mídia.
 
-O campo `ocrEnabled` representa somente a elegibilidade configurada pelo
-escritório. Nesta entrega ele não dispara processamento externo, evitando custo
-ou envio de dados a terceiros antes da escolha do provedor e da política de
-consentimento.
+O campo `ocrEnabled` representa a elegibilidade configurada pelo escritório.
+Com o provider local ele exercita a fila e a revisão sem enviar dados a
+terceiros. Use `OCR_PROVIDER=disabled` quando nem mesmo esse ciclo deve rodar.
 
-## Roadmap da evolução futura de OCR
+## Roadmap do provider real de OCR
 
 Esta evolução deve ser implementada de forma assíncrona e liberada primeiro
 para o escritório piloto por feature flag.
 
-### Fase 1 — processamento assíncrono
+### Fase 1 — substituir o mock pelo provider aprovado
 
-- publicar `LeadDocumentOcrRequested` na outbox somente para requisitos com
+- manter a publicação `OCR_PROCESS` somente para requisitos com
   `ocrEnabled = true`;
-- criar um consumidor no worker que obtenha a mídia armazenada e execute o
-  `DocumentProcessor` configurado;
+- implementar o adapter real que obtenha a mídia privada e execute o
+  `OcrProvider` configurado;
 - controlar tentativas, timeout, idempotência e fila de falhas;
 - registrar provedor, duração, custo estimado e erro normalizado, sem armazenar
   credenciais ou conteúdo sensível nos logs;

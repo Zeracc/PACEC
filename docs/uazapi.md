@@ -74,6 +74,56 @@ Na configuração de webhook da Uazapi, use uma requisição autenticada com o t
 }
 ```
 
+## Consentimento, janela de 24 horas e proteção de qualidade
+
+A Uazapi é um provider não oficial. Os controles abaixo reduzem exposição e
+impedem envios incompatíveis com a política configurada no PACEC, mas não
+eliminam o risco externo de restrição da conta.
+
+Antes de chamar a Uazapi, o worker valida novamente todas estas condições:
+
+1. existe um consentimento `GRANTED` mais recente que qualquer revogação;
+2. o contato não está em opt-out;
+3. a conversa recebeu uma mensagem nas últimas 24 horas, medidas pelo horário
+   de gravação no servidor;
+4. o circuit breaker da instância permite o envio.
+
+O primeiro contato iniciado pelo próprio usuário registra um opt-in de
+`SERVICE`, com o identificador da mensagem como evidência. Depois de um
+opt-out, uma mensagem comum não reativa o contato: ele deve enviar `INICIAR`
+ou um administrador deve registrar fonte, evidência e categorias em
+`POST /contacts/:id/whatsapp-opt-in`. O histórico em `WhatsAppConsent` é
+imutável e também é incluído na exportação do contato.
+
+O opt-in administrativo não abre a janela de atendimento. Sem uma mensagem
+recebida nas últimas 24 horas, o envio termina localmente com
+`WHATSAPP_SERVICE_WINDOW_EXPIRED` e a Uazapi não é chamada. A única exceção de
+consentimento é a confirmação imediata do próprio opt-out; ela continua
+dependendo da janela e do circuit breaker.
+
+Como a Uazapi não fornece a classificação oficial de qualidade da Meta, o
+circuit breaker usa sinais locais conservadores em uma janela móvel de 24
+horas:
+
+- 5 falhas consecutivas de entrega;
+- pelo menos 20 mensagens e taxa de falha igual ou superior a 20%;
+- pelo menos 20 destinatários e taxa de opt-out igual ou superior a 10%.
+
+Falhas de autenticação, decriptação ou ausência de credencial abrem o circuito
+imediatamente, pois repetir esses envios não pode produzir uma entrega válida.
+
+Quando qualquer limite é atingido, a instância passa para `OPEN`, o worker não
+chama a Uazapi e administradores recebem uma notificação. Após 60 minutos, uma
+única mensagem elegível atua como sonda em `HALF_OPEN`: sucesso fecha e reinicia
+a janela do circuito; falha abre novamente. Um administrador pode consultar
+`GET /whatsapp-instances`, inspecionar
+`GET /whatsapp-instances/:id/quality` e, somente depois de investigar a causa,
+registrar um reset auditável em
+`POST /whatsapp-instances/:id/circuit/reset` com `{ "reason": "..." }`.
+
+Os mesmos indicadores e o reset ficam visíveis em **Configurações > Segurança
+do WhatsApp**.
+
 ## Falhas e tentativas
 
 Cada chamada possui timeout. O adapter normaliza erros de autenticação,

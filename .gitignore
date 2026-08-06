@@ -4,6 +4,7 @@ node_modules
 dist
 packages/database/generated
 coverage
+.data/
 .env
 .env.*
 !.env.example

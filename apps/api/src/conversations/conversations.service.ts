@@ -6,6 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  evaluateWhatsAppOutboundPolicy,
+  WHATSAPP_QUALITY_POLICY,
+} from '@pacec/contracts';
+import {
   createRepositories,
   getPrismaClient,
   withTransaction,
@@ -77,6 +81,40 @@ export class ConversationsService {
       }
       if (conversation.contact.optedOutAt) {
         throw new BadRequestException('Contact opted out of messages.');
+      }
+      const policyContext =
+        await repositories.conversations.findOutboundPolicyContext(
+          scope,
+          conversationId,
+        );
+      if (!policyContext?.whatsappInstance) {
+        throw new BadRequestException(
+          'WhatsApp policy context is unavailable.',
+        );
+      }
+      const now = new Date();
+      const retryAt = policyContext.whatsappInstance.qualityCircuitOpenedAt
+        ? new Date(
+            policyContext.whatsappInstance.qualityCircuitOpenedAt.getTime() +
+              WHATSAPP_QUALITY_POLICY.cooldownMinutes * 60_000,
+          )
+        : null;
+      const latestConsent = policyContext.contact.whatsappConsents[0];
+      const outboundPolicy = evaluateWhatsAppOutboundPolicy({
+        circuitState: policyContext.whatsappInstance.qualityCircuitState,
+        circuitProbeAvailable:
+          ['OPEN', 'HALF_OPEN'].includes(
+            policyContext.whatsappInstance.qualityCircuitState,
+          ) && Boolean(retryAt && retryAt <= now),
+        hasActiveConsent:
+          latestConsent?.action === 'GRANTED' &&
+          latestConsent.occurredAt <= now,
+        optedOut: Boolean(policyContext.contact.optedOutAt),
+        lastInboundAt: policyContext.messages[0]?.createdAt,
+        now,
+      });
+      if (!outboundPolicy.allowed) {
+        throw new BadRequestException(outboundPolicy.code);
       }
 
       const message = await repositories.messages.create(scope, {

@@ -82,12 +82,11 @@ async function seed() {
       name: 'Abertura de empresa',
       description: 'Constituição e regularização inicial de empresas.',
       qualificationFields: [
-        'activity',
+        'name',
         'cityState',
-        'monthlyRevenue',
+        'activity',
         'partners',
-        'hasEmployees',
-        'notes',
+        'monthlyRevenue',
       ],
       requiresMeeting: true,
       meetingDurationMinutes: 60,
@@ -96,12 +95,11 @@ async function seed() {
     update: {
       description: 'Constituição e regularização inicial de empresas.',
       qualificationFields: [
-        'activity',
+        'name',
         'cityState',
-        'monthlyRevenue',
+        'activity',
         'partners',
-        'hasEmployees',
-        'notes',
+        'monthlyRevenue',
       ],
       requiresMeeting: true,
       meetingDurationMinutes: 60,
@@ -109,6 +107,101 @@ async function seed() {
       isActive: true,
     },
   });
+
+  await prisma.servicePrice.upsert({
+    where: { serviceId_version: { serviceId: service.id, version: 1 } },
+    create: {
+      organizationId: organization.id,
+      serviceId: service.id,
+      version: 1,
+      amountInCents: 99_000,
+      billingCycle: 'ONE_TIME',
+    },
+    update: { amountInCents: 99_000, billingCycle: 'ONE_TIME', isActive: true },
+  });
+
+  for (const template of [
+    {
+      name: 'Alteração contratual',
+      description: 'Preparação e acompanhamento de alteração contratual.',
+      amountInCents: 79_000,
+    },
+    {
+      name: 'Troca de contador',
+      description: 'Onboarding e transição documental para troca de contador.',
+      amountInCents: 49_000,
+    },
+  ]) {
+    const configuredService = await prisma.service.upsert({
+      where: {
+        organizationId_name: {
+          organizationId: organization.id,
+          name: template.name,
+        },
+      },
+      create: {
+        organizationId: organization.id,
+        name: template.name,
+        description: template.description,
+        requiresMeeting: true,
+      },
+      update: {
+        description: template.description,
+        requiresMeeting: true,
+        isActive: true,
+      },
+    });
+    await prisma.servicePrice.upsert({
+      where: {
+        serviceId_version: { serviceId: configuredService.id, version: 1 },
+      },
+      create: {
+        organizationId: organization.id,
+        serviceId: configuredService.id,
+        version: 1,
+        amountInCents: template.amountInCents,
+        billingCycle: 'ONE_TIME',
+      },
+      update: {
+        amountInCents: template.amountInCents,
+        billingCycle: 'ONE_TIME',
+        isActive: true,
+      },
+    });
+  }
+
+  for (const [position, code, name, isRequired, ocrEnabled] of [
+    [1, 'documento_pessoal', 'Documento pessoal (RG ou CNH)', true, true],
+    [2, 'cpf', 'CPF, quando necessário', false, false],
+    [3, 'comprovante_endereco', 'Comprovante de endereço', true, true],
+    [4, 'estado_civil_profissao', 'Estado civil e profissão', true, false],
+    [5, 'dados_socios', 'Dados dos sócios', true, false],
+    [6, 'endereco_empresarial', 'Endereço empresarial', true, false],
+    [7, 'atividade_cnae', 'Atividade/CNAE pretendido', true, false],
+    [8, 'capital_social', 'Capital social', true, false],
+    [
+      9,
+      'participacao_socios',
+      'Percentual de participação de cada sócio',
+      true,
+      false,
+    ],
+  ] as const) {
+    await prisma.serviceDocumentRequirement.upsert({
+      where: { serviceId_code: { serviceId: service.id, code } },
+      create: {
+        organizationId: organization.id,
+        serviceId: service.id,
+        code,
+        name,
+        isRequired,
+        ocrEnabled,
+        acceptedMimeTypes: ['image/jpeg', 'image/png', 'application/pdf'],
+        position,
+      },
+      update: { name, isRequired, ocrEnabled, position, isActive: true },
+    });
+  }
 
   const pipeline = await prisma.pipeline.upsert({
     where: {
@@ -127,10 +220,17 @@ async function seed() {
 
   let initialStageId = '';
   for (const [position, name, isFinal] of [
-    [1, 'Novo lead', false],
-    [2, 'Qualificado', false],
-    [3, 'Proposta enviada', false],
-    [4, 'Fechado', true],
+    [1, 'Novo', false],
+    [2, 'Em qualificação', false],
+    [3, 'Aguardando agendamento', false],
+    [4, 'Reunião agendada', false],
+    [5, 'Reunião realizada', false],
+    [6, 'Proposta enviada', false],
+    [7, 'Aguardando pagamento', false],
+    [8, 'Documentos pendentes', false],
+    [9, 'Em abertura', false],
+    [10, 'Concluído', true],
+    [11, 'Perdido', true],
   ] as const) {
     const stage = await prisma.pipelineStage.upsert({
       where: { pipelineId_position: { pipelineId: pipeline.id, position } },
@@ -208,9 +308,12 @@ async function seed() {
     create: {
       organizationId: organization.id,
       name: 'Cadência padrão',
-      eligibleStages: ['Novo lead', 'Qualificado', 'Proposta enviada'],
+      eligibleStages: ['Novo', 'Em qualificação', 'Proposta enviada'],
     },
-    update: { isActive: true },
+    update: {
+      isActive: true,
+      eligibleStages: ['Novo', 'Em qualificação', 'Proposta enviada'],
+    },
   });
   for (const [position, delayMinutes, templateCode] of [
     [1, 1_440, 'follow_up_1'],

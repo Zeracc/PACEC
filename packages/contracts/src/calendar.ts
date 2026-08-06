@@ -13,6 +13,14 @@ export type CreateCalendarEventInput = {
 export type CalendarEventResult = {
   externalEventId: string;
   meetingUrl?: string;
+  meetingLocation?: string;
+};
+
+export type UpdateCalendarEventInput = Omit<
+  CreateCalendarEventInput,
+  'appointmentId' | 'idempotencyKey'
+> & {
+  appointmentId: string;
 };
 
 /**
@@ -21,5 +29,9 @@ export type CalendarEventResult = {
  */
 export interface CalendarProvider {
   createEvent(input: CreateCalendarEventInput): Promise<CalendarEventResult>;
+  updateEvent(
+    externalEventId: string,
+    input: UpdateCalendarEventInput,
+  ): Promise<CalendarEventResult>;
   cancelEvent(externalEventId: string, reason?: string): Promise<void>;
 }

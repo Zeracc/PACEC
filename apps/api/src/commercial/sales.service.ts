@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import {
   BadRequestException,
@@ -7,24 +7,58 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  createRepositories,
+  getPrismaClient,
+  type ProposalStatus,
+  type Repositories,
   type SalePaymentStatus,
   type ServiceBillingCycle,
   withTransaction,
 } from '@pacec/database';
 
 import type { AuthenticatedUser } from '../auth/types.js';
+import {
+  configuredFollowUpDelay,
+  followUpRules,
+  scheduleAfter,
+} from '../followups/rules.js';
+import { PaymentsService } from '../payments/payments.service.js';
 
 type CreateProposalInput = {
   amountInCents?: number;
   setupFeeInCents?: number;
   discountInCents?: number;
   billingCycle?: ServiceBillingCycle;
+  scope?: string;
+  estimatedCompletionDays?: number;
   notes?: string;
   validUntil?: string;
 };
 
+const proposalTransitions: Record<ProposalStatus, ProposalStatus[]> = {
+  DRAFT: ['SENT', 'AWAITING_PAYMENT', 'CANCELED'],
+  SENT: ['SENT', 'AWAITING_PAYMENT', 'REJECTED', 'EXPIRED', 'CANCELED'],
+  ACCEPTED: ['AWAITING_PAYMENT', 'CANCELED'],
+  AWAITING_PAYMENT: ['PAID', 'CANCELED'],
+  PAID: [],
+  REJECTED: [],
+  EXPIRED: [],
+  CANCELED: [],
+};
+
+export function isValidProposalTransition(
+  from: ProposalStatus,
+  to: ProposalStatus,
+) {
+  return from === to || proposalTransitions[from].includes(to);
+}
+
 @Injectable()
 export class SalesService {
+  constructor(
+    private readonly payments: PaymentsService = new PaymentsService(),
+  ) {}
+
   async createProposal(
     user: AuthenticatedUser,
     leadId: string,
@@ -58,6 +92,18 @@ export class SalesService {
       if (notes && notes.length > 2_000) {
         throw new BadRequestException('Proposal notes are too long.');
       }
+      const proposalScope = input.scope?.trim() || lead.service?.description;
+      if (proposalScope && proposalScope.length > 4_000) {
+        throw new BadRequestException('Proposal scope is too long.');
+      }
+      if (
+        input.estimatedCompletionDays !== undefined &&
+        (!Number.isInteger(input.estimatedCompletionDays) ||
+          input.estimatedCompletionDays < 1 ||
+          input.estimatedCompletionDays > 365)
+      ) {
+        throw new BadRequestException('Invalid estimated completion time.');
+      }
       const proposal = await repositories.proposals.create(scope, {
         leadId,
         serviceId: lead.serviceId,
@@ -67,6 +113,8 @@ export class SalesService {
         discountInCents,
         firstChargeAmountInCents,
         billingCycle,
+        scope: proposalScope ?? undefined,
+        estimatedCompletionDays: input.estimatedCompletionDays,
         notes,
         validUntil,
       });
@@ -76,6 +124,14 @@ export class SalesService {
         after: {
           proposalId: proposal.id,
           firstChargeAmountInCents,
+          billingCycle,
+        },
+      });
+      await repositories.proposals.recordEvent(scope, proposal.id, {
+        userId: user.id,
+        action: 'CREATED',
+        data: {
+          amountInCents: proposal.firstChargeAmountInCents,
           billingCycle,
         },
       });
@@ -102,7 +158,7 @@ export class SalesService {
       const scope = { organizationId: user.organizationId };
       const proposal = await repositories.proposals.findById(scope, id);
       if (!proposal) throw new NotFoundException('Proposal not found.');
-      if (!['DRAFT', 'SENT'].includes(proposal.status)) {
+      if (!isValidProposalTransition(proposal.status, 'AWAITING_PAYMENT')) {
         throw new ConflictException('Proposal can no longer be sent.');
       }
       if (proposal.validUntil && proposal.validUntil < new Date()) {
@@ -118,6 +174,18 @@ export class SalesService {
         );
       }
       const content = this.proposalMessage(proposal);
+      const publicToken = randomBytes(32).toString('base64url');
+      const publicTokenHash = createHash('sha256')
+        .update(publicToken)
+        .digest('hex');
+      const publicTokenExpiresAt =
+        proposal.validUntil ?? new Date(Date.now() + 30 * 24 * 60 * 60_000);
+      const publicAppUrl =
+        process.env.PUBLIC_APP_URL ??
+        process.env.NEXT_PUBLIC_SITE_URL ??
+        'http://localhost:3000';
+      const proposalUrl = `${publicAppUrl}/propostas/${publicToken}`;
+      const contentWithLink = `${content}\n\nVisualize e aceite com segurança: ${proposalUrl}`;
       const clientMessageId = randomUUID();
       const message = await repositories.messages.create(scope, {
         conversationId: conversation.id,
@@ -127,7 +195,7 @@ export class SalesService {
         direction: 'OUTBOUND',
         type: 'TEXT',
         status: 'QUEUED',
-        content,
+        content: contentWithLink,
       });
       await repositories.outbox.enqueue(scope, {
         type: 'WHATSAPP_SEND',
@@ -138,7 +206,7 @@ export class SalesService {
           messageId: message.id,
           clientMessageId,
           recipientPhone: proposal.lead.contact.phone,
-          content: { kind: 'text', text: content },
+          content: { kind: 'text', text: contentWithLink },
           provider: conversation.whatsappInstance.provider,
           externalInstanceId: conversation.whatsappInstance.externalInstanceId,
         },
@@ -146,6 +214,20 @@ export class SalesService {
       await repositories.proposals.updateStatus(scope, id, ['DRAFT', 'SENT'], {
         status: 'SENT',
         sentAt: new Date(),
+      });
+      await repositories.proposals.setPublicToken(
+        scope,
+        id,
+        publicTokenHash,
+        publicTokenExpiresAt,
+      );
+      await repositories.proposals.recordEvent(scope, id, {
+        userId: user.id,
+        action: 'SENT',
+        data: {
+          messageId: message.id,
+          publicTokenExpiresAt: publicTokenExpiresAt.toISOString(),
+        },
       });
       await repositories.leads.recordHistory(scope, proposal.leadId, {
         userId: user.id,
@@ -158,23 +240,103 @@ export class SalesService {
         entityId: id,
         action: 'PROPOSAL_SENT',
       });
+      await this.movePipelineStage(
+        repositories,
+        user.organizationId,
+        proposal.leadId,
+        'Proposta enviada',
+      );
+      const organization = await repositories.organizations.findById(
+        user.organizationId,
+      );
+      if (organization?.postClosingFollowUpsEnabled) {
+        await repositories.followUps.schedule(scope, {
+          leadId: proposal.leadId,
+          conversationId: conversation.id,
+          purpose: followUpRules.proposalPending.purpose,
+          deduplicationKey: `proposal:${id}:pending`,
+          scheduledAt: scheduleAfter(
+            configuredFollowUpDelay(
+              organization.postClosingFollowUpSettings,
+              followUpRules.proposalPending.purpose,
+              followUpRules.proposalPending.delayMinutes,
+            ),
+          ),
+          content: followUpRules.proposalPending.content,
+        });
+      }
       return { sent: true, messageId: message.id };
     });
   }
 
-  async acceptProposal(
-    user: AuthenticatedUser,
+  async acceptProposal(user: AuthenticatedUser, id: string) {
+    return this.acceptWithContext(
+      user.organizationId,
+      user.id,
+      id,
+      'INTERNAL_PANEL',
+    );
+  }
+
+  async getPublicProposal(token: string) {
+    const proposal = await this.findPublicProposal(token);
+    await createRepositories(getPrismaClient()).proposals.recordEvent(
+      { organizationId: proposal.organizationId },
+      proposal.id,
+      { action: 'VIEWED', data: { source: 'SECURE_LINK' } },
+    );
+    return {
+      id: proposal.id,
+      service: proposal.service.name,
+      customerName: proposal.lead.contact.name,
+      status: proposal.status,
+      currency: proposal.currency,
+      amountInCents: proposal.amountInCents,
+      setupFeeInCents: proposal.setupFeeInCents,
+      discountInCents: proposal.discountInCents,
+      firstChargeAmountInCents: proposal.firstChargeAmountInCents,
+      billingCycle: proposal.billingCycle,
+      scope: proposal.scope,
+      estimatedCompletionDays: proposal.estimatedCompletionDays,
+      notes: proposal.notes,
+      validUntil: proposal.validUntil,
+      acceptedAt: proposal.acceptedAt,
+      payments: proposal.payments.map((payment) => ({
+        id: payment.id,
+        status: payment.status,
+        amountInCents: payment.amountInCents,
+        dueAt: payment.dueAt,
+        checkoutUrl: payment.checkoutUrl,
+      })),
+    };
+  }
+
+  async acceptPublicProposal(token: string) {
+    const proposal = await this.findPublicProposal(token);
+    return this.acceptWithContext(
+      proposal.organizationId,
+      undefined,
+      proposal.id,
+      'SECURE_LINK',
+    );
+  }
+
+  private async acceptWithContext(
+    organizationId: string,
+    userId: string | undefined,
     id: string,
-    paymentStatus: SalePaymentStatus = 'PENDING',
+    source: 'INTERNAL_PANEL' | 'SECURE_LINK',
   ) {
-    if (!['PENDING', 'PAID'].includes(paymentStatus)) {
-      throw new BadRequestException('Invalid initial payment status.');
-    }
-    return withTransaction(async (repositories) => {
-      const scope = { organizationId: user.organizationId };
+    const sale = await withTransaction(async (repositories) => {
+      const scope = { organizationId };
       const proposal = await repositories.proposals.findById(scope, id);
       if (!proposal) throw new NotFoundException('Proposal not found.');
-      if (proposal.sale && proposal.status === 'ACCEPTED') return proposal.sale;
+      if (
+        proposal.sale &&
+        ['ACCEPTED', 'AWAITING_PAYMENT', 'PAID'].includes(proposal.status)
+      ) {
+        return proposal.sale;
+      }
       if (!['DRAFT', 'SENT'].includes(proposal.status)) {
         throw new ConflictException('Proposal cannot be accepted.');
       }
@@ -186,7 +348,7 @@ export class SalesService {
         scope,
         id,
         ['DRAFT', 'SENT'],
-        { status: 'ACCEPTED', acceptedAt: now },
+        { status: 'AWAITING_PAYMENT', acceptedAt: now },
       );
       if (updated.count !== 1) {
         throw new ConflictException('Proposal was changed concurrently.');
@@ -195,13 +357,12 @@ export class SalesService {
         proposalId: id,
         leadId: proposal.leadId,
         serviceId: proposal.serviceId,
-        paymentStatus,
+        paymentStatus: 'PENDING',
         firstChargeAmountInCents: proposal.firstChargeAmountInCents,
         recurringAmountInCents:
           proposal.billingCycle === 'MONTHLY' ? proposal.amountInCents : 0,
         setupFeeInCents: proposal.setupFeeInCents,
         billingCycle: proposal.billingCycle,
-        paidAt: paymentStatus === 'PAID' ? now : undefined,
       });
       await repositories.leads.update(scope, proposal.leadId, {
         status: 'WON',
@@ -209,31 +370,42 @@ export class SalesService {
         automationActive: false,
         nextActionAt: null,
       });
+      await this.movePipelineStage(
+        repositories,
+        organizationId,
+        proposal.leadId,
+        'Aguardando pagamento',
+      );
       await repositories.followUps.cancelPendingForLead(
         scope,
         proposal.leadId,
         'PROPOSAL_ACCEPTED',
       );
       await repositories.leads.recordHistory(scope, proposal.leadId, {
-        userId: user.id,
+        userId,
         action: 'PROPOSAL_ACCEPTED',
         after: {
           proposalId: id,
           saleId: sale.id,
-          paymentStatus,
+          paymentStatus: 'PENDING',
           firstChargeAmountInCents: sale.firstChargeAmountInCents,
         },
       });
       await repositories.auditLogs.record(scope, {
-        userId: user.id,
+        userId,
         entityType: 'Sale',
         entityId: sale.id,
         action: 'SALE_CONFIRMED',
         after: {
           proposalId: id,
           leadId: proposal.leadId,
-          paymentStatus,
+          paymentStatus: 'PENDING',
         },
+      });
+      await repositories.proposals.recordEvent(scope, id, {
+        userId,
+        action: 'ACCEPTED',
+        data: { saleId: sale.id, source },
       });
       await repositories.outbox.enqueue(scope, {
         type: 'DOMAIN_EVENT',
@@ -241,13 +413,54 @@ export class SalesService {
           eventName: 'SaleConfirmed',
           aggregateType: 'Sale',
           aggregateId: sale.id,
-          organizationId: user.organizationId,
+          organizationId,
           leadId: proposal.leadId,
           occurredAt: now.toISOString(),
         },
       });
+      const conversation = proposal.lead.conversations[0];
+      const organization =
+        await repositories.organizations.findById(organizationId);
+      if (conversation && organization?.postClosingFollowUpsEnabled) {
+        await repositories.followUps.schedule(scope, {
+          leadId: proposal.leadId,
+          conversationId: conversation.id,
+          purpose: followUpRules.paymentPending.purpose,
+          deduplicationKey: `sale:${sale.id}:payment`,
+          scheduledAt: scheduleAfter(
+            configuredFollowUpDelay(
+              organization.postClosingFollowUpSettings,
+              followUpRules.paymentPending.purpose,
+              followUpRules.paymentPending.delayMinutes,
+            ),
+          ),
+          content: followUpRules.paymentPending.content,
+        });
+      }
       return sale;
     });
+    const payment = await this.payments.createForSale(organizationId, sale.id);
+    return { ...sale, payment };
+  }
+
+  private async findPublicProposal(token: string) {
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) {
+      throw new NotFoundException('Proposal not found.');
+    }
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const proposal =
+      await createRepositories(
+        getPrismaClient(),
+      ).proposals.findByPublicTokenHash(tokenHash);
+    if (
+      !proposal ||
+      !proposal.publicTokenExpiresAt ||
+      proposal.publicTokenExpiresAt < new Date() ||
+      proposal.status === 'DRAFT'
+    ) {
+      throw new NotFoundException('Proposal not found or link expired.');
+    }
+    return proposal;
   }
 
   async updatePayment(
@@ -255,33 +468,17 @@ export class SalesService {
     id: string,
     paymentStatus?: SalePaymentStatus,
   ) {
-    if (
-      !paymentStatus ||
-      !['PENDING', 'PAID', 'FAILED', 'REFUNDED'].includes(paymentStatus)
-    ) {
-      throw new BadRequestException('Invalid payment status.');
+    if (paymentStatus !== 'PAID') {
+      throw new BadRequestException(
+        'Only an explicit paid registration is supported by this endpoint.',
+      );
     }
-    return withTransaction(async (repositories) => {
-      const scope = { organizationId: user.organizationId };
-      const sale = await repositories.sales.findById(scope, id);
-      if (!sale) throw new NotFoundException('Sale not found.');
-      await repositories.sales.updatePayment(scope, id, paymentStatus);
-      await repositories.leads.recordHistory(scope, sale.leadId, {
-        userId: user.id,
-        action: 'SALE_PAYMENT_STATUS_CHANGED',
-        before: { paymentStatus: sale.paymentStatus },
-        after: { paymentStatus },
-      });
-      await repositories.auditLogs.record(scope, {
-        userId: user.id,
-        entityType: 'Sale',
-        entityId: id,
-        action: 'SALE_PAYMENT_STATUS_CHANGED',
-        before: { paymentStatus: sale.paymentStatus },
-        after: { paymentStatus },
-      });
-      return { updated: true };
-    });
+    const scope = { organizationId: user.organizationId };
+    const payment = await createRepositories(
+      getPrismaClient(),
+    ).payments.findBySale(scope, id);
+    if (!payment) throw new NotFoundException('Payment charge not found.');
+    return this.payments.confirmMock(user, payment.id);
   }
 
   async attachDocument(
@@ -431,6 +628,30 @@ export class SalesService {
     ) {
       throw new BadRequestException('Invalid proposal amounts.');
     }
+  }
+
+  private async movePipelineStage(
+    repositories: Repositories,
+    organizationId: string,
+    leadId: string,
+    stageName: string,
+  ) {
+    const scope = { organizationId };
+    const target = await repositories.pipelines.findStageByName(
+      scope,
+      stageName,
+    );
+    if (!target) return;
+    const lead = await repositories.leads.findById(scope, leadId);
+    if (!lead || lead.pipelineStageId === target.id) return;
+    await repositories.leads.update(scope, leadId, {
+      pipelineStageId: target.id,
+    });
+    await repositories.leads.recordHistory(scope, leadId, {
+      action: 'PIPELINE_STAGE_CHANGED_AUTOMATICALLY',
+      before: { pipelineStageId: lead.pipelineStageId },
+      after: { pipelineStageId: target.id, stageName },
+    });
   }
 
   private futureDate(value?: string) {

@@ -75,6 +75,11 @@ try {
         displayName: 'WhatsApp principal',
         accessTokenEncrypted: encryptSecret(accessToken, encryptionKey),
         isActive: true,
+        qualityCircuitState: 'CLOSED',
+        qualityCircuitOpenedAt: null,
+        qualityCircuitReason: null,
+        qualityWindowStartedAt: new Date(),
+        qualityConsecutiveFailures: 0,
       },
       select: { id: true },
     });

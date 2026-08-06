@@ -13,6 +13,8 @@ type Summary = {
   unansweredConversations: number;
   wonLeads: number;
   lostLeads: number;
+  pendingDocuments: number;
+  stalledProcesses: number;
   updatedAt: string;
 };
 
@@ -55,6 +57,8 @@ const labels: Array<[keyof Summary, string]> = [
   ['unansweredConversations', 'Não respondidas'],
   ['wonLeads', 'Ganhos'],
   ['lostLeads', 'Perdidos'],
+  ['pendingDocuments', 'Documentos pendentes'],
+  ['stalledProcesses', 'Processos parados'],
 ];
 
 export default function DashboardPage() {

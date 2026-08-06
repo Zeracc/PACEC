@@ -78,19 +78,33 @@ describe('webhook ingestion and idempotency', () => {
     await processing.tick();
 
     expect([first.duplicate, second.duplicate].filter(Boolean)).toHaveLength(1);
-    const stored = await getPrismaClient().processedWebhookEvent.findUnique({
-      where: {
-        provider_externalEventId: {
-          provider: 'uazapi',
-          externalEventId: event.externalEventId,
+    const [stored, contact] = await Promise.all([
+      getPrismaClient().processedWebhookEvent.findUnique({
+        where: {
+          provider_externalEventId: {
+            provider: 'uazapi',
+            externalEventId: event.externalEventId,
+          },
         },
-      },
-    });
+      }),
+      getPrismaClient().contact.findFirst({
+        where: { organizationId, phone: '+5511999999999' },
+        include: {
+          whatsappConsents: { orderBy: { occurredAt: 'desc' }, take: 1 },
+        },
+      }),
+    ]);
     expect(stored).toMatchObject({
       organizationId,
       eventType: 'message.received',
       duplicateCount: 1,
       payload: null,
+    });
+    expect(contact?.whatsappConsents[0]).toMatchObject({
+      action: 'GRANTED',
+      source: 'WHATSAPP_USER_INITIATED',
+      categories: ['SERVICE'],
+      evidence: 'provider-message:message-1',
     });
     expect(metrics.snapshot()).toMatchObject({ uazapi: 1 });
   });

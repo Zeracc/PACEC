@@ -6,7 +6,11 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import type { NormalizedWebhookEvent } from '@pacec/contracts';
+import {
+  type NormalizedWebhookEvent,
+  qualityCircuitReason,
+  WHATSAPP_QUALITY_POLICY,
+} from '@pacec/contracts';
 import {
   createRepositories,
   getPrismaClient,
@@ -15,6 +19,7 @@ import {
 import { logger } from '@pacec/logger';
 import { z } from 'zod';
 
+import { ProcessesService } from '../processes/processes.service.js';
 import { QualificationEngine } from '../qualification/qualification.engine.js';
 import { MediaStorageService } from './media-storage.service.js';
 
@@ -90,6 +95,7 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
     private readonly qualification: QualificationEngine = new QualificationEngine(),
     @Optional()
     private readonly mediaStorage?: MediaStorageService,
+    private readonly processes: ProcessesService = new ProcessesService(),
   ) {}
 
   onModuleInit() {
@@ -221,6 +227,13 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
         phone: senderPhone,
         name: event.senderName,
       });
+      const consent = await this.recordInboundConsent(
+        repositories,
+        scope,
+        contact.id,
+        Boolean(contact.optedOutAt),
+        event,
+      );
       const existingLead = await repositories.leads.findActiveForContact(
         scope,
         contact.id,
@@ -234,6 +247,13 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
           lastMessageAt: event.occurredAt,
         },
       );
+      if (consent === 'REGRANTED') {
+        await repositories.conversations.resumeAutomation(
+          scope,
+          conversation.id,
+          'NEW',
+        );
+      }
       const message = await repositories.messages.create(scope, {
         conversationId: conversation.id,
         whatsappInstanceId: input.whatsappInstanceId,
@@ -254,23 +274,80 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
             status: 'PENDING',
           })
         : null;
+      const processDocument =
+        event.media && media && conversation.leadId
+          ? await this.processes.associateInboundMedia(repositories, {
+              organizationId: input.organizationId,
+              leadId: conversation.leadId,
+              messageMediaId: media.id,
+              mimeType: event.media.mimeType,
+            })
+          : null;
       await repositories.followUps.cancelPendingForConversation(
         scope,
         conversation.id,
         'CONTACT_REPLIED',
         'LEAD_NURTURE',
       );
+      await repositories.followUps.cancelPendingForConversation(
+        scope,
+        conversation.id,
+        'CONTACT_REPLIED',
+        'QUALIFICATION_ABANDONED',
+      );
       if (conversation.leadId) {
         await repositories.leads.update(scope, conversation.leadId, {
           nextActionAt: null,
         });
       }
-      if (event.media && media) {
-        await repositories.conversations.requestHuman(
+      if (processDocument?.associated) {
+        await repositories.followUps.cancelPendingForConversation(
           scope,
           conversation.id,
-          'UNSUPPORTED_MEDIA_MESSAGE',
+          'DOCUMENT_RECEIVED',
+          'DOCUMENT_PENDING',
         );
+      }
+      if (event.media && media) {
+        if (!processDocument?.associated) {
+          await repositories.conversations.requestHuman(
+            scope,
+            conversation.id,
+            'UNASSOCIATED_DOCUMENT_REVIEW',
+          );
+        }
+        const instance = await repositories.whatsappInstances.findById(
+          scope,
+          input.whatsappInstanceId,
+        );
+        if (instance) {
+          const receiptText = processDocument?.associated
+            ? 'Arquivo recebido e encaminhado para análise. A aprovação será feita pela equipe; enviaremos a próxima solicitação depois da revisão.'
+            : 'Arquivo recebido, mas não foi possível associá-lo com segurança à pendência atual. Nossa equipe fará a revisão no painel.';
+          const receiptMessage = await repositories.messages.create(scope, {
+            conversationId: conversation.id,
+            whatsappInstanceId: instance.id,
+            clientMessageId: randomUUID(),
+            direction: 'OUTBOUND',
+            type: 'TEXT',
+            status: 'QUEUED',
+            content: receiptText,
+          });
+          await repositories.outbox.enqueue(scope, {
+            type: 'WHATSAPP_SEND',
+            conversationId: conversation.id,
+            messageId: receiptMessage.id,
+            payload: {
+              organizationId: input.organizationId,
+              messageId: receiptMessage.id,
+              clientMessageId: receiptMessage.clientMessageId,
+              recipientPhone: contact.phone,
+              content: { kind: 'text', text: receiptText },
+              provider: instance.provider,
+              externalInstanceId: instance.externalInstanceId,
+            },
+          });
+        }
       } else {
         await this.qualification.handleInbound(
           {
@@ -283,9 +360,17 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
           },
           repositories,
         );
+        if (this.isExplicitOptOut(event.text)) {
+          await this.evaluateQualityCircuit(
+            repositories,
+            scope,
+            input.whatsappInstanceId,
+            false,
+          );
+        }
       }
       await repositories.processedWebhooks.markProcessedById(webhookEventId);
-      return { contact, conversation, message, media };
+      return { contact, conversation, message, media, processDocument };
     });
 
     logger.info('conversation.message.received', {
@@ -295,6 +380,8 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
       contactId: result.contact.id,
       conversationId: result.conversation.id,
       messageId: result.message.id,
+      processDocumentId: result.processDocument?.id,
+      processDocumentAssociated: result.processDocument?.associated,
     });
     if (event.media && result.media && this.mediaStorage) {
       await this.mediaStorage
@@ -339,6 +426,10 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
     } as const;
     const status = statuses[event.type as keyof typeof statuses];
     if (!status) return;
+    const previous = await repositories.messages.findByProviderMessageId(
+      { organizationId: input.organizationId },
+      event.providerMessageId,
+    );
     const result = await repositories.messages.updateProviderStatus(
       { organizationId: input.organizationId },
       event.providerMessageId,
@@ -353,7 +444,130 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
         messageId: event.providerMessageId,
         requestedStatus: status,
       });
+    } else if (status === 'FAILED' && previous?.whatsappInstanceId) {
+      await this.evaluateQualityCircuit(
+        repositories,
+        { organizationId: input.organizationId },
+        previous.whatsappInstanceId,
+        true,
+      );
     }
+  }
+
+  private async recordInboundConsent(
+    repositories: ReturnType<typeof createRepositories>,
+    scope: { organizationId: string },
+    contactId: string,
+    currentlyOptedOut: boolean,
+    event: NormalizedWebhookEvent,
+  ) {
+    if (this.isExplicitOptOut(event.text)) return 'UNCHANGED' as const;
+    const latest = await repositories.contacts.latestWhatsAppConsent(
+      scope,
+      contactId,
+    );
+    if (latest?.action === 'GRANTED') return 'UNCHANGED' as const;
+    if (
+      (latest?.action === 'REVOKED' || currentlyOptedOut) &&
+      !this.isExplicitOptIn(event.text)
+    ) {
+      return 'UNCHANGED' as const;
+    }
+    await repositories.contacts.recordWhatsAppConsent(scope, {
+      contactId,
+      action: 'GRANTED',
+      source:
+        latest?.action === 'REVOKED' || currentlyOptedOut
+          ? 'WHATSAPP_EXPLICIT_REOPT_IN'
+          : 'WHATSAPP_USER_INITIATED',
+      categories: ['SERVICE'],
+      evidence: `provider-message:${event.providerMessageId}`,
+      occurredAt: new Date(),
+    });
+    return latest?.action === 'REVOKED' || currentlyOptedOut
+      ? ('REGRANTED' as const)
+      : ('GRANTED' as const);
+  }
+
+  private isExplicitOptIn(text?: string) {
+    const normalized = text
+      ?.normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+    return [
+      'iniciar',
+      'quero iniciar',
+      'aceito receber mensagens',
+      'autorizo o atendimento',
+    ].includes(normalized ?? '');
+  }
+
+  private isExplicitOptOut(text?: string) {
+    const normalized = text
+      ?.normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+    return [
+      'sair',
+      'parar',
+      'cancelar mensagens',
+      'nao quero receber',
+      'remover meu contato',
+    ].some((keyword) => normalized?.includes(keyword));
+  }
+
+  private async evaluateQualityCircuit(
+    repositories: ReturnType<typeof createRepositories>,
+    scope: { organizationId: string },
+    instanceId: string,
+    incrementFailure: boolean,
+  ) {
+    const now = new Date();
+    if (incrementFailure) {
+      await repositories.whatsappInstances.recordQualityFailure(
+        scope,
+        instanceId,
+        now,
+      );
+    }
+    const snapshot = await repositories.whatsappInstances.qualitySnapshot(
+      scope,
+      instanceId,
+      WHATSAPP_QUALITY_POLICY.lookbackHours,
+      now,
+    );
+    if (!snapshot) return;
+    const reason = qualityCircuitReason(snapshot);
+    if (!reason) return;
+    const opened = await repositories.whatsappInstances.openQualityCircuit(
+      scope,
+      instanceId,
+      reason,
+      now,
+    );
+    if (!opened.count) return;
+    const recipients =
+      await repositories.users.listNotificationRecipients(scope);
+    if (recipients.length) {
+      await repositories.notifications.createMany(scope, {
+        userIds: recipients.map((user) => user.id),
+        type: 'WHATSAPP_CIRCUIT_OPEN',
+        entityType: 'WhatsAppInstance',
+        entityId: instanceId,
+        title: `Envios do WhatsApp pausados: ${reason}`,
+      });
+    }
+    logger.error('whatsapp.quality_circuit.opened', {
+      organizationId: scope.organizationId,
+      whatsappInstanceId: instanceId,
+      reason,
+      outboundMessages: snapshot.outboundMessages,
+      failedMessages: snapshot.failedMessages,
+      contactedRecipients: snapshot.contactedRecipients,
+      optedOutRecipients: snapshot.optedOutRecipients,
+    });
   }
 
   private restoreEvent(value: unknown): NormalizedWebhookEvent {

@@ -19,6 +19,7 @@ const navigation = [
   { href: '/leads', label: 'Leads', icon: '◇' },
   { href: '/pipeline', label: 'Funil', icon: '▥' },
   { href: '/appointments', label: 'Agenda', icon: '▦' },
+  { href: '/processes', label: 'Processos', icon: '☷' },
   { href: '/follow-ups', label: 'Acompanhamentos', icon: '↗' },
   { href: '/notifications', label: 'Alertas', icon: '◉' },
   { href: '/contacts', label: 'Contatos', icon: '◎', admin: true },

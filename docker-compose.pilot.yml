@@ -33,7 +33,7 @@ services:
       UAZAPI_TOKEN: ${UAZAPI_TOKEN:?Set UAZAPI_TOKEN}
       UAZAPI_INSTANCE_ID: ${UAZAPI_INSTANCE_ID:?Set UAZAPI_INSTANCE_ID}
       UAZAPI_WEBHOOK_SECRET: ${UAZAPI_WEBHOOK_SECRET:?Set UAZAPI_WEBHOOK_SECRET}
-      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-disabled}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
 
   worker:
     env_file:
@@ -43,7 +43,9 @@ services:
       DATABASE_URL: postgresql://pacec_pilot:${PILOT_POSTGRES_PASSWORD}@postgres:5432/pacec_pilot?schema=public
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY}
       WORKER_HEALTH_FILE: /tmp/pacec-worker-ready
-      WHATSAPP_PROVIDER: uazapi
+      # Webhook-only is the safe pilot default. Real outbound requires an
+      # explicit opt-in after the instance status has been validated.
+      WHATSAPP_PROVIDER: ${PILOT_WORKER_WHATSAPP_PROVIDER:-mock}
       UAZAPI_BASE_URL: ${UAZAPI_BASE_URL}
       UAZAPI_TOKEN: ${UAZAPI_TOKEN}
 

@@ -21,11 +21,10 @@ export const companyConfig = {
   whatsappLabel: '(00) 00000-0000',
   whatsappHref: 'https://wa.me/5500000000000',
   projectHref:
-    'mailto:contato@seudominio.com.br?subject=Diagn%C3%B3stico%20de%20projeto',
+    'https://wa.me/5500000000000?text=Ol%C3%A1%21%20Gostaria%20de%20agendar%20um%20diagn%C3%B3stico%20para%20a%20minha%20opera%C3%A7%C3%A3o.',
   navigation: [
-    { label: 'Agentes de IA', href: '/solucoes/agentes-ia' },
     { label: 'Soluções', href: '/solucoes' },
-    { label: 'PACEC', href: '/solucoes/pacec' },
+    { label: 'Agentes de IA', href: '/solucoes/agentes-ia' },
     { label: 'Como trabalhamos', href: '/#como-trabalhamos' },
     { label: 'Contato', href: '/#contato' },
   ],

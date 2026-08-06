@@ -9,6 +9,7 @@ import type { Conversation } from '../../../src/lib/types';
 export default function ConversationsPage() {
   const currentUser = useCurrentUser();
   const canWrite = currentUser.role !== 'VIEWER';
+  const canManageSettings = ['OWNER', 'ADMIN'].includes(currentUser.role);
   const [items, setItems] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [search, setSearch] = useState('');
@@ -103,6 +104,20 @@ export default function ConversationsPage() {
     } finally {
       setRetryingMessageId(null);
     }
+  }
+
+  async function recordOptIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    await action(`/contacts/${selected.contact.id}/whatsapp-opt-in`, 'POST', {
+      source: data.get('source'),
+      evidence: data.get('evidence'),
+      categories: ['SERVICE'],
+      occurredAt: new Date().toISOString(),
+    });
+    form.reset();
   }
 
   function disqualify() {
@@ -340,6 +355,46 @@ export default function ConversationsPage() {
               {selected.contact.optedOutAt && (
                 <p className="form-error">Contato em opt-out.</p>
               )}
+              <dl>
+                <dt>Consentimento WhatsApp</dt>
+                <dd>
+                  {selected.contact.whatsappConsents?.[0]?.action === 'GRANTED'
+                    ? `Ativo · ${selected.contact.whatsappConsents[0].source}`
+                    : 'Não registrado ou revogado'}
+                </dd>
+              </dl>
+              {canManageSettings &&
+                selected.contact.whatsappConsents?.[0]?.action !==
+                  'GRANTED' && (
+                  <form className="grid section-gap" onSubmit={recordOptIn}>
+                    <label>
+                      Origem do opt-in
+                      <input
+                        maxLength={100}
+                        name="source"
+                        placeholder="Formulário, contrato, atendimento..."
+                        required
+                      />
+                    </label>
+                    <label>
+                      Evidência
+                      <textarea
+                        maxLength={2000}
+                        name="evidence"
+                        placeholder="Identificador ou descrição da autorização"
+                        required
+                        rows={2}
+                      />
+                    </label>
+                    <button className="secondary-button" type="submit">
+                      Registrar opt-in de serviço
+                    </button>
+                    <small>
+                      O opt-in não reabre a janela: o contato ainda precisa
+                      enviar uma mensagem para autorizar respostas por 24 horas.
+                    </small>
+                  </form>
+                )}
             </>
           )}
         </aside>
