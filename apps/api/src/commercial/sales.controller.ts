@@ -1,7 +1,7 @@
-import { Body, Controller, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 
-import { CurrentUser, RequirePermissions } from '../auth/decorators.js';
+import { CurrentUser, Public, RequirePermissions } from '../auth/decorators.js';
 import type { AuthenticatedUser } from '../auth/types.js';
 import { SalesService } from './sales.service.js';
 
@@ -22,6 +22,8 @@ export class SalesController {
       setupFeeInCents?: number;
       discountInCents?: number;
       billingCycle?: 'ONE_TIME' | 'MONTHLY';
+      scope?: string;
+      estimatedCompletionDays?: number;
       notes?: string;
       validUntil?: string;
     },
@@ -43,9 +45,20 @@ export class SalesController {
   acceptProposal(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() input: { paymentStatus?: 'PENDING' | 'PAID' },
   ) {
-    return this.sales.acceptProposal(user, id, input.paymentStatus);
+    return this.sales.acceptProposal(user, id);
+  }
+
+  @Public()
+  @Get('public/proposals/:token')
+  publicProposal(@Param('token') token: string) {
+    return this.sales.getPublicProposal(token);
+  }
+
+  @Public()
+  @Post('public/proposals/:token/accept')
+  acceptPublicProposal(@Param('token') token: string) {
+    return this.sales.acceptPublicProposal(token);
   }
 
   @Patch('sales/:id/payment')

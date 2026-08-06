@@ -26,9 +26,15 @@ etapa pendente.
   adapter Uazapi preparado para homologação;
 - webhook idempotente, fila transacional de saída, auditoria, opt-out e
   exportação de dados;
+- opt-in auditável, janela obrigatória de 24 horas e circuit breaker persistente
+  por qualidade para envios Uazapi;
 - preços versionados, propostas por WhatsApp, registro de venda e pagamento
   manual;
-- classificação de documentos recebidos com fronteira preparada para OCR;
+- classificação de documentos recebidos e fronteira configurável de OCR;
+- processos de abertura com checklist instanciado, pendência documental ativa,
+  histórico, responsável e prazo;
+- OCR local/mock assíncrono para RG/CNH e comprovante de endereço, sempre com
+  revisão humana antes da aprovação;
 - anexos opcionais em R2/S3, com segregação por organização e URLs assinadas;
 - imagens Docker, CI, roteiro de staging e scripts de backup criptografado.
 
@@ -43,9 +49,10 @@ para uso operacional, ainda é necessário:
 4. corrigir falhas bloqueantes ou altas encontradas;
 5. obter a aprovação do escritório piloto.
 
-Até essa etapa, use apenas o provider `mock`, o banco local e os dados de
-demonstração. A implementação de Uazapi existe, mas não deve ser entendida
-como uma integração já validada em ambiente real.
+Para testes puramente locais, use o provider `mock`. Um piloto Uazapi deve usar
+número, banco e participantes consentidos exclusivos, seguir os controles de
+segurança descritos em [docs/uazapi.md](docs/uazapi.md) e não deve ser entendido
+como uma integração oficial ou livre de risco externo.
 
 ## Arquitetura
 
@@ -139,6 +146,7 @@ privado com o mantenedor do repositório.
 | Rodar testes de autenticação              | `bun run test:auth`                           |
 | Rodar testes de WhatsApp                  | `bun run test:whatsapp`                       |
 | Rodar testes do fluxo comercial           | `bun run test:commercial`                     |
+| Rodar regras de processo e OCR local      | `bun run test:processes`                      |
 | Rodar testes do worker                    | `bun run test:worker`                         |
 
 `bun run db:reset` apaga o banco de desenvolvimento local. Não o execute em
@@ -171,11 +179,16 @@ substitua esse fluxo por `docker compose up` manual em um ambiente real.
 
 ## Documentação
 
+- [Pós-fechamento: proposta, pagamento e onboarding documental](docs/POS_FECHAMENTO.md)
+
+- [Agendamento comercial e handoff humano](docs/AGENDAMENTO_E_HANDOFF_HUMANO.md)
+
 - [Plano de produto e arquitetura](docs/context.md)
 - [Estado técnico e plano de execução](docs/execution-plan.md)
 - [Integração com Uazapi](docs/uazapi.md)
 - [Automação WhatsApp e agenda do MVP](docs/mvp-whatsapp-automation.md)
 - [Propostas, vendas e preparação para OCR](docs/sales-and-document-intake.md)
+- [Auditoria e validação do fluxo ampliado](docs/MVP_VALIDATION.md)
 - [Docker, execução híbrida e proteção do banco](docs/docker-execution-guide.md)
 - [Ambiente local do piloto com WhatsApp real](docs/pilot-environment.md)
 - [Roteiro de homologação do piloto](docs/pilot-homologation.md)

@@ -2,8 +2,15 @@ import { randomUUID } from 'node:crypto';
 
 import { decryptSecret } from '@pacec/config/secret-crypto';
 import {
+  evaluateWhatsAppOutboundPolicy,
+  qualityCircuitReason,
+  WHATSAPP_QUALITY_POLICY,
+  type WhatsAppOutboundPolicyPurpose,
+} from '@pacec/contracts';
+import {
   createRepositories,
   getPrismaClient,
+  type Prisma,
   withTransaction,
 } from '@pacec/database';
 import { logger } from '@pacec/logger';
@@ -15,6 +22,12 @@ import {
 import { z } from 'zod';
 
 import type { WorkerEnvironment } from './config/env.js';
+import { MockOcrProvider } from './ocr.provider.js';
+
+const ocrPayloadSchema = z.object({
+  organizationId: z.string().uuid(),
+  documentId: z.string().uuid(),
+});
 
 const outboundMessageBaseSchema = z.object({
   organizationId: z.string().uuid(),
@@ -23,6 +36,9 @@ const outboundMessageBaseSchema = z.object({
   recipientPhone: z.string().min(8).max(20),
   provider: z.string(),
   externalInstanceId: z.string().min(1),
+  policyPurpose: z
+    .enum(['CUSTOMER_SERVICE', 'OPT_OUT_CONFIRMATION'])
+    .optional(),
 });
 
 const outboundContentSchema = z.discriminatedUnion('kind', [
@@ -103,7 +119,13 @@ export class OutboxProcessor {
     maxAttempts: number;
   }) {
     const repositories = createRepositories(getPrismaClient());
+    let qualityInstanceId: string | null = null;
+    let qualityProbe = false;
     try {
+      if (item.type === 'OCR_PROCESS') {
+        await this.processOcr(item);
+        return;
+      }
       if (item.type === 'DOMAIN_EVENT') {
         const payload = z
           .object({
@@ -146,6 +168,14 @@ export class OutboxProcessor {
         }
       }
       const payload = this.parseOutboundPayload(item.type, item.payload);
+      if (this.environment.WHATSAPP_PROVIDER === 'uazapi') {
+        const permit = await this.assertUazapiOutboundPolicy(
+          item.organizationId,
+          payload,
+        );
+        qualityInstanceId = permit.instanceId;
+        qualityProbe = permit.probe;
+      }
       const sent = await this.sendMessage(payload);
       await withTransaction(async (transactionRepositories) => {
         await transactionRepositories.outbox.markCompleted(item.id);
@@ -162,6 +192,13 @@ export class OutboxProcessor {
           );
         }
       });
+      if (qualityInstanceId) {
+        await repositories.whatsappInstances.recordQualitySuccess(
+          { organizationId: item.organizationId },
+          qualityInstanceId,
+          new Date(),
+        );
+      }
       logger.info('outbox.message.sent', {
         organizationId: item.organizationId,
         messageId: item.messageId,
@@ -169,7 +206,15 @@ export class OutboxProcessor {
         attempts: item.attempts,
       });
     } catch (error) {
-      const failure = this.normalizeError(error);
+      const normalizedFailure = this.normalizeError(error);
+      const failure =
+        qualityProbe && normalizedFailure.retryable
+          ? new DeliveryError(
+              normalizedFailure.message,
+              false,
+              normalizedFailure.code,
+            )
+          : normalizedFailure;
       await repositories.outbox.markAttemptFailed(
         item.id,
         item.attempts,
@@ -178,6 +223,23 @@ export class OutboxProcessor {
         failure.retryable,
       );
       const terminal = !failure.retryable || item.attempts >= item.maxAttempts;
+      if (item.type === 'OCR_PROCESS') {
+        const payload = ocrPayloadSchema.safeParse(item.payload);
+        if (payload.success) {
+          if (terminal) {
+            await repositories.leadDocuments.failOcr(
+              { organizationId: item.organizationId },
+              payload.data.documentId,
+              this.environment.OCR_PROVIDER,
+            );
+          } else {
+            await repositories.leadDocuments.resetOcrPending(
+              { organizationId: item.organizationId },
+              payload.data.documentId,
+            );
+          }
+        }
+      }
       if (terminal && item.messageId) {
         await repositories.messages.markFailed(
           { organizationId: item.organizationId },
@@ -190,6 +252,17 @@ export class OutboxProcessor {
           failure.message,
         );
       }
+      if (
+        terminal &&
+        qualityInstanceId &&
+        this.isQualityDeliveryFailure(failure.code)
+      ) {
+        await this.recordQualityFailure(
+          item.organizationId,
+          qualityInstanceId,
+          failure.code,
+        );
+      }
       logger.error('outbox.message.failed', {
         organizationId: item.organizationId,
         messageId: item.messageId,
@@ -199,6 +272,126 @@ export class OutboxProcessor {
         errorCode: failure.code,
       });
     }
+  }
+
+  private async processOcr(item: {
+    id: string;
+    organizationId: string;
+    payload: unknown;
+  }) {
+    const payload = ocrPayloadSchema.parse(item.payload);
+    if (payload.organizationId !== item.organizationId) {
+      throw new DeliveryError(
+        'OCR payload organization mismatch.',
+        false,
+        'OCR_SCOPE_MISMATCH',
+      );
+    }
+    if (this.environment.OCR_PROVIDER === 'disabled') {
+      throw new DeliveryError(
+        'OCR provider is disabled.',
+        false,
+        'OCR_PROVIDER_DISABLED',
+      );
+    }
+    const scope = { organizationId: item.organizationId };
+    const repositories = createRepositories(getPrismaClient());
+    const document = await repositories.leadDocuments.findById(
+      scope,
+      payload.documentId,
+    );
+    if (!document) {
+      throw new DeliveryError(
+        'OCR document not found.',
+        false,
+        'OCR_NOT_FOUND',
+      );
+    }
+    if (!document.processId) {
+      throw new DeliveryError(
+        'OCR document is not linked to a business process.',
+        false,
+        'OCR_PROCESS_REQUIRED',
+      );
+    }
+    if (
+      !document.messageMedia ||
+      document.messageMedia.status !== 'AVAILABLE' ||
+      !document.messageMedia.storageKey
+    ) {
+      throw new DeliveryError(
+        'OCR media is not stored yet.',
+        true,
+        'OCR_MEDIA_NOT_READY',
+      );
+    }
+    const processId = document.processId;
+    if (document.ocrStatus === 'COMPLETED') {
+      await repositories.outbox.markCompleted(item.id);
+      return;
+    }
+    if (!['PENDING', 'PROCESSING'].includes(document.ocrStatus)) {
+      throw new DeliveryError(
+        'Document is not eligible for OCR.',
+        false,
+        'OCR_NOT_ELIGIBLE',
+      );
+    }
+    if (document.ocrStatus === 'PENDING') {
+      const claimed = await repositories.leadDocuments.markOcrProcessing(
+        scope,
+        document.id,
+      );
+      if (!claimed.count) {
+        throw new DeliveryError('OCR document is busy.', true, 'OCR_BUSY');
+      }
+    }
+    const provider = new MockOcrProvider();
+    const extracted = await provider.process({
+      organizationId: item.organizationId,
+      documentId: document.id,
+      documentType: document.documentType,
+      mimeType: document.messageMedia?.mimeType ?? 'application/octet-stream',
+      storageKey: document.messageMedia?.storageKey ?? undefined,
+      sourceUrl: document.messageMedia?.url ?? undefined,
+    });
+    await withTransaction(async (transactionRepositories) => {
+      const updated = await transactionRepositories.leadDocuments.completeOcr(
+        scope,
+        document.id,
+        {
+          provider: extracted.provider,
+          text: extracted.text,
+          fields: extracted.fields as Prisma.InputJsonValue,
+          confidence: extracted.confidence,
+        },
+      );
+      if (!updated.count) {
+        throw new DeliveryError(
+          'OCR state changed concurrently.',
+          true,
+          'OCR_CONFLICT',
+        );
+      }
+      await transactionRepositories.businessProcesses.recordHistory(
+        scope,
+        processId,
+        {
+          action: 'OCR_EXTRACTED',
+          after: {
+            documentId: document.id,
+            provider: extracted.provider,
+            confidence: extracted.confidence,
+          },
+        },
+      );
+      await transactionRepositories.outbox.markCompleted(item.id);
+    });
+    logger.info('ocr.document.extracted', {
+      organizationId: item.organizationId,
+      documentId: document.id,
+      provider: extracted.provider,
+    });
   }
 
   private parseOutboundPayload(
@@ -214,10 +407,152 @@ export class OutboxProcessor {
         recipientPhone: legacy.recipientPhone,
         provider: legacy.provider,
         externalInstanceId: legacy.externalInstanceId,
+        policyPurpose: legacy.policyPurpose,
         content: { kind: 'text', text: legacy.text },
       };
     }
     return outboundMessagePayloadSchema.parse(payload);
+  }
+
+  private async assertUazapiOutboundPolicy(
+    organizationId: string,
+    payload: OutboundMessagePayload,
+  ) {
+    const scope = { organizationId };
+    const repositories = createRepositories(getPrismaClient());
+    const context = await repositories.messages.findOutboundPolicyContext(
+      scope,
+      payload.messageId,
+    );
+    if (
+      !context?.whatsappInstance ||
+      context.whatsappInstance.provider !== 'UAZAPI' ||
+      context.whatsappInstance.externalInstanceId !== payload.externalInstanceId
+    ) {
+      throw new DeliveryError(
+        'Outbound WhatsApp policy context is unavailable.',
+        false,
+        'WHATSAPP_POLICY_CONTEXT_INVALID',
+      );
+    }
+    const now = new Date();
+    const instance = context.whatsappInstance;
+    const retryAt = instance.qualityCircuitOpenedAt
+      ? new Date(
+          instance.qualityCircuitOpenedAt.getTime() +
+            WHATSAPP_QUALITY_POLICY.cooldownMinutes * 60_000,
+        )
+      : null;
+    const latestConsent = context.conversation.contact.whatsappConsents[0];
+    const policy = evaluateWhatsAppOutboundPolicy({
+      circuitState: instance.qualityCircuitState,
+      circuitProbeAvailable:
+        ['OPEN', 'HALF_OPEN'].includes(instance.qualityCircuitState) &&
+        Boolean(retryAt && retryAt <= now),
+      hasActiveConsent:
+        latestConsent?.action === 'GRANTED' && latestConsent.occurredAt <= now,
+      optedOut: Boolean(context.conversation.contact.optedOutAt),
+      lastInboundAt: context.conversation.messages[0]?.createdAt,
+      purpose:
+        (payload.policyPurpose as WhatsAppOutboundPolicyPurpose | undefined) ??
+        'CUSTOMER_SERVICE',
+      now,
+    });
+    if (!policy.allowed) {
+      throw new DeliveryError(
+        `WhatsApp outbound blocked by policy: ${policy.code}.`,
+        false,
+        policy.code,
+      );
+    }
+    const permit =
+      await repositories.whatsappInstances.acquireQualityCircuitPermit(
+        scope,
+        instance.id,
+        now,
+        WHATSAPP_QUALITY_POLICY.cooldownMinutes,
+      );
+    if (!permit.allowed) {
+      const code =
+        permit.reason === 'PROBE_BUSY'
+          ? 'WHATSAPP_CIRCUIT_PROBE_BUSY'
+          : 'WHATSAPP_CIRCUIT_OPEN';
+      throw new DeliveryError(
+        `WhatsApp outbound blocked by policy: ${code}.`,
+        false,
+        code,
+      );
+    }
+    return { instanceId: instance.id, probe: permit.probe };
+  }
+
+  private isQualityDeliveryFailure(code: string) {
+    return (
+      code.startsWith('UAZAPI_') ||
+      [
+        'NETWORK_ERROR',
+        'WHATSAPP_INSTANCE_UNAVAILABLE',
+        'WHATSAPP_CREDENTIALS_INVALID',
+        'WHATSAPP_CREDENTIALS_UNAVAILABLE',
+      ].includes(code)
+    );
+  }
+
+  private async recordQualityFailure(
+    organizationId: string,
+    instanceId: string,
+    failureCode: string,
+  ) {
+    const repositories = createRepositories(getPrismaClient());
+    const scope = { organizationId };
+    const now = new Date();
+    await repositories.whatsappInstances.recordQualityFailure(
+      scope,
+      instanceId,
+      now,
+    );
+    const snapshot = await repositories.whatsappInstances.qualitySnapshot(
+      scope,
+      instanceId,
+      WHATSAPP_QUALITY_POLICY.lookbackHours,
+      now,
+    );
+    if (!snapshot) return;
+    const reason = [
+      'UAZAPI_UNAUTHORIZED',
+      'WHATSAPP_CREDENTIALS_INVALID',
+      'WHATSAPP_CREDENTIALS_UNAVAILABLE',
+    ].includes(failureCode)
+      ? 'PROVIDER_AUTHENTICATION_FAILURE'
+      : qualityCircuitReason(snapshot);
+    if (!reason) return;
+    const opened = await repositories.whatsappInstances.openQualityCircuit(
+      scope,
+      instanceId,
+      reason,
+      now,
+    );
+    if (!opened.count) return;
+    const recipients =
+      await repositories.users.listNotificationRecipients(scope);
+    if (recipients.length) {
+      await repositories.notifications.createMany(scope, {
+        userIds: recipients.map((user) => user.id),
+        type: 'WHATSAPP_CIRCUIT_OPEN',
+        entityType: 'WhatsAppInstance',
+        entityId: instanceId,
+        title: `Envios do WhatsApp pausados: ${reason}`,
+      });
+    }
+    logger.error('whatsapp.quality_circuit.opened', {
+      organizationId,
+      whatsappInstanceId: instanceId,
+      reason,
+      outboundMessages: snapshot.outboundMessages,
+      failedMessages: snapshot.failedMessages,
+      contactedRecipients: snapshot.contactedRecipients,
+      optedOutRecipients: snapshot.optedOutRecipients,
+    });
   }
 
   private async sendMessage(payload: OutboundMessagePayload) {

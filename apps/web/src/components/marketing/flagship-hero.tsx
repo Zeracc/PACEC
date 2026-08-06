@@ -12,13 +12,6 @@ const operatingPillars = [
 export function FlagshipHero() {
   return (
     <section className={styles.flagshipHero}>
-      <div aria-hidden="true" className={styles.flagshipMap}>
-        <i />
-        <i />
-        <i />
-        <i />
-        <span />
-      </div>
       <div className={`${styles.container} ${styles.flagshipContent}`}>
         <p className={styles.eyebrow}>
           Carro-chefe · Agentes de IA integrados à operação
@@ -38,6 +31,9 @@ export function FlagshipHero() {
           <Link
             className={`${styles.button} ${styles.buttonSecondary}`}
             href={companyConfig.projectHref}
+            id="agendar-diagnostico"
+            rel="noreferrer"
+            target="_blank"
           >
             Agendar diagnóstico
           </Link>

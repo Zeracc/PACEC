@@ -71,6 +71,8 @@ export default function LeadDetailsPage() {
       setupFeeInCents: moneyToCents(data.get('setupFee')),
       discountInCents: moneyToCents(data.get('discount')),
       billingCycle: data.get('billingCycle'),
+      scope: data.get('scope'),
+      estimatedCompletionDays: Number(data.get('estimatedCompletionDays')),
       validUntil: data.get('validUntil') || undefined,
       notes: data.get('notes'),
     });
@@ -82,18 +84,56 @@ export default function LeadDetailsPage() {
   }
 
   async function acceptProposal(proposalId: string) {
-    const paid = window.confirm(
-      'O pagamento inicial já foi confirmado?\n\nOK = pago; Cancelar = venda com pagamento pendente.',
-    );
-    await mutate(`/proposals/${proposalId}/accept`, 'POST', {
-      paymentStatus: paid ? 'PAID' : 'PENDING',
+    await mutate(`/proposals/${proposalId}/accept`, 'POST');
+  }
+
+  async function completeAppointment(appointmentId: string) {
+    await mutate(`/appointments/${appointmentId}/outcome`, 'PATCH', {
+      status: 'COMPLETED',
     });
   }
 
-  async function markSalePaid(saleId: string) {
-    await mutate(`/sales/${saleId}/payment`, 'PATCH', {
-      paymentStatus: 'PAID',
+  async function markNoShow(appointmentId: string) {
+    await mutate(`/appointments/${appointmentId}/outcome`, 'PATCH', {
+      status: 'NO_SHOW',
     });
+  }
+
+  async function cancelAppointment(appointmentId: string) {
+    await mutate(`/appointments/${appointmentId}/cancel`, 'PATCH', {
+      reason: 'Cancelada pelo painel',
+    });
+  }
+
+  async function markAppointmentLost(appointmentId: string) {
+    const reason = window.prompt('Informe o motivo da perda:');
+    if (!reason?.trim()) return;
+    await mutate(`/appointments/${appointmentId}/lost`, 'PATCH', { reason });
+  }
+
+  async function rescheduleAppointment(appointmentId: string) {
+    const value = window.prompt('Informe o novo horário (AAAA-MM-DD HH:MM):');
+    if (!value) return;
+    const startsAt = new Date(value.replace(' ', 'T'));
+    if (Number.isNaN(startsAt.getTime())) {
+      setError('Data e horário inválidos.');
+      return;
+    }
+    await mutate(`/appointments/${appointmentId}/reschedule`, 'PATCH', {
+      startsAt: startsAt.toISOString(),
+    });
+  }
+
+  async function startOpeningProcess() {
+    await mutate(`/leads/${id}/processes`, 'POST', {});
+  }
+
+  async function requestNextDocument(processId: string) {
+    await mutate(`/processes/${processId}/request-next-document`, 'POST');
+  }
+
+  async function markPaymentPaid(paymentId: string) {
+    await mutate(`/payments/${paymentId}/mock-confirm`, 'POST');
   }
 
   async function attachDocument(event: FormEvent<HTMLFormElement>) {
@@ -174,6 +214,23 @@ export default function LeadDetailsPage() {
   const checklistProgress = requiredRequirements.length
     ? Math.round((completedRequired / requiredRequirements.length) * 100)
     : 100;
+  const scheduledAppointment = lead.appointments?.find(
+    (appointment) => appointment.status === 'SCHEDULED',
+  );
+  const scheduledAppointmentHasStarted = scheduledAppointment
+    ? new Date(scheduledAppointment.startsAt).getTime() <= Date.now()
+    : false;
+  const activeProcess = lead.businessProcesses?.find(
+    (process) => !['COMPLETED', 'CANCELED'].includes(process.status),
+  );
+  const canStartOpening =
+    lead.status === 'WON' ||
+    ['Documentos pendentes', 'Em abertura'].includes(lead.pipelineStage.name);
+  const meetingCompleted =
+    lead.pipelineStage.name === 'Reunião realizada' ||
+    lead.appointments?.some(
+      (appointment) => appointment.status === 'COMPLETED',
+    );
   return (
     <>
       <header className="page-header">
@@ -238,6 +295,105 @@ export default function LeadDetailsPage() {
           </dl>
         </article>
         <article className="panel">
+          <h2>Próximas ações</h2>
+          <div className="actions">
+            {canWrite && scheduledAppointment && (
+              <>
+                <button
+                  className="secondary-button"
+                  onClick={() =>
+                    void rescheduleAppointment(scheduledAppointment.id)
+                  }
+                  type="button"
+                >
+                  Reagendar
+                </button>
+                {scheduledAppointmentHasStarted ? (
+                  <>
+                    <button
+                      className="primary-button"
+                      onClick={() =>
+                        void completeAppointment(scheduledAppointment.id)
+                      }
+                      type="button"
+                    >
+                      Reunião realizada
+                    </button>
+                    <button
+                      className="secondary-button"
+                      onClick={() => void markNoShow(scheduledAppointment.id)}
+                      type="button"
+                    >
+                      Não compareceu
+                    </button>
+                    <button
+                      className="danger-button"
+                      onClick={() =>
+                        void markAppointmentLost(scheduledAppointment.id)
+                      }
+                      type="button"
+                    >
+                      Perdido
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="danger-button"
+                    onClick={() =>
+                      void cancelAppointment(scheduledAppointment.id)
+                    }
+                    type="button"
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </>
+            )}
+            {canWrite && canStartOpening && !activeProcess && (
+              <button
+                className="secondary-button"
+                onClick={() => void startOpeningProcess()}
+                type="button"
+              >
+                Liberar processo manualmente
+              </button>
+            )}
+            {canWrite && canStartOpening && activeProcess && (
+              <button
+                className="secondary-button"
+                onClick={() => void requestNextDocument(activeProcess.id)}
+                type="button"
+              >
+                Solicitar documentos
+              </button>
+            )}
+          </div>
+          <p className="muted section-gap">
+            Após concluir a reunião, crie e envie a proposta abaixo. O aceite
+            gera uma cobrança; o processo é liberado após confirmação do
+            pagamento ou por liberação manual auditada.
+          </p>
+        </article>
+        <article className="panel">
+          <h2>Dúvidas e alertas</h2>
+          {!lead.alerts?.length ? (
+            <p className="muted">Nenhum alerta levantado.</p>
+          ) : (
+            <div className="note-list">
+              {lead.alerts.map((alert) => (
+                <blockquote key={alert.id}>
+                  <strong>{alert.category.replaceAll('_', ' ')}</strong>
+                  <br />
+                  {alert.content}
+                  <small>
+                    {new Date(alert.createdAt).toLocaleString('pt-BR')}
+                  </small>
+                </blockquote>
+              ))}
+            </div>
+          )}
+        </article>
+        <article className="panel">
           <h2>Qualificação</h2>
           {!Object.keys(answers).length ? (
             <p className="muted">Nenhuma resposta registrada.</p>
@@ -253,67 +409,82 @@ export default function LeadDetailsPage() {
           )}
         </article>
         <article className="panel full-span">
-          <h2>Propostas e venda</h2>
-          {canWrite && !['WON', 'LOST'].includes(lead.status) && (
-            <form className="grid commercial-form" onSubmit={createProposal}>
-              <label>
-                Valor do serviço (R$)
-                <input
-                  defaultValue={
-                    currentPrice
-                      ? (currentPrice.amountInCents / 100).toFixed(2)
-                      : ''
-                  }
-                  inputMode="decimal"
-                  name="amount"
-                  required
-                />
-              </label>
-              <label>
-                Taxa inicial (R$)
-                <input
-                  defaultValue={
-                    currentPrice
-                      ? (currentPrice.setupFeeInCents / 100).toFixed(2)
-                      : '0.00'
-                  }
-                  inputMode="decimal"
-                  name="setupFee"
-                  required
-                />
-              </label>
-              <label>
-                Desconto (R$)
-                <input
-                  defaultValue="0.00"
-                  inputMode="decimal"
-                  name="discount"
-                  required
-                />
-              </label>
-              <label>
-                Cobrança
-                <select
-                  defaultValue={currentPrice?.billingCycle ?? 'ONE_TIME'}
-                  name="billingCycle"
-                >
-                  <option value="ONE_TIME">Pagamento único</option>
-                  <option value="MONTHLY">Mensalidade</option>
-                </select>
-              </label>
-              <label>
-                Validade
-                <input name="validUntil" type="date" />
-              </label>
-              <label className="commercial-notes">
-                Condições e observações
-                <textarea name="notes" rows={2} />
-              </label>
-              <button className="primary-button" type="submit">
-                Criar proposta
-              </button>
-            </form>
-          )}
+          <h2 id="propostas">Propostas e venda</h2>
+          {canWrite &&
+            meetingCompleted &&
+            !['WON', 'LOST'].includes(lead.status) && (
+              <form className="grid commercial-form" onSubmit={createProposal}>
+                <label>
+                  Valor do serviço (R$)
+                  <input
+                    defaultValue={
+                      currentPrice
+                        ? (currentPrice.amountInCents / 100).toFixed(2)
+                        : ''
+                    }
+                    inputMode="decimal"
+                    name="amount"
+                    required
+                  />
+                </label>
+                <label>
+                  Taxa inicial (R$)
+                  <input
+                    defaultValue={
+                      currentPrice
+                        ? (currentPrice.setupFeeInCents / 100).toFixed(2)
+                        : '0.00'
+                    }
+                    inputMode="decimal"
+                    name="setupFee"
+                    required
+                  />
+                </label>
+                <label>
+                  Desconto (R$)
+                  <input
+                    defaultValue="0.00"
+                    inputMode="decimal"
+                    name="discount"
+                    required
+                  />
+                </label>
+                <label>
+                  Cobrança
+                  <select
+                    defaultValue={currentPrice?.billingCycle ?? 'ONE_TIME'}
+                    name="billingCycle"
+                  >
+                    <option value="ONE_TIME">Pagamento único</option>
+                    <option value="MONTHLY">Mensalidade</option>
+                  </select>
+                </label>
+                <label>
+                  Validade
+                  <input name="validUntil" type="date" />
+                </label>
+                <label className="commercial-notes">
+                  Escopo da proposta
+                  <textarea name="scope" rows={2} />
+                </label>
+                <label>
+                  Prazo estimado (dias)
+                  <input
+                    defaultValue="30"
+                    min={1}
+                    name="estimatedCompletionDays"
+                    type="number"
+                  />
+                </label>
+                <label className="commercial-notes">
+                  Condições e observações
+                  <textarea name="notes" rows={2} />
+                </label>
+                <button className="primary-button" type="submit">
+                  Criar proposta
+                </button>
+              </form>
+            )}
           <div className="table-wrap section-gap">
             <table>
               <thead>
@@ -355,7 +526,7 @@ export default function LeadDetailsPage() {
                               onClick={() => void acceptProposal(proposal.id)}
                               type="button"
                             >
-                              Registrar aceite
+                              Marcar como aceita
                             </button>
                           </div>
                         )}
@@ -381,23 +552,52 @@ export default function LeadDetailsPage() {
                   {sale.paymentStatus}
                 </small>
               </span>
-              {canWrite && sale.paymentStatus !== 'PAID' && (
-                <button
-                  className="primary-button"
-                  onClick={() => void markSalePaid(sale.id)}
-                  type="button"
-                >
-                  Confirmar pagamento
-                </button>
-              )}
+              {canWrite &&
+                sale.payments?.[0] &&
+                sale.payments[0].status !== 'PAID' && (
+                  <button
+                    className="primary-button"
+                    onClick={() => void markPaymentPaid(sale.payments![0]!.id)}
+                    type="button"
+                  >
+                    Confirmar pagamento mock
+                  </button>
+                )}
             </div>
           ))}
         </article>
         <article className="panel full-span">
+          <h2>Processos de abertura</h2>
+          <div className="setting-list">
+            {lead.businessProcesses?.map((process) => (
+              <div key={process.id}>
+                <span>
+                  <strong>{process.type.replaceAll('_', ' ')}</strong>
+                  <small>
+                    {process.status.replaceAll('_', ' ')} · responsável{' '}
+                    {process.responsible?.name ?? 'não atribuído'}
+                  </small>
+                </span>
+                <Link
+                  className="secondary-button"
+                  href={`/processes/${process.id}`}
+                >
+                  Abrir processo
+                </Link>
+              </div>
+            ))}
+          </div>
+          {!lead.businessProcesses?.length && (
+            <div className="empty-state compact-empty">
+              Nenhum processo operacional criado.
+            </div>
+          )}
+        </article>
+        <article className="panel full-span">
           <h2>Documentos para onboarding</h2>
           <p className="muted">
-            Documentos recebidos ficam preparados para classificação e OCR em
-            uma etapa futura.
+            Documentos recebidos podem ser associados ao processo e enviados ao
+            OCR configurado, sempre com revisão humana.
           </p>
           <div className="checklist-summary section-gap">
             <span>
@@ -574,6 +774,30 @@ export default function LeadDetailsPage() {
           )}
         </article>
         <article className="panel full-span">
+          <h2>Histórico de mensagens</h2>
+          <div className="messages lead-message-history">
+            {lead.conversations?.flatMap((conversation) =>
+              (conversation.messages ?? []).map((message) => (
+                <div
+                  className={`message ${
+                    message.direction === 'OUTBOUND' ? 'outbound' : ''
+                  }`}
+                  key={message.id}
+                >
+                  <p>{message.content ?? `[${message.type}]`}</p>
+                  <small>
+                    {new Date(message.createdAt).toLocaleString('pt-BR')} ·{' '}
+                    {message.status}
+                  </small>
+                </div>
+              )),
+            )}
+            {!lead.conversations?.some(
+              (conversation) => conversation.messages?.length,
+            ) && <p className="muted">Nenhuma mensagem registrada.</p>}
+          </div>
+        </article>
+        <article className="panel full-span">
           <h2>Reuniões</h2>
           <div className="table-wrap">
             <table>
@@ -582,6 +806,8 @@ export default function LeadDetailsPage() {
                   <th>Data e horário</th>
                   <th>Status</th>
                   <th>Responsável</th>
+                  <th>Acesso/local</th>
+                  <th>Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -596,6 +822,75 @@ export default function LeadDetailsPage() {
                     </td>
                     <td>{appointment.status}</td>
                     <td>{appointment.assignedUser?.name ?? 'Não atribuído'}</td>
+                    <td>
+                      {appointment.meetingUrl ? (
+                        <a
+                          href={appointment.meetingUrl}
+                          rel="noreferrer"
+                          target="_blank"
+                        >
+                          Abrir reunião
+                        </a>
+                      ) : (
+                        (appointment.meetingLocation ?? '—')
+                      )}
+                    </td>
+                    <td>
+                      {canWrite && appointment.status === 'SCHEDULED' && (
+                        <div className="actions">
+                          <button
+                            className="secondary-button"
+                            onClick={() =>
+                              void rescheduleAppointment(appointment.id)
+                            }
+                            type="button"
+                          >
+                            Reagendar
+                          </button>
+                          <button
+                            className={
+                              new Date(appointment.startsAt).getTime() <=
+                              Date.now()
+                                ? 'primary-button'
+                                : 'danger-button'
+                            }
+                            onClick={() =>
+                              new Date(appointment.startsAt).getTime() <=
+                              Date.now()
+                                ? void completeAppointment(appointment.id)
+                                : void cancelAppointment(appointment.id)
+                            }
+                            type="button"
+                          >
+                            {new Date(appointment.startsAt).getTime() <=
+                            Date.now()
+                              ? 'Realizada'
+                              : 'Cancelar'}
+                          </button>
+                          {new Date(appointment.startsAt).getTime() <=
+                            Date.now() && (
+                            <>
+                              <button
+                                className="secondary-button"
+                                onClick={() => void markNoShow(appointment.id)}
+                                type="button"
+                              >
+                                Não compareceu
+                              </button>
+                              <button
+                                className="danger-button"
+                                onClick={() =>
+                                  void markAppointmentLost(appointment.id)
+                                }
+                                type="button"
+                              >
+                                Perdido
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import dotenv from 'dotenv';
 
 import type { AuthenticatedUser } from '../auth/types.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { SalesService } from './sales.service.js';
 import { CommercialSettingsService } from './settings.service.js';
 
@@ -167,7 +168,7 @@ describe('proposal, first sale and OCR-ready document flow', () => {
       }),
     ).not.toBeNull();
 
-    const sale = await sales.acceptProposal(user, proposal.id, 'PENDING');
+    const sale = await sales.acceptProposal(user, proposal.id);
     expect(sale).toMatchObject({
       leadId,
       paymentStatus: 'PENDING',
@@ -177,13 +178,45 @@ describe('proposal, first sale and OCR-ready document flow', () => {
     expect(
       await getPrismaClient().lead.findUniqueOrThrow({ where: { id: leadId } }),
     ).toMatchObject({ status: 'WON', automationActive: false });
+    expect(
+      await getPrismaClient().businessProcess.count({
+        where: { saleId: sale.id },
+      }),
+    ).toBe(0);
 
-    await sales.updatePayment(user, sale.id, 'PAID');
+    const payments = new PaymentsService();
+    const webhookPayload = {
+      eventId: 'payment-confirmed-once',
+      externalPaymentId: sale.payment.externalReference,
+      status: 'PAID' as const,
+      confirmedAt: new Date().toISOString(),
+    };
+    await payments.handleWebhook(
+      'mock',
+      webhookPayload,
+      'local-mock-payment-webhook-secret',
+    );
+    const duplicate = await payments.handleWebhook(
+      'mock',
+      webhookPayload,
+      'local-mock-payment-webhook-secret',
+    );
+    expect(duplicate).toMatchObject({ duplicate: true });
     expect(
       await getPrismaClient().sale.findUniqueOrThrow({
         where: { id: sale.id },
       }),
     ).toMatchObject({ paymentStatus: 'PAID', paidAt: expect.any(Date) });
+    expect(
+      await getPrismaClient().businessProcess.count({
+        where: { saleId: sale.id },
+      }),
+    ).toBe(1);
+    expect(
+      await getPrismaClient().payment.count({
+        where: { proposalId: sale.proposalId, status: 'PAID' },
+      }),
+    ).toBe(1);
   });
 
   test('classifies a WhatsApp attachment and preserves the OCR boundary', async () => {

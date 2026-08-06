@@ -37,6 +37,7 @@ export class FollowUpProcessor {
     sequenceId: string | null;
     stepPosition: number | null;
     content: string | null;
+    purpose: string;
     attempts: number;
     maxAttempts: number;
   }) {
@@ -54,18 +55,38 @@ export class FollowUpProcessor {
           );
           return;
         }
-        const now = new Date();
-        const nextBusinessTime = new BusinessCalendar(
-          organization.timezone,
-          organization.businessHours,
-        ).nextOpen(now);
-        if (nextBusinessTime.getTime() > now.getTime() + 1_000) {
-          await repositories.followUps.reschedule(
+        if (
+          !organization.postClosingFollowUpsEnabled &&
+          [
+            'PROPOSAL_PENDING',
+            'PAYMENT_PENDING',
+            'DOCUMENT_PENDING',
+            'DOCUMENT_REJECTED',
+            'PROCESS_STALLED',
+            'READY_WITHOUT_RESPONSIBLE',
+          ].includes(followUp.purpose)
+        ) {
+          await repositories.followUps.cancelById(
             scope,
             followUp.id,
-            nextBusinessTime,
+            'POST_CLOSING_FOLLOW_UPS_DISABLED',
           );
           return;
+        }
+        if (followUp.purpose !== 'APPOINTMENT_REMINDER') {
+          const now = new Date();
+          const nextBusinessTime = new BusinessCalendar(
+            organization.timezone,
+            organization.businessHours,
+          ).nextOpen(now);
+          if (nextBusinessTime.getTime() > now.getTime() + 1_000) {
+            await repositories.followUps.reschedule(
+              scope,
+              followUp.id,
+              nextBusinessTime,
+            );
+            return;
+          }
         }
         if (!followUp.conversationId) {
           await repositories.followUps.cancelById(
@@ -80,7 +101,10 @@ export class FollowUpProcessor {
             scope,
             followUp.conversationId,
           );
-        const ineligibleReason = this.ineligibleReason(conversation);
+        const ineligibleReason = this.ineligibleReason(
+          conversation,
+          followUp.purpose,
+        );
         if (ineligibleReason) {
           await repositories.followUps.cancelById(
             scope,
@@ -171,6 +195,7 @@ export class FollowUpProcessor {
         >['conversations']['findByIdWithDetails']
       >
     > | null,
+    purpose: string,
   ) {
     if (!conversation) return 'CONVERSATION_NOT_FOUND';
     if (conversation.status === 'CLOSED') return 'CONVERSATION_CLOSED';
@@ -179,6 +204,7 @@ export class FollowUpProcessor {
       return 'AUTOMATION_INACTIVE';
     }
     if (
+      purpose === 'LEAD_NURTURE' &&
       conversation.lead &&
       ['WON', 'LOST'].includes(conversation.lead.status)
     ) {

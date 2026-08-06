@@ -33,6 +33,7 @@
         "@pacec/contracts": "workspace:*",
         "@pacec/database": "workspace:*",
         "@pacec/logger": "workspace:*",
+        "@pacec/scheduling": "workspace:*",
         "@pacec/whatsapp": "workspace:*",
         "class-transformer": "^0.5.1",
         "class-validator": "^0.15.1",
@@ -128,6 +129,9 @@
     "packages/scheduling": {
       "name": "@pacec/scheduling",
       "version": "0.0.0",
+      "dependencies": {
+        "@pacec/contracts": "workspace:*",
+      },
     },
     "packages/typescript-config": {
       "name": "@pacec/typescript-config",

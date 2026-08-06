@@ -1,4 +1,55 @@
+import type {
+  CalendarEventResult,
+  CalendarProvider,
+  CreateCalendarEventInput,
+  UpdateCalendarEventInput,
+} from '@pacec/contracts';
+
 export type BusinessHours = Record<string, [string, string]>;
+
+export type LocalCalendarProviderOptions = {
+  meetingUrl?: string;
+  meetingLocation?: string;
+};
+
+/**
+ * Durable scheduling remains in PostgreSQL; this adapter supplies calendar
+ * metadata for demos until a Google/Microsoft adapter is configured.
+ */
+export class LocalCalendarProvider implements CalendarProvider {
+  constructor(private readonly options: LocalCalendarProviderOptions = {}) {}
+
+  async createEvent(
+    input: CreateCalendarEventInput,
+  ): Promise<CalendarEventResult> {
+    return this.result(input.appointmentId);
+  }
+
+  async updateEvent(
+    externalEventId: string,
+    _input: UpdateCalendarEventInput,
+  ): Promise<CalendarEventResult> {
+    void _input;
+    return {
+      ...this.result(externalEventId.replace(/^local:/, '')),
+      externalEventId,
+    };
+  }
+
+  async cancelEvent(_externalEventId: string, _reason?: string) {
+    void _externalEventId;
+    void _reason;
+  }
+
+  private result(appointmentId: string): CalendarEventResult {
+    return {
+      externalEventId: `local:${appointmentId}`,
+      meetingUrl: this.options.meetingUrl,
+      meetingLocation:
+        this.options.meetingLocation ?? 'A definir pelo escritório',
+    };
+  }
+}
 
 const weekdayKeys = [
   'sunday',

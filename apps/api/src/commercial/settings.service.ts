@@ -309,12 +309,19 @@ export class CommercialSettingsService {
       name: organization.name,
       timezone: organization.timezone,
       businessHours: organization.businessHours,
+      postClosingFollowUpsEnabled: organization.postClosingFollowUpsEnabled,
+      postClosingFollowUpSettings: organization.postClosingFollowUpSettings,
     };
   }
 
   async updateOrganizationSettings(
     user: AuthenticatedUser,
-    input: { timezone?: string; businessHours?: Record<string, unknown> },
+    input: {
+      timezone?: string;
+      businessHours?: Record<string, unknown>;
+      postClosingFollowUpsEnabled?: boolean;
+      postClosingFollowUpSettings?: Record<string, number>;
+    },
   ) {
     const timezone = input.timezone?.trim();
     if (timezone) {
@@ -340,6 +347,15 @@ export class CommercialSettingsService {
     ) {
       throw new BadRequestException('Invalid business hours.');
     }
+    if (
+      input.postClosingFollowUpSettings &&
+      Object.values(input.postClosingFollowUpSettings).some(
+        (value) =>
+          !Number.isInteger(value) || value < 15 || value > 30 * 24 * 60,
+      )
+    ) {
+      throw new BadRequestException('Invalid post-closing follow-up interval.');
+    }
     return withTransaction(async (repositories) => {
       const scope = { organizationId: user.organizationId };
       const organization = await repositories.organizations.findById(
@@ -352,6 +368,9 @@ export class CommercialSettingsService {
           timezone,
           businessHours: input.businessHours as
             Prisma.InputJsonValue | undefined,
+          postClosingFollowUpsEnabled: input.postClosingFollowUpsEnabled,
+          postClosingFollowUpSettings: input.postClosingFollowUpSettings as
+            Prisma.InputJsonValue | undefined,
         },
       );
       await repositories.auditLogs.record(scope, {
@@ -362,15 +381,21 @@ export class CommercialSettingsService {
         before: {
           timezone: organization.timezone,
           businessHours: organization.businessHours,
+          postClosingFollowUpsEnabled: organization.postClosingFollowUpsEnabled,
+          postClosingFollowUpSettings: organization.postClosingFollowUpSettings,
         },
         after: {
           timezone: updated.timezone,
           businessHours: updated.businessHours,
+          postClosingFollowUpsEnabled: updated.postClosingFollowUpsEnabled,
+          postClosingFollowUpSettings: updated.postClosingFollowUpSettings,
         },
       });
       return {
         timezone: updated.timezone,
         businessHours: updated.businessHours,
+        postClosingFollowUpsEnabled: updated.postClosingFollowUpsEnabled,
+        postClosingFollowUpSettings: updated.postClosingFollowUpSettings,
       };
     });
   }

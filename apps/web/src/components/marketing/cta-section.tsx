@@ -24,7 +24,12 @@ export function CTASection({
           <h2>{title}</h2>
           {description ? <p>{description}</p> : null}
         </div>
-        <Link className={styles.button} href={companyConfig.projectHref}>
+        <Link
+          className={styles.button}
+          href={companyConfig.projectHref}
+          rel="noreferrer"
+          target="_blank"
+        >
           {actionLabel}
           <span aria-hidden="true">↗</span>
         </Link>

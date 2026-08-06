@@ -10,6 +10,7 @@ const workerEnvironmentSchema = z
     DATABASE_URL: z.string().url(),
     WORKER_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).default(30_000),
     WORKER_HEALTH_FILE: z.string().optional(),
+    OCR_PROVIDER: z.enum(['disabled', 'mock']).default('mock'),
     WHATSAPP_PROVIDER: z.enum(['mock', 'uazapi']).default('mock'),
     ENCRYPTION_KEY: z.string().optional(),
     UAZAPI_BASE_URL: z.string().trim().url().optional(),

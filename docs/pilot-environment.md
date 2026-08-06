@@ -192,7 +192,16 @@ UAZAPI_TOKEN=<novo-token>
 PILOT_UAZAPI_TOKEN=<novo-token>
 ```
 
-Faça backup e execute:
+Faça a rotação completa com um único comando. Ele carrega explicitamente o
+`.env`, impede divergência entre as variáveis duplicadas, faz backup, aplica
+migrações pendentes, atualiza o token criptografado no banco, recria API/worker
+e valida o provider:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\rotate-pilot-uazapi.ps1
+```
+
+Para diagnóstico ou execução manual, a sequência equivalente é:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\backup-pilot-postgres.ps1
@@ -254,6 +263,60 @@ Não salve a connection string do piloto em arquivos versionados nem no históri
 de comandos.
 
 ## Webhook público
+
+### Teste sem risco de envio
+
+O overlay do piloto mantém o worker em `mock` por padrão, mesmo que a API use
+`WHATSAPP_PROVIDER=uazapi`. Nesse modo, a API recebe e processa webhooks reais,
+mas respostas automáticas, mensagens manuais e follow-ups não chamam a Uazapi.
+Os itens da outbox são concluídos com identificadores mock e não ficam pendentes
+para disparo posterior.
+
+Antes de cada teste, confirme a configuração efetiva:
+
+```powershell
+$pilotConfig = docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml --profile full config --format json | ConvertFrom-Json
+$pilotConfig.services.worker.environment.WHATSAPP_PROVIDER
+```
+
+No serviço `worker`, `WHATSAPP_PROVIDER` deve ser `mock`. Não use
+`PILOT_WORKER_WHATSAPP_PROVIDER=uazapi` enquanto estiver validando somente o
+workflow do webhook.
+
+O status da instância pode ser consultado sem enviar mensagem:
+
+```powershell
+bun run uazapi:status
+```
+
+Somente um resultado com `ready: true`, `instanceStatus: "connected"`,
+`connected: true` e `loggedIn: true` confirma que a credencial e a sessão estão
+prontas. A consulta não prova, sozinha, que o WhatsApp não aplicará uma limitação
+em um envio futuro; por isso o modo mock continua obrigatório nos testes de
+webhook.
+
+### Teste controlado com envio real
+
+Somente na etapa que exige entrega real, use no `.env` carregado pelo Compose:
+
+```dotenv
+PILOT_WORKER_WHATSAPP_PROVIDER=uazapi
+```
+
+Antes disso, confirme que:
+
+1. o participante iniciou a conversa pelo próprio número ou possui opt-in com
+   fonte e evidência registrados;
+2. há uma mensagem recebida há menos de 24 horas;
+3. `bun run uazapi:status` retorna `ready: true`;
+4. **Configurações > Segurança do WhatsApp** mostra o circuito como `CLOSED`;
+5. não existe outro ambiente ou processo usando a mesma instância.
+
+O worker revalida consentimento, janela e circuito imediatamente antes da
+chamada. Códigos `WHATSAPP_CONSENT_REQUIRED`,
+`WHATSAPP_SERVICE_WINDOW_EXPIRED` ou `WHATSAPP_CIRCUIT_OPEN` significam que a
+mensagem foi interrompida localmente e não chegou à Uazapi. Após o teste,
+retorne o worker para `mock`.
 
 Se um túnel HTTPS aponta para o proxy local, configure:
 

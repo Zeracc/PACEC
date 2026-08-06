@@ -12,6 +12,11 @@
   --shadow: 0 12px 35px rgba(24, 51, 43, 0.08);
 }
 
+.public-proposal {
+  width: min(760px, calc(100% - 32px));
+  margin: 48px auto;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -445,6 +450,12 @@ a {
   color: var(--danger);
   font-size: 10px;
   font-weight: 700;
+}
+
+.lead-message-history {
+  max-height: 520px;
+  min-height: 180px;
+  border-radius: 10px;
 }
 
 .message-failure {

@@ -1,8 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import type { CalendarProvider } from '@pacec/contracts';
 import type { Repositories } from '@pacec/database';
+import { LocalCalendarProvider } from '@pacec/scheduling';
 
 type SchedulableService = {
   id: string;
+  name?: string;
   meetingDurationMinutes: number;
   meetingLeadTimeHours: number;
 };
@@ -40,6 +43,22 @@ const weekdayKeys = [
 
 @Injectable()
 export class AppointmentSchedulingService {
+  private readonly calendar: CalendarProvider;
+
+  constructor(
+    @Optional()
+    @Inject('CALENDAR_PROVIDER')
+    calendar?: CalendarProvider,
+  ) {
+    this.calendar =
+      calendar ??
+      new LocalCalendarProvider({
+        meetingUrl: process.env.CALENDAR_MEETING_URL?.trim() || undefined,
+        meetingLocation:
+          process.env.CALENDAR_MEETING_LOCATION?.trim() || undefined,
+      });
+  }
+
   async availableSlots(
     repositories: Repositories,
     organizationId: string,
@@ -160,7 +179,7 @@ export class AppointmentSchedulingService {
     ) {
       return null;
     }
-    return repositories.appointments.create(scope, {
+    const appointment = await repositories.appointments.create(scope, {
       leadId: input.leadId,
       conversationId: input.conversationId,
       contactId: input.contactId,
@@ -171,18 +190,129 @@ export class AppointmentSchedulingService {
       timezone: organization.timezone,
       source: input.source,
     });
+    const event = await this.calendar.createEvent({
+      organizationId: input.organizationId,
+      appointmentId: appointment.id,
+      title: `Reunião comercial${input.service.name ? ` — ${input.service.name}` : ''}`,
+      description: 'Reunião de decisão e alinhamento com o especialista.',
+      startsAt: appointment.startsAt,
+      endsAt: appointment.endsAt,
+      timezone: appointment.timezone,
+      idempotencyKey: appointment.id,
+    });
+    return repositories.appointments.setCalendarEvent(scope, appointment.id, {
+      externalCalendarEventId: event.externalEventId,
+      meetingUrl: event.meetingUrl ?? null,
+      meetingLocation: event.meetingLocation ?? null,
+    });
+  }
+
+  async reschedule(
+    repositories: Repositories,
+    input: {
+      organizationId: string;
+      appointmentId: string;
+      startsAt: Date;
+      service: SchedulableService;
+      externalCalendarEventId?: string | null;
+    },
+    now = new Date(),
+  ) {
+    const scope = { organizationId: input.organizationId };
+    await repositories.appointments.acquireOrganizationLock(
+      input.organizationId,
+    );
+    const organization = await repositories.organizations.findById(
+      input.organizationId,
+    );
+    if (!organization) return null;
+    const endsAt = new Date(
+      input.startsAt.getTime() + input.service.meetingDurationMinutes * 60_000,
+    );
+    if (
+      !this.isWithinBusinessHours(
+        input.startsAt,
+        endsAt,
+        organization.timezone,
+        organization.businessHours,
+      ) ||
+      input.startsAt.getTime() <
+        now.getTime() + input.service.meetingLeadTimeHours * 60 * 60_000 ||
+      (await repositories.appointments.findConflict(
+        scope,
+        input.startsAt,
+        endsAt,
+        input.appointmentId,
+      ))
+    ) {
+      return null;
+    }
+    const appointment = await repositories.appointments.reschedule(
+      scope,
+      input.appointmentId,
+      { startsAt: input.startsAt, endsAt },
+    );
+    const eventInput = {
+      organizationId: input.organizationId,
+      appointmentId: appointment.id,
+      title: `Reunião comercial${input.service.name ? ` — ${input.service.name}` : ''}`,
+      description: 'Reunião de decisão e alinhamento com o especialista.',
+      startsAt: appointment.startsAt,
+      endsAt: appointment.endsAt,
+      timezone: appointment.timezone,
+    };
+    const event = input.externalCalendarEventId
+      ? await this.calendar.updateEvent(
+          input.externalCalendarEventId,
+          eventInput,
+        )
+      : await this.calendar.createEvent({
+          ...eventInput,
+          idempotencyKey: `reschedule:${appointment.id}`,
+        });
+    return repositories.appointments.setCalendarEvent(scope, appointment.id, {
+      externalCalendarEventId: event.externalEventId,
+      meetingUrl: event.meetingUrl ?? appointment.meetingUrl,
+      meetingLocation: event.meetingLocation ?? appointment.meetingLocation,
+    });
+  }
+
+  async cancel(
+    repositories: Repositories,
+    input: {
+      organizationId: string;
+      appointmentId: string;
+      externalCalendarEventId?: string | null;
+      reason?: string;
+    },
+  ) {
+    if (input.externalCalendarEventId) {
+      await this.calendar.cancelEvent(
+        input.externalCalendarEventId,
+        input.reason,
+      );
+    }
+    return repositories.appointments.cancel(
+      { organizationId: input.organizationId },
+      input.appointmentId,
+      input.reason,
+    );
   }
 
   formatSlot(startsAt: Date, timezone: string) {
-    return new Intl.DateTimeFormat('pt-BR', {
+    const date = new Intl.DateTimeFormat('pt-BR', {
       timeZone: timezone,
-      weekday: 'short',
+      weekday: 'long',
       day: '2-digit',
       month: '2-digit',
+    }).format(startsAt);
+    const time = new Intl.DateTimeFormat('pt-BR', {
+      timeZone: timezone,
       hour: '2-digit',
       minute: '2-digit',
       hourCycle: 'h23',
     }).format(startsAt);
+    return `${date}, às ${time}`;
   }
 
   private isWithinBusinessHours(

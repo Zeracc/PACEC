@@ -2,6 +2,7 @@
 
 import { type FormEvent, useEffect, useState } from 'react';
 
+import { useCurrentUser } from '../../../src/components/app-shell';
 import { api, jsonBody } from '../../../src/lib/api';
 
 type Service = {
@@ -53,6 +54,26 @@ type OrganizationSettings = {
   name: string;
   timezone: string;
   businessHours?: Record<string, [string, string]> | null;
+  postClosingFollowUpsEnabled: boolean;
+  postClosingFollowUpSettings?: Record<string, number> | null;
+};
+type WhatsAppInstanceQuality = {
+  id: string;
+  displayName: string;
+  phoneNumber?: string | null;
+  provider: string;
+  connectionStatus: string;
+  isActive: boolean;
+  qualityCircuitState: 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+  qualityCircuitReason?: string | null;
+  qualityCircuitOpenedAt?: string | null;
+  quality?: {
+    consecutiveFailures: number;
+    outboundMessages: number;
+    failedMessages: number;
+    contactedRecipients: number;
+    optedOutRecipients: number;
+  } | null;
 };
 
 const qualificationFieldOptions = [
@@ -66,26 +87,38 @@ const qualificationFieldOptions = [
 ] as const;
 
 export default function SettingsPage() {
+  const currentUser = useCurrentUser();
+  const canManageSettings = ['OWNER', 'ADMIN'].includes(currentUser.role);
   const [services, setServices] = useState<Service[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [sequences, setSequences] = useState<Sequence[]>([]);
   const [organization, setOrganization] = useState<OrganizationSettings | null>(
     null,
   );
+  const [whatsappInstances, setWhatsappInstances] = useState<
+    WhatsAppInstanceQuality[]
+  >([]);
   const [error, setError] = useState('');
 
   async function load() {
-    const [nextServices, nextTemplates, nextSequences, nextOrganization] =
-      await Promise.all([
-        api<Service[]>('/services'),
-        api<Template[]>('/message-templates'),
-        api<Sequence[]>('/follow-up-sequences'),
-        api<OrganizationSettings>('/organization-settings'),
-      ]);
+    const [
+      nextServices,
+      nextTemplates,
+      nextSequences,
+      nextOrganization,
+      nextWhatsappInstances,
+    ] = await Promise.all([
+      api<Service[]>('/services'),
+      api<Template[]>('/message-templates'),
+      api<Sequence[]>('/follow-up-sequences'),
+      api<OrganizationSettings>('/organization-settings'),
+      api<WhatsAppInstanceQuality[]>('/whatsapp-instances'),
+    ]);
     setServices(nextServices);
     setTemplates(nextTemplates);
     setSequences(nextSequences);
     setOrganization(nextOrganization);
+    setWhatsappInstances(nextWhatsappInstances);
   }
 
   useEffect(() => {
@@ -211,6 +244,12 @@ export default function SettingsPage() {
           thursday: [start, end],
           friday: [start, end],
         },
+        postClosingFollowUpsEnabled: data.get('postClosingEnabled') === 'on',
+        postClosingFollowUpSettings: {
+          PROPOSAL_PENDING: Number(data.get('proposalDelay')),
+          PAYMENT_PENDING: Number(data.get('paymentDelay')),
+          DOCUMENT_PENDING: Number(data.get('documentDelay')),
+        },
       },
       'PATCH',
     );
@@ -275,10 +314,122 @@ export default function SettingsPage() {
                 type="time"
               />
             </label>
+            <label>
+              Follow-ups pós-fechamento
+              <input
+                defaultChecked={
+                  organization?.postClosingFollowUpsEnabled ?? true
+                }
+                name="postClosingEnabled"
+                type="checkbox"
+              />
+            </label>
+            <label>
+              Proposta pendente (min)
+              <input
+                defaultValue={
+                  organization?.postClosingFollowUpSettings?.PROPOSAL_PENDING ??
+                  2880
+                }
+                min={15}
+                name="proposalDelay"
+                type="number"
+              />
+            </label>
+            <label>
+              Pagamento pendente (min)
+              <input
+                defaultValue={
+                  organization?.postClosingFollowUpSettings?.PAYMENT_PENDING ??
+                  2880
+                }
+                min={15}
+                name="paymentDelay"
+                type="number"
+              />
+            </label>
+            <label>
+              Documento pendente (min)
+              <input
+                defaultValue={
+                  organization?.postClosingFollowUpSettings?.DOCUMENT_PENDING ??
+                  2880
+                }
+                min={15}
+                name="documentDelay"
+                type="number"
+              />
+            </label>
             <button className="primary-button" type="submit">
               Salvar horários
             </button>
           </form>
+        </article>
+        <article className="panel full-span">
+          <h2>Segurança do WhatsApp</h2>
+          <p className="muted">
+            Envios exigem opt-in ativo e uma mensagem recebida nas últimas 24
+            horas. O circuito pausa automaticamente a instância quando a
+            qualidade cai.
+          </p>
+          <div className="setting-list">
+            {whatsappInstances.map((instance) => (
+              <div className="service-setting" key={instance.id}>
+                <span>
+                  <strong>{instance.displayName}</strong>
+                  <small>
+                    {instance.provider} ·{' '}
+                    {instance.phoneNumber ?? 'número não informado'} · conexão{' '}
+                    {instance.connectionStatus}
+                  </small>
+                  <small>
+                    {instance.quality?.outboundMessages ?? 0} envios ·{' '}
+                    {instance.quality?.failedMessages ?? 0} falhas ·{' '}
+                    {instance.quality?.optedOutRecipients ?? 0} opt-outs
+                  </small>
+                </span>
+                <div className="service-price-actions">
+                  <span
+                    className={
+                      instance.qualityCircuitState === 'CLOSED'
+                        ? 'badge'
+                        : 'badge danger'
+                    }
+                  >
+                    {instance.qualityCircuitState}
+                  </span>
+                  {canManageSettings &&
+                    instance.qualityCircuitState !== 'CLOSED' && (
+                      <form
+                        className="compact-price-form"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const data = new FormData(event.currentTarget);
+                          void mutate(
+                            `/whatsapp-instances/${instance.id}/circuit/reset`,
+                            { reason: data.get('reason') },
+                          );
+                        }}
+                      >
+                        <input
+                          aria-label="Motivo do reset"
+                          minLength={5}
+                          name="reason"
+                          placeholder="Motivo do reset"
+                          required
+                        />
+                        <button className="secondary-button" type="submit">
+                          Reabrir após revisão
+                        </button>
+                      </form>
+                    )}
+                </div>
+              </div>
+            ))}
+            {!whatsappInstances.length && (
+              <p className="muted">Nenhuma instância configurada.</p>
+            )}
+          </div>
         </article>
         <article className="panel">
           <h2>Serviços</h2>
@@ -441,7 +592,7 @@ export default function SettingsPage() {
           <h2>Checklists documentais</h2>
           <p className="muted">
             Defina os documentos esperados no onboarding de cada serviço e
-            marque os candidatos a OCR futuro.
+            marque os itens elegíveis para OCR.
           </p>
           <div className="document-requirement-grid section-gap">
             {services.map((service) => (
@@ -456,7 +607,9 @@ export default function SettingsPage() {
                         <strong>{requirement.name}</strong>
                         <small>
                           {requirement.isRequired ? 'Obrigatório' : 'Opcional'}
-                          {requirement.ocrEnabled ? ' · OCR futuro' : ''} ·{' '}
+                          {requirement.ocrEnabled
+                            ? ' · OCR habilitado'
+                            : ''} ·{' '}
                           {requirement.acceptedMimeTypes?.join(', ') ??
                             'formatos padrão'}
                         </small>
@@ -539,7 +692,7 @@ export default function SettingsPage() {
             </label>
             <label className="checkbox-row">
               <input name="ocrEnabled" type="checkbox" />
-              Preparar para OCR futuro
+              Habilitar OCR
             </label>
             <button className="primary-button" type="submit">
               Adicionar ao checklist

@@ -63,6 +63,16 @@ export class AppointmentsController {
     return this.appointments.complete(user, id, input.status);
   }
 
+  @Patch(':id/lost')
+  @RequirePermissions('leads:write')
+  markLost(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() input: { reason?: string },
+  ) {
+    return this.appointments.markLost(user, id, input.reason);
+  }
+
   @Patch(':id/assignee')
   @RequirePermissions('leads:write')
   assign(
@@ -71,5 +81,15 @@ export class AppointmentsController {
     @Body() input: { assignedUserId?: string },
   ) {
     return this.appointments.assign(user, id, input.assignedUserId);
+  }
+
+  @Patch(':id/reschedule')
+  @RequirePermissions('leads:write')
+  reschedule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() input: { startsAt?: string },
+  ) {
+    return this.appointments.reschedule(user, id, input.startsAt);
   }
 }

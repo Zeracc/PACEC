@@ -28,7 +28,12 @@ export class CommercialSettingsController {
   updateOrganization(
     @CurrentUser() user: AuthenticatedUser,
     @Body()
-    input: { timezone?: string; businessHours?: Record<string, unknown> },
+    input: {
+      timezone?: string;
+      businessHours?: Record<string, unknown>;
+      postClosingFollowUpsEnabled?: boolean;
+      postClosingFollowUpSettings?: Record<string, number>;
+    },
   ) {
     return this.settings.updateOrganizationSettings(user, input);
   }

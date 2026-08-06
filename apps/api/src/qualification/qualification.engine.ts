@@ -9,6 +9,7 @@ import {
 } from '@pacec/database';
 
 import { AppointmentSchedulingService } from '../appointments/appointment-scheduling.service.js';
+import { followUpRules, scheduleAfter } from '../followups/rules.js';
 import { MessageTemplateFactory } from './template.factory.js';
 
 type InboundQualificationInput = {
@@ -96,6 +97,7 @@ const brazilianStates = Object.entries(stateRegions).flatMap(
 );
 
 const qualificationFields = [
+  'name',
   'activity',
   'cityState',
   'monthlyRevenue',
@@ -111,6 +113,11 @@ const fieldDefinitions: Record<
   QualificationField,
   { state: string; template: string; guidance: string }
 > = {
+  name: {
+    state: 'AWAITING_NAME',
+    template: 'ask_name',
+    guidance: 'Informe seu nome com pelo menos duas palavras.',
+  },
   activity: {
     state: 'AWAITING_ACTIVITY',
     template: 'ask_activity',
@@ -150,6 +157,7 @@ const fieldDefinitions: Record<
 };
 
 const correctionFields: Record<string, QualificationField> = {
+  nome: 'name',
   atividade: 'activity',
   cidade: 'cityState',
   faturamento: 'monthlyRevenue',
@@ -202,12 +210,53 @@ export class QualificationEngine {
       scope,
       input.conversationId,
     );
+    if (!conversation || conversation.contact.optedOutAt) return;
     if (
-      !conversation ||
-      ['PAUSED', 'WAITING_HUMAN', 'MEETING_SCHEDULED', 'CLOSED'].includes(
+      await this.recoverLegacyQualifiedMeeting(
+        repositories,
+        input,
+        conversation,
+        text,
+        normalized,
+      )
+    ) {
+      return;
+    }
+    const conversationContext = this.contextObject(
+      conversation.automationContext,
+    );
+    const isActiveRescheduleInteraction =
+      conversation.automationState === 'AWAITING_MEETING_SLOT' &&
+      typeof conversationContext.reschedulingAppointmentId === 'string' &&
+      (this.requestsReschedule(normalized) ||
+        this.requestsAppointmentCancellation(normalized) ||
+        this.isPostAppointmentQuestion(text, normalized));
+    if (
+      ['MEETING_SCHEDULED', 'MEETING_CANCELED'].includes(
         conversation.automationState,
       ) ||
-      conversation.contact.optedOutAt
+      isActiveRescheduleInteraction
+    ) {
+      return this.handlePostAppointmentMessage(
+        repositories,
+        input,
+        conversation,
+        text,
+        normalized,
+      );
+    }
+    if (conversation.leadId && this.isProfessionalQuestion(text, normalized)) {
+      return this.handleProfessionalQuestion(
+        repositories,
+        input,
+        conversation,
+        text,
+      );
+    }
+    if (
+      ['PAUSED', 'WAITING_HUMAN', 'CLOSED'].includes(
+        conversation.automationState,
+      )
     ) {
       return;
     }
@@ -291,6 +340,13 @@ export class QualificationEngine {
         scope,
         conversation.id,
         lead.id,
+      );
+      await this.movePipelineStage(
+        repositories,
+        input.organizationId,
+        lead.id,
+        lead.pipelineStageId,
+        'Em qualificação',
       );
       const workflow = this.configuredFields(
         service.qualificationFields,
@@ -458,6 +514,13 @@ export class QualificationEngine {
         );
       }
       const requiresMeeting = Boolean(lead.service?.requiresMeeting);
+      await this.movePipelineStage(
+        repositories,
+        input.organizationId,
+        conversation.leadId,
+        lead.pipelineStageId,
+        requiresMeeting ? 'Aguardando agendamento' : 'Em qualificação',
+      );
       await repositories.leads.update(scope, conversation.leadId, {
         status: 'QUALIFIED',
         automationActive: requiresMeeting,
@@ -469,6 +532,12 @@ export class QualificationEngine {
       await repositories.leads.recordHistory(scope, conversation.leadId, {
         action: 'LEAD_QUALIFIED',
       });
+      await repositories.followUps.cancelPendingForConversation(
+        scope,
+        conversation.id,
+        'QUALIFICATION_COMPLETED',
+        followUpRules.qualificationAbandoned.purpose,
+      );
       await repositories.outbox.enqueue(scope, {
         type: 'DOMAIN_EVENT',
         payload: {
@@ -586,6 +655,25 @@ export class QualificationEngine {
       input,
       await this.fieldPrompt(repositories, input.organizationId, field),
     );
+    const conversation = await repositories.conversations.findById(
+      { organizationId: input.organizationId },
+      conversationId,
+    );
+    if (conversation?.leadId) {
+      await repositories.followUps.schedule(
+        { organizationId: input.organizationId },
+        {
+          conversationId,
+          leadId: conversation.leadId,
+          purpose: followUpRules.qualificationAbandoned.purpose,
+          deduplicationKey: `qualification:${conversationId}:${definition.state}`,
+          scheduledAt: scheduleAfter(
+            followUpRules.qualificationAbandoned.delayMinutes,
+          ),
+          content: followUpRules.qualificationAbandoned.content,
+        },
+      );
+    }
   }
 
   private async offerMeetingSlots(
@@ -601,6 +689,7 @@ export class QualificationEngine {
       meetingLeadTimeHours: number;
     },
     unavailable = false,
+    rescheduling = false,
   ) {
     const slots = await this.scheduling.availableSlots(
       repositories,
@@ -628,7 +717,11 @@ export class QualificationEngine {
       conversation.id,
       'AWAITING_MEETING_SLOT',
       {
-        reason: unavailable ? 'MEETING_SLOT_UNAVAILABLE' : 'MEETING_REQUIRED',
+        reason: unavailable
+          ? 'MEETING_SLOT_UNAVAILABLE'
+          : rescheduling
+            ? 'APPOINTMENT_RESCHEDULE_REQUESTED'
+            : 'MEETING_REQUIRED',
         resetFailureCount: true,
       },
     );
@@ -636,7 +729,11 @@ export class QualificationEngine {
       kind: 'choice',
       body: await this.templates.render(
         input.organizationId,
-        unavailable ? 'meeting_slot_unavailable' : 'meeting_slots',
+        unavailable
+          ? 'meeting_slot_unavailable'
+          : rescheduling
+            ? 'meeting_reschedule_slots'
+            : 'meeting_slots',
         {},
         repositories,
       ),
@@ -662,6 +759,7 @@ export class QualificationEngine {
     lead: {
       id: string;
       contactId: string;
+      ownerId: string | null;
       service: {
         id: string;
         meetingDurationMinutes: number;
@@ -707,15 +805,38 @@ export class QualificationEngine {
         true,
       );
     }
-    const appointment = await this.scheduling.book(repositories, {
+    const recipients = await repositories.users.listNotificationRecipients({
       organizationId: input.organizationId,
-      leadId: lead.id,
-      conversationId: conversation.id,
-      contactId: lead.contactId,
-      service: lead.service,
-      startsAt,
-      source: 'WHATSAPP',
     });
+    const reschedulingAppointmentId =
+      typeof context.reschedulingAppointmentId === 'string'
+        ? context.reschedulingAppointmentId
+        : undefined;
+    const previousAppointment = reschedulingAppointmentId
+      ? await repositories.appointments.findById(
+          { organizationId: input.organizationId },
+          reschedulingAppointmentId,
+        )
+      : null;
+    const isRescheduling = previousAppointment?.status === 'SCHEDULED';
+    const appointment = isRescheduling
+      ? await this.scheduling.reschedule(repositories, {
+          organizationId: input.organizationId,
+          appointmentId: previousAppointment.id,
+          startsAt,
+          service: lead.service,
+          externalCalendarEventId: previousAppointment.externalCalendarEventId,
+        })
+      : await this.scheduling.book(repositories, {
+          organizationId: input.organizationId,
+          leadId: lead.id,
+          conversationId: conversation.id,
+          contactId: lead.contactId,
+          service: lead.service,
+          assignedUserId: lead.ownerId ?? recipients[0]?.id,
+          startsAt,
+          source: 'WHATSAPP',
+        });
     if (!appointment) {
       return this.offerMeetingSlots(
         repositories,
@@ -723,15 +844,18 @@ export class QualificationEngine {
         conversation,
         lead.service,
         true,
+        isRescheduling,
       );
     }
 
     const scope = { organizationId: input.organizationId };
+    const nextContext = { ...context };
+    delete nextContext.reschedulingAppointmentId;
     await repositories.conversations.setAutomationContext(
       scope,
       conversation.id,
       {
-        ...context,
+        ...nextContext,
         offeredMeetingSlots: [],
         appointmentId: appointment.id,
       },
@@ -740,24 +864,55 @@ export class QualificationEngine {
       scope,
       conversation.id,
       'MEETING_SCHEDULED',
-      { reason: 'MEETING_SCHEDULED', resetFailureCount: true },
+      {
+        reason: isRescheduling
+          ? 'APPOINTMENT_RESCHEDULED'
+          : 'MEETING_SCHEDULED',
+        resetFailureCount: true,
+      },
     );
     await repositories.leads.update(scope, lead.id, {
       automationActive: false,
       nextActionAt: appointment.startsAt,
     });
-    await repositories.leads.recordHistory(scope, lead.id, {
-      action: 'APPOINTMENT_SCHEDULED',
-      after: {
-        appointmentId: appointment.id,
-        startsAt: appointment.startsAt.toISOString(),
-        source: 'WHATSAPP',
-      },
-    });
+    await this.movePipelineStage(
+      repositories,
+      input.organizationId,
+      lead.id,
+      undefined,
+      'Reunião agendada',
+    );
+    if (isRescheduling && previousAppointment) {
+      await repositories.followUps.cancelPendingForAppointment(
+        scope,
+        appointment.id,
+        'APPOINTMENT_RESCHEDULED',
+      );
+      await repositories.leads.recordHistory(scope, lead.id, {
+        action: 'APPOINTMENT_RESCHEDULED',
+        before: { startsAt: previousAppointment.startsAt.toISOString() },
+        after: {
+          appointmentId: appointment.id,
+          startsAt: appointment.startsAt.toISOString(),
+          source: 'WHATSAPP',
+        },
+      });
+    } else {
+      await repositories.leads.recordHistory(scope, lead.id, {
+        action: 'APPOINTMENT_SCHEDULED',
+        after: {
+          appointmentId: appointment.id,
+          startsAt: appointment.startsAt.toISOString(),
+          source: 'WHATSAPP',
+        },
+      });
+    }
     await repositories.outbox.enqueue(scope, {
       type: 'DOMAIN_EVENT',
       payload: {
-        eventName: 'AppointmentScheduled',
+        eventName: isRescheduling
+          ? 'AppointmentRescheduled'
+          : 'AppointmentScheduled',
         aggregateType: 'Appointment',
         aggregateId: appointment.id,
         organizationId: input.organizationId,
@@ -773,14 +928,14 @@ export class QualificationEngine {
       appointment.startsAt,
       appointment.timezone,
     );
-    const recipients =
-      await repositories.users.listNotificationRecipients(scope);
     await repositories.notifications.createMany(scope, {
       userIds: recipients.map((recipient) => recipient.id),
-      type: 'APPOINTMENT_SCHEDULED',
+      type: isRescheduling
+        ? 'APPOINTMENT_RESCHEDULED'
+        : 'APPOINTMENT_SCHEDULED',
       entityType: 'Appointment',
       entityId: appointment.id,
-      title: `Nova reunião: ${this.scheduling.formatSlot(
+      title: `${isRescheduling ? 'Reunião reagendada' : 'Nova reunião'}: ${this.scheduling.formatSlot(
         appointment.startsAt,
         appointment.timezone,
       )}.`,
@@ -790,12 +945,16 @@ export class QualificationEngine {
       input,
       await this.templates.render(
         input.organizationId,
-        'meeting_scheduled',
+        isRescheduling ? 'meeting_rescheduled' : 'meeting_scheduled',
         {
           date: this.scheduling.formatSlot(
             appointment.startsAt,
             appointment.timezone,
           ),
+          details:
+            appointment.meetingUrl ??
+            appointment.meetingLocation ??
+            'Os detalhes de acesso serão confirmados pelo escritório.',
         },
         repositories,
       ),
@@ -817,6 +976,10 @@ export class QualificationEngine {
   ) {
     const scope = { organizationId };
     const sequence = await repositories.followUpSequences.findActive(scope);
+    const stage = await repositories.pipelines.findStage(
+      scope,
+      lead.pipelineStageId,
+    );
     const eligibleStages = Array.isArray(sequence?.eligibleStages)
       ? sequence.eligibleStages.filter(
           (value): value is string => typeof value === 'string',
@@ -824,7 +987,9 @@ export class QualificationEngine {
       : [];
     if (
       !sequence?.steps.length ||
-      (eligibleStages.length && !eligibleStages.includes(lead.pipelineStageId))
+      (eligibleStages.length &&
+        !eligibleStages.includes(lead.pipelineStageId) &&
+        !eligibleStages.includes(stage?.name ?? ''))
     ) {
       return;
     }
@@ -856,10 +1021,7 @@ export class QualificationEngine {
   ) {
     const scope = { organizationId };
     const formatted = this.scheduling.formatSlot(startsAt, timezone);
-    for (const reminder of [
-      { hoursBefore: 24, label: 'amanhã' },
-      { hoursBefore: 2, label: 'em cerca de 2 horas' },
-    ]) {
+    for (const reminder of followUpRules.appointmentReminders) {
       const scheduledAt = new Date(
         startsAt.getTime() - reminder.hoursBefore * 60 * 60_000,
       );
@@ -918,6 +1080,13 @@ export class QualificationEngine {
       status: 'IN_PROGRESS',
       answers: answers as Prisma.InputJsonValue,
     });
+    if (result.answerKey === 'name' && typeof result.value === 'string') {
+      await repositories.contacts.updateName(
+        scope,
+        input.contactId,
+        result.value,
+      );
+    }
     if (result.answerKey === 'cityState') {
       const context = this.contextObject(conversation.automationContext);
       delete context.pendingCity;
@@ -1366,6 +1535,375 @@ export class QualificationEngine {
     );
   }
 
+  private async recoverLegacyQualifiedMeeting(
+    repositories: Repositories,
+    input: InboundQualificationInput,
+    conversation: {
+      id: string;
+      leadId: string | null;
+      automationState: string;
+      automationPauseReason: string | null;
+      automationContext: unknown;
+    },
+    text: string,
+    normalized: string,
+  ) {
+    if (
+      conversation.automationState !== 'WAITING_HUMAN' ||
+      conversation.automationPauseReason !== 'LEAD_QUALIFIED' ||
+      !conversation.leadId
+    ) {
+      return false;
+    }
+    const scope = { organizationId: input.organizationId };
+    const lead = await repositories.leads.findWithQualification(
+      scope,
+      conversation.leadId,
+    );
+    if (
+      lead?.status !== 'QUALIFIED' ||
+      lead.qualification?.status !== 'QUALIFIED' ||
+      !lead.service?.requiresMeeting
+    ) {
+      return false;
+    }
+
+    await repositories.conversations.resumeAutomation(
+      scope,
+      conversation.id,
+      'AWAITING_CONFIRMATION',
+    );
+    await repositories.leads.update(scope, lead.id, {
+      automationActive: true,
+    });
+    await this.movePipelineStage(
+      repositories,
+      input.organizationId,
+      lead.id,
+      lead.pipelineStageId,
+      'Aguardando agendamento',
+    );
+    await repositories.leads.recordHistory(scope, lead.id, {
+      action: 'MEETING_HANDOFF_RECOVERED',
+      before: { automationState: 'WAITING_HUMAN' },
+      after: { automationState: 'AWAITING_MEETING_SLOT' },
+    });
+
+    if (this.isProfessionalQuestion(text, normalized)) {
+      await this.handleProfessionalQuestion(
+        repositories,
+        input,
+        conversation,
+        text,
+      );
+    }
+    await this.offerMeetingSlots(
+      repositories,
+      input,
+      conversation,
+      lead.service,
+    );
+    return true;
+  }
+
+  private async handlePostAppointmentMessage(
+    repositories: Repositories,
+    input: InboundQualificationInput,
+    conversation: {
+      id: string;
+      leadId: string | null;
+      automationContext: unknown;
+      automationState: string;
+    },
+    text: string,
+    normalized: string,
+  ) {
+    if (!conversation.leadId) {
+      return this.transferToHuman(
+        repositories,
+        input,
+        'POST_APPOINTMENT_LEAD_UNAVAILABLE',
+      );
+    }
+    const scope = { organizationId: input.organizationId };
+    const [appointment, lead] = await Promise.all([
+      repositories.appointments.findLatestScheduledForConversation(
+        scope,
+        conversation.id,
+      ),
+      repositories.leads.findWithQualification(scope, conversation.leadId),
+    ]);
+    if (appointment) {
+      await repositories.leads.update(scope, conversation.leadId, {
+        nextActionAt: appointment.startsAt,
+      });
+    }
+
+    if (this.requestsReschedule(normalized)) {
+      if (!lead?.service) {
+        return this.transferToHuman(
+          repositories,
+          input,
+          'APPOINTMENT_RESCHEDULE_SERVICE_UNAVAILABLE',
+        );
+      }
+      const context = this.contextObject(conversation.automationContext);
+      if (appointment) {
+        context.reschedulingAppointmentId = appointment.id;
+        context.appointmentId = appointment.id;
+      } else {
+        delete context.reschedulingAppointmentId;
+        delete context.appointmentId;
+      }
+      await repositories.conversations.setAutomationContext(
+        scope,
+        conversation.id,
+        context as Prisma.InputJsonObject,
+      );
+      return this.offerMeetingSlots(
+        repositories,
+        input,
+        { ...conversation, automationContext: context },
+        lead.service,
+        false,
+        Boolean(appointment),
+      );
+    }
+
+    if (this.requestsAppointmentCancellation(normalized)) {
+      if (!appointment) {
+        return this.enqueueReply(
+          repositories,
+          input,
+          await this.templates.render(
+            input.organizationId,
+            'meeting_canceled_status',
+            {},
+            repositories,
+          ),
+        );
+      }
+      await this.scheduling.cancel(repositories, {
+        organizationId: input.organizationId,
+        appointmentId: appointment.id,
+        externalCalendarEventId: appointment.externalCalendarEventId,
+        reason: 'Cancelada pelo cliente via WhatsApp',
+      });
+      await repositories.followUps.cancelPendingForAppointment(
+        scope,
+        appointment.id,
+        'APPOINTMENT_CANCELED_BY_CONTACT',
+      );
+      await repositories.leads.update(scope, conversation.leadId, {
+        automationActive: true,
+        nextActionAt: null,
+      });
+      await this.movePipelineStage(
+        repositories,
+        input.organizationId,
+        conversation.leadId,
+        lead?.pipelineStageId,
+        'Aguardando agendamento',
+      );
+      await repositories.conversations.transitionAutomation(
+        scope,
+        conversation.id,
+        'MEETING_CANCELED',
+        { reason: 'APPOINTMENT_CANCELED_BY_CONTACT' },
+      );
+      const context = this.contextObject(conversation.automationContext);
+      delete context.appointmentId;
+      delete context.reschedulingAppointmentId;
+      await repositories.conversations.setAutomationContext(
+        scope,
+        conversation.id,
+        context as Prisma.InputJsonObject,
+      );
+      await repositories.leads.recordHistory(scope, conversation.leadId, {
+        action: 'APPOINTMENT_CANCELED',
+        before: {
+          appointmentId: appointment.id,
+          startsAt: appointment.startsAt.toISOString(),
+        },
+        after: { reason: 'Cancelada pelo cliente via WhatsApp' },
+      });
+      const recipients =
+        await repositories.users.listNotificationRecipients(scope);
+      await repositories.notifications.createMany(scope, {
+        userIds: recipients.map((recipient) => recipient.id),
+        type: 'APPOINTMENT_CANCELED',
+        entityType: 'Appointment',
+        entityId: appointment.id,
+        title: 'Reunião cancelada pelo cliente via WhatsApp.',
+      });
+      return this.enqueueReply(
+        repositories,
+        input,
+        await this.templates.render(
+          input.organizationId,
+          'meeting_canceled',
+          {},
+          repositories,
+        ),
+      );
+    }
+
+    if (this.isPostAppointmentQuestion(text, normalized)) {
+      return this.recordPostAppointmentQuestion(
+        repositories,
+        input,
+        conversation.leadId,
+        text,
+        appointment,
+      );
+    }
+
+    if (!appointment) {
+      return this.enqueueReply(
+        repositories,
+        input,
+        await this.templates.render(
+          input.organizationId,
+          'meeting_canceled_status',
+          {},
+          repositories,
+        ),
+      );
+    }
+    return this.enqueueReply(
+      repositories,
+      input,
+      await this.templates.render(
+        input.organizationId,
+        'meeting_status',
+        this.appointmentTemplateVariables(appointment),
+        repositories,
+      ),
+    );
+  }
+
+  private async recordPostAppointmentQuestion(
+    repositories: Repositories,
+    input: InboundQualificationInput,
+    leadId: string,
+    question: string,
+    appointment: {
+      startsAt: Date;
+      timezone: string;
+      meetingUrl: string | null;
+      meetingLocation: string | null;
+    } | null,
+  ) {
+    const scope = { organizationId: input.organizationId };
+    const alert = await repositories.leadAlerts.create(scope, {
+      leadId,
+      category: 'MEETING_QUESTION',
+      severity: 'ATTENTION',
+      content: question.slice(0, 2_000),
+      source: 'WHATSAPP',
+    });
+    await repositories.leads.recordHistory(scope, leadId, {
+      action: 'MEETING_QUESTION_RECORDED',
+      after: { alertId: alert.id, category: alert.category },
+    });
+    const recipients =
+      await repositories.users.listNotificationRecipients(scope);
+    await repositories.notifications.createMany(scope, {
+      userIds: recipients.map((recipient) => recipient.id),
+      type: 'MEETING_QUESTION_RECORDED',
+      entityType: 'Lead',
+      entityId: leadId,
+      title: 'Cliente enviou uma dúvida sobre a reunião.',
+    });
+    return this.enqueueReply(
+      repositories,
+      input,
+      await this.templates.render(
+        input.organizationId,
+        appointment ? 'meeting_question_recorded' : 'meeting_question_pending',
+        appointment ? this.appointmentTemplateVariables(appointment) : {},
+        repositories,
+      ),
+    );
+  }
+
+  private appointmentTemplateVariables(appointment: {
+    startsAt: Date;
+    timezone: string;
+    meetingUrl: string | null;
+    meetingLocation: string | null;
+  }) {
+    return {
+      date: this.scheduling.formatSlot(
+        appointment.startsAt,
+        appointment.timezone,
+      ),
+      details:
+        appointment.meetingUrl ??
+        appointment.meetingLocation ??
+        'Os detalhes de acesso serão confirmados pelo escritório.',
+    };
+  }
+
+  private async handleProfessionalQuestion(
+    repositories: Repositories,
+    input: InboundQualificationInput,
+    conversation: {
+      id: string;
+      leadId: string | null;
+      automationState: string;
+      automationContext: unknown;
+    },
+    question: string,
+  ) {
+    if (!conversation.leadId) return;
+    const scope = { organizationId: input.organizationId };
+    const alert = await repositories.leadAlerts.create(scope, {
+      leadId: conversation.leadId,
+      category: 'PROFESSIONAL_REVIEW',
+      severity: 'ATTENTION',
+      content: question.slice(0, 2_000),
+      source: 'WHATSAPP',
+    });
+    await repositories.leads.recordHistory(scope, conversation.leadId, {
+      action: 'PROFESSIONAL_QUESTION_RECORDED',
+      after: { alertId: alert.id, category: alert.category },
+    });
+    const recipients =
+      await repositories.users.listNotificationRecipients(scope);
+    await repositories.notifications.createMany(scope, {
+      userIds: recipients.map((recipient) => recipient.id),
+      type: 'LEAD_PROFESSIONAL_QUESTION',
+      entityType: 'Lead',
+      entityId: conversation.leadId,
+      title: 'Lead possui dúvida para avaliação profissional.',
+    });
+    await this.enqueueReply(
+      repositories,
+      input,
+      await this.templates.render(
+        input.organizationId,
+        'professional_question',
+        {},
+        repositories,
+      ),
+    );
+    if (conversation.automationState === 'AWAITING_MEETING_SLOT') {
+      const lead = await repositories.leads.findWithQualification(
+        scope,
+        conversation.leadId,
+      );
+      if (lead?.service) {
+        await this.offerMeetingSlots(
+          repositories,
+          input,
+          conversation,
+          lead.service,
+        );
+      }
+    }
+  }
+
   private async transferToHuman(
     repositories: Repositories,
     input: InboundQualificationInput,
@@ -1400,12 +1938,15 @@ export class QualificationEngine {
     input: InboundQualificationInput,
   ) {
     const scope = { organizationId: input.organizationId };
-    await repositories.contacts.setOptOut(
-      scope,
-      input.contactId,
-      true,
-      'CONTACT_REQUEST',
-    );
+    await repositories.contacts.recordWhatsAppConsent(scope, {
+      contactId: input.contactId,
+      action: 'REVOKED',
+      source: 'WHATSAPP_CONTACT_REQUEST',
+      categories: ['SERVICE', 'UTILITY', 'MARKETING'],
+      evidence: `conversation:${input.conversationId}`,
+      occurredAt: new Date(),
+      optOutReason: 'CONTACT_REQUEST',
+    });
     await repositories.conversations.pauseAutomation(
       scope,
       input.conversationId,
@@ -1425,6 +1966,7 @@ export class QualificationEngine {
         {},
         repositories,
       ),
+      'OPT_OUT_CONFIRMATION',
     );
   }
 
@@ -1432,6 +1974,8 @@ export class QualificationEngine {
     repositories: Repositories,
     input: InboundQualificationInput,
     reply: OutboundReply,
+    policyPurpose:
+      'CUSTOMER_SERVICE' | 'OPT_OUT_CONFIRMATION' = 'CUSTOMER_SERVICE',
   ) {
     const scope = { organizationId: input.organizationId };
     const clientMessageId = randomUUID();
@@ -1475,6 +2019,7 @@ export class QualificationEngine {
         provider: conversation.whatsappInstance?.provider ?? 'UAZAPI',
         externalInstanceId:
           conversation.whatsappInstance?.externalInstanceId ?? '',
+        policyPurpose,
       },
     });
   }
@@ -1485,6 +2030,14 @@ export class QualificationEngine {
     selectionId?: string,
   ): StepResult | null {
     const normalized = this.normalize(text);
+    if (
+      state === 'AWAITING_NAME' &&
+      /^[\p{L}][\p{L}\p{M}.'’-]+(?:\s+[\p{L}][\p{L}\p{M}.'’-]+)+$/u.test(
+        text.trim(),
+      )
+    ) {
+      return { answerKey: 'name', value: text.trim().replace(/\s+/g, ' ') };
+    }
     if (state === 'AWAITING_ACTIVITY' && text.length >= 2) {
       return {
         answerKey: 'activity',
@@ -1672,9 +2225,8 @@ export class QualificationEngine {
             value.indexOf(field) === index,
         )
       : [...qualificationFields];
-    return requiresMeeting
-      ? configured.filter((field) => field !== 'deadline')
-      : configured;
+    if (!requiresMeeting) return configured;
+    return ['name', 'cityState', 'activity', 'partners', 'monthlyRevenue'];
   }
 
   private workflowFields(
@@ -1698,6 +2250,7 @@ export class QualificationEngine {
 
   private fieldLabel(field: QualificationField): string {
     return {
+      name: 'Nome',
       activity: 'Atividade',
       cityState: 'Cidade e estado',
       monthlyRevenue: 'Faturamento',
@@ -1759,6 +2312,29 @@ export class QualificationEngine {
       .toLowerCase();
   }
 
+  private async movePipelineStage(
+    repositories: Repositories,
+    organizationId: string,
+    leadId: string,
+    currentStageId: string | undefined,
+    stageName: string,
+  ) {
+    const scope = { organizationId };
+    const target = await repositories.pipelines.findStageByName(
+      scope,
+      stageName,
+    );
+    if (!target || target.id === currentStageId) return;
+    await repositories.leads.update(scope, leadId, {
+      pipelineStageId: target.id,
+    });
+    await repositories.leads.recordHistory(scope, leadId, {
+      action: 'PIPELINE_STAGE_CHANGED_AUTOMATICALLY',
+      before: { pipelineStageId: currentStageId },
+      after: { pipelineStageId: target.id, stageName },
+    });
+  }
+
   private isYes(value: string) {
     return ['sim', 's', 'yes', '1'].includes(value);
   }
@@ -1780,7 +2356,68 @@ export class QualificationEngine {
   private requestsHuman(value: string) {
     return (
       value.includes('falar com humano') ||
-      /(?:^|\s)(?:atendente|humano|pessoa|consultor)(?:\s|$)/.test(value)
+      value.includes('falar com especialista') ||
+      /(?:^|\s)(?:atendente|humano|pessoa|consultor|especialista)(?:\s|$)/.test(
+        value,
+      )
+    );
+  }
+
+  private requestsReschedule(value: string) {
+    return (
+      /(?:^|\s)(?:remarcar|reagendar)(?:\s|$)/.test(value) ||
+      value.includes('mudar horario') ||
+      value.includes('trocar horario') ||
+      value.includes('novo horario') ||
+      value.includes('agendar novamente')
+    );
+  }
+
+  private requestsAppointmentCancellation(value: string) {
+    return (
+      /^(?:cancelar|cancele|cancelamento)[.!]?$/u.test(value) ||
+      value.includes('cancelar a reuniao') ||
+      value.includes('cancelar minha reuniao') ||
+      value.includes('cancelar o agendamento') ||
+      value.includes('cancelar meu agendamento')
+    );
+  }
+
+  private isPostAppointmentQuestion(text: string, normalized: string) {
+    return (
+      text.includes('?') ||
+      normalized.includes('duvida') ||
+      /^(?:qual|quais|como|quando|onde|quem|porque|por que|posso|pode|devo|preciso|gostaria)\b/u.test(
+        normalized,
+      )
+    );
+  }
+
+  private isProfessionalQuestion(text: string, normalized: string) {
+    const professionalTerms = [
+      'cnae',
+      'regime tributario',
+      'simples nacional',
+      'lucro presumido',
+      'lucro real',
+      'pro labore',
+      'distribuicao de lucros',
+      'viabilidade do endereco',
+      'viabilidade de endereco',
+      'estrutura societaria',
+      'tipo societario',
+      'imposto',
+      'tributacao',
+    ];
+    const containsTerm = professionalTerms.some((term) =>
+      normalized.includes(term),
+    );
+    return (
+      containsTerm &&
+      (text.includes('?') ||
+        /^(qual|como|posso|devo|seria|quanto|preciso|cnae|regime)\b/.test(
+          normalized,
+        ))
     );
   }
 }

@@ -13,6 +13,15 @@ export type Contact = {
   phone: string;
   email?: string | null;
   optedOutAt?: string | null;
+  whatsappConsents?: Array<{
+    id: string;
+    action: 'GRANTED' | 'REVOKED';
+    source: string;
+    categories: Array<'SERVICE' | 'UTILITY' | 'MARKETING'>;
+    evidence?: string | null;
+    occurredAt: string;
+    recordedByUser?: { id: string; name: string } | null;
+  }>;
 };
 
 export type Message = {
@@ -78,6 +87,15 @@ export type Lead = {
   createdAt: string;
   updatedAt: string;
   qualification?: { answers?: Record<string, unknown> } | null;
+  alerts?: Array<{
+    id: string;
+    category: string;
+    severity: string;
+    content: string;
+    source: string;
+    resolvedAt?: string | null;
+    createdAt: string;
+  }>;
   history?: Array<{
     id: string;
     action: string;
@@ -93,6 +111,8 @@ export type Lead = {
     endsAt: string;
     timezone: string;
     status: 'SCHEDULED' | 'COMPLETED' | 'CANCELED' | 'NO_SHOW';
+    meetingUrl?: string | null;
+    meetingLocation?: string | null;
     assignedUser?: { id: string; name: string; email: string } | null;
   }>;
   internalNotes?: Array<{
@@ -103,6 +123,7 @@ export type Lead = {
   proposals?: Proposal[];
   sales?: Sale[];
   documents?: LeadDocument[];
+  businessProcesses?: BusinessProcess[];
 };
 
 export type ServicePrice = {
@@ -126,18 +147,47 @@ export type ServiceDocumentRequirement = {
 
 export type Proposal = {
   id: string;
-  status: 'DRAFT' | 'SENT' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'CANCELED';
+  status:
+    | 'DRAFT'
+    | 'SENT'
+    | 'ACCEPTED'
+    | 'AWAITING_PAYMENT'
+    | 'PAID'
+    | 'REJECTED'
+    | 'EXPIRED'
+    | 'CANCELED';
   amountInCents: number;
   setupFeeInCents: number;
   discountInCents: number;
   firstChargeAmountInCents: number;
   billingCycle: 'ONE_TIME' | 'MONTHLY';
   notes?: string | null;
+  scope?: string | null;
+  estimatedCompletionDays?: number | null;
   validUntil?: string | null;
   sentAt?: string | null;
   acceptedAt?: string | null;
   createdAt: string;
   sale?: Sale | null;
+  payments?: Payment[];
+  events?: Array<{
+    id: string;
+    action: string;
+    data?: Record<string, unknown> | null;
+    createdAt: string;
+    user?: { id: string; name: string } | null;
+  }>;
+};
+
+export type Payment = {
+  id: string;
+  provider: string;
+  status: 'PENDING' | 'PAID' | 'EXPIRED' | 'CANCELED' | 'FAILED' | 'REFUNDED';
+  amountInCents: number;
+  dueAt: string;
+  checkoutUrl?: string | null;
+  externalReference: string;
+  confirmedAt?: string | null;
 };
 
 export type Sale = {
@@ -150,6 +200,7 @@ export type Sale = {
   billingCycle: 'ONE_TIME' | 'MONTHLY';
   soldAt: string;
   paidAt?: string | null;
+  payments?: Payment[];
 };
 
 export type LeadDocument = {
@@ -160,6 +211,10 @@ export type LeadDocument = {
     'NOT_REQUESTED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
   confidence?: number | null;
   reviewNotes?: string | null;
+  extractedData?: Record<string, unknown> | null;
+  extractedText?: string | null;
+  processId?: string | null;
+  checklistItemId?: string | null;
   createdAt: string;
   messageMedia?: {
     id: string;
@@ -168,6 +223,60 @@ export type LeadDocument = {
     status: string;
   } | null;
   requirement?: ServiceDocumentRequirement | null;
+};
+
+export type BusinessProcess = {
+  id: string;
+  leadId: string;
+  type: string;
+  status:
+    | 'DOCUMENTS_PENDING'
+    | 'AWAITING_DOCUMENTS'
+    | 'DOCUMENTS_UNDER_REVIEW'
+    | 'READY_FOR_OPENING'
+    | 'IN_OPENING'
+    | 'IN_PROGRESS'
+    | 'WAITING_CLIENT'
+    | 'WAITING_GOVERNMENT'
+    | 'COMPLETED'
+    | 'CANCELED';
+  deadlineAt?: string | null;
+  notes?: string | null;
+  corporateData?: Record<string, unknown> | null;
+  lastActivityAt: string;
+  createdAt: string;
+  lead: { id: string; contact: Contact };
+  service: { id: string; name: string };
+  responsible?: { id: string; name: string; email: string } | null;
+  checklist: Array<{
+    id: string;
+    code: string;
+    name: string;
+    description?: string | null;
+    isRequired: boolean;
+    ocrEnabled: boolean;
+    position: number;
+    status:
+      | 'PENDING'
+      | 'REQUESTED'
+      | 'RECEIVED'
+      | 'UNDER_REVIEW'
+      | 'APPROVED'
+      | 'REJECTED'
+      | 'NOT_APPLICABLE';
+    dueAt?: string | null;
+    rejectionReason?: string | null;
+    notes?: string | null;
+    responsible?: { id: string; name: string; email: string } | null;
+    documents?: LeadDocument[];
+  }>;
+  documents?: LeadDocument[];
+  history?: Array<{
+    id: string;
+    action: string;
+    createdAt: string;
+    user?: { id: string; name: string } | null;
+  }>;
 };
 
 export type FollowUp = {
@@ -188,6 +297,7 @@ export type Appointment = {
   timezone: string;
   status: 'SCHEDULED' | 'COMPLETED' | 'CANCELED' | 'NO_SHOW';
   meetingUrl?: string | null;
+  meetingLocation?: string | null;
   cancellationReason?: string | null;
   contact: Contact;
   service: { id: string; name: string };

@@ -63,17 +63,9 @@ export function Header() {
             </div>
           </details>
           <Link href="/solucoes/agentes-ia">Agentes de IA</Link>
-          <Link href="/solucoes/pacec">PACEC</Link>
           <Link href="/#como-trabalhamos">Como trabalhamos</Link>
           <Link href="/#contato">Contato</Link>
         </nav>
-
-        <Link
-          className={`${styles.button} ${styles.buttonSmall}`}
-          href={companyConfig.projectHref}
-        >
-          Agendar conversa
-        </Link>
 
         <details className={styles.mobileMenu}>
           <summary aria-label="Abrir menu de navegação">Menu</summary>
@@ -83,7 +75,6 @@ export function Header() {
                 {item.label}
               </Link>
             ))}
-            <Link href={companyConfig.projectHref}>Agendar conversa</Link>
           </nav>
         </details>
       </div>

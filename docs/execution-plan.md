@@ -47,6 +47,15 @@ Exigem aprovação explícita:
 | Configuração do piloto                  | US-060     | Preparado; execução bloqueada por aprovação     |
 | Homologação do piloto                   | US-061     | Roteiro pronto; confirmação real pendente       |
 
+## Extensão validada em 2026-08-06
+
+A auditoria do fluxo ampliado está em `docs/MVP_VALIDATION.md`. Sem recriar os
+módulos existentes, foram adicionados processo operacional pós-venda, snapshot
+do checklist, solicitação documental sequencial, associação determinística de
+mídia, OCR local/mock assíncrono com revisão humana e telas/indicadores de
+processos. Homologação com providers reais continua dependente de aprovação e
+credenciais.
+
 ## Entregas implementadas
 
 ### Fluxo comercial
