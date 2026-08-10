@@ -1,5 +1,9 @@
 # Ambiente local do piloto com WhatsApp real
 
+> Para iniciar o piloto no dia a dia, localizar o painel e escolher o comando
+> correto, use primeiro [COMECE_AQUI.md](COMECE_AQUI.md). O painel Docker do
+> piloto fica em **http://localhost:8080**; a porta `3000` é interna.
+
 Este documento registra o modelo operacional do primeiro piloto real do PACEC.
 Ele serve como guia para operação humana e como contexto técnico para agentes
 que precisem continuar a configuração.
@@ -166,6 +170,10 @@ docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml 
 
 docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml --profile full up -d
 ```
+
+Após a inicialização, abra o painel em <http://localhost:8080>. O serviço web
+escuta internamente na porta `3000`, mas somente o proxy `8080` é publicado no
+host.
 
 O backup local é criado em `backups/`, que está ignorado pelo Git, e recebe um
 hash SHA-256. Copie o dump imediatamente para armazenamento criptografado fora

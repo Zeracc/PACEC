@@ -71,17 +71,40 @@ O campo `ocrEnabled` representa a elegibilidade configurada pelo escritório.
 Com o provider local ele exercita a fila e a revisão sem enviar dados a
 terceiros. Use `OCR_PROVIDER=disabled` quando nem mesmo esse ciclo deve rodar.
 
+## PaddleOCR autohospedado
+
+O PACEC agora inclui um adapter para o [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), executado como serviço interno no perfil Docker `ocr`. O worker lê o arquivo do storage privado (local compartilhado ou R2), envia os bytes por HTTP autenticado ao serviço e preserva o resultado na mesma fila assíncrona já usada pelo mock.
+
+Para habilitar no piloto, use armazenamento R2, gere `PADDLEOCR_API_TOKEN` com pelo menos 24 caracteres e configure:
+
+```dotenv
+OCR_PROVIDER=paddleocr
+PADDLEOCR_API_URL=http://ocr:8088
+PADDLEOCR_API_TOKEN=<segredo-interno>
+PADDLEOCR_TIMEOUT_MS=120000
+PADDLEOCR_LANGUAGE=pt
+PADDLEOCR_DEVICE=cpu
+```
+
+Suba também o perfil `ocr`:
+
+```powershell
+docker compose -p pacec-pilot -f docker-compose.yml -f docker-compose.pilot.yml --profile full --profile ocr up -d --build
+```
+
+O serviço aceita JPEG, PNG, WEBP e PDF, nunca recebe uma URL pública do documento e exige o token interno. Ele retorna texto, confiança média, número de páginas e candidatos de CPF, CNPJ e data. Esses dados são sempre sugestões: nenhuma informação extraída atualiza o cadastro antes da revisão humana no painel.
+
+Na primeira inicialização, o PaddleOCR baixa os modelos oficiais em um volume persistente. Faça esse download durante a preparação controlada do ambiente e somente considere o OCR pronto após o health check do container ficar saudável.
+
 ## Roadmap do provider real de OCR
 
 Esta evolução deve ser implementada de forma assíncrona e liberada primeiro
 para o escritório piloto por feature flag.
 
-### Fase 1 — substituir o mock pelo provider aprovado
+### Fase 1 — validar o PaddleOCR no piloto
 
 - manter a publicação `OCR_PROCESS` somente para requisitos com
   `ocrEnabled = true`;
-- implementar o adapter real que obtenha a mídia privada e execute o
-  `OcrProvider` configurado;
 - controlar tentativas, timeout, idempotência e fila de falhas;
 - registrar provedor, duração, custo estimado e erro normalizado, sem armazenar
   credenciais ou conteúdo sensível nos logs;

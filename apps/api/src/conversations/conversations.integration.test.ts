@@ -99,6 +99,69 @@ async function createConversation(phone: string) {
 }
 
 describe('conversation panel commands', () => {
+  test('paginates conversations and returns the matching total', async () => {
+    const prisma = getPrismaClient();
+    const phones = ['+551197770001', '+551197770002', '+551197770003'];
+    for (const [index, phone] of phones.entries()) {
+      const { conversation } = await createConversation(phone);
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { lastMessageAt: new Date(Date.now() + index * 1_000) },
+      });
+    }
+
+    const result = await conversations.list(user, {
+      search: '9777000',
+      page: '2',
+      pageSize: '2',
+    });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.pagination).toEqual({
+      page: 2,
+      pageSize: 2,
+      total: 3,
+      totalPages: 2,
+    });
+  });
+
+  test('paginates messages inside the selected chat', async () => {
+    const prisma = getPrismaClient();
+    const { conversation } = await createConversation('+551197770010');
+    const baseTime = Date.now() - 10_000;
+    for (let index = 1; index <= 5; index += 1) {
+      await prisma.message.create({
+        data: {
+          organizationId,
+          conversationId: conversation.id,
+          whatsappInstanceId,
+          providerMessageId: `chat-page-${crypto.randomUUID()}`,
+          direction: 'INBOUND',
+          type: 'TEXT',
+          status: 'DELIVERED',
+          content: `Mensagem ${index}`,
+          createdAt: new Date(baseTime + index * 1_000),
+        },
+      });
+    }
+
+    const result = await conversations.details(user, conversation.id, {
+      messagePage: '2',
+      messagePageSize: '2',
+    });
+
+    expect(result.messages.map((message) => message.content)).toEqual([
+      'Mensagem 2',
+      'Mensagem 3',
+    ]);
+    expect(result.messagePagination).toEqual({
+      page: 2,
+      pageSize: 2,
+      total: 5,
+      totalPages: 3,
+    });
+  });
+
   test('requeues a failed outbound message by its visible message id', async () => {
     const prisma = getPrismaClient();
     const { conversation } = await createConversation('+5511988887701');
@@ -134,10 +197,12 @@ describe('conversation panel commands', () => {
     const result = await conversations.retryFailedMessage(user, message.id);
     expect(result).toEqual({ requeued: true, status: 'QUEUED' });
 
-    const [updatedMessage, updatedOutbox] = await Promise.all([
-      prisma.message.findUniqueOrThrow({ where: { id: message.id } }),
-      prisma.outboxMessage.findUniqueOrThrow({ where: { id: outbox.id } }),
-    ]);
+    const updatedMessage = await prisma.message.findUniqueOrThrow({
+      where: { id: message.id },
+    });
+    const updatedOutbox = await prisma.outboxMessage.findUniqueOrThrow({
+      where: { id: outbox.id },
+    });
     expect(updatedMessage).toMatchObject({
       status: 'QUEUED',
       failedAt: null,
@@ -148,6 +213,97 @@ describe('conversation panel commands', () => {
       attempts: 0,
       lastError: null,
     });
+  });
+
+  test('deletes only an inbound message and recalculates the conversation date', async () => {
+    const prisma = getPrismaClient();
+    const { conversation } = await createConversation('+5511988887704');
+    const previousMessageAt = new Date(Date.now() - 60_000);
+    const receivedMessageAt = new Date();
+    await prisma.message.create({
+      data: {
+        organizationId,
+        conversationId: conversation.id,
+        whatsappInstanceId,
+        clientMessageId: crypto.randomUUID(),
+        direction: 'OUTBOUND',
+        type: 'TEXT',
+        status: 'SENT',
+        content: 'Mensagem anterior',
+        createdAt: previousMessageAt,
+      },
+    });
+    const receivedMessage = await prisma.message.create({
+      data: {
+        organizationId,
+        conversationId: conversation.id,
+        whatsappInstanceId,
+        providerMessageId: `received-${crypto.randomUUID()}`,
+        direction: 'INBOUND',
+        type: 'TEXT',
+        status: 'DELIVERED',
+        content: 'Mensagem recebida que sera excluida',
+        createdAt: receivedMessageAt,
+      },
+    });
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { lastMessageAt: receivedMessageAt },
+    });
+
+    const result = await conversations.deleteInboundMessage(
+      user,
+      receivedMessage.id,
+    );
+    expect(result).toEqual({ deleted: true });
+
+    const deletedMessage = await prisma.message.findUnique({
+      where: { id: receivedMessage.id },
+    });
+    const updatedConversation = await prisma.conversation.findUniqueOrThrow({
+      where: { id: conversation.id },
+    });
+    const auditLog = await prisma.auditLog.findFirst({
+      where: {
+        organizationId,
+        entityId: receivedMessage.id,
+        action: 'INBOUND_MESSAGE_DELETED',
+      },
+    });
+    expect(deletedMessage).toBeNull();
+    expect(updatedConversation.lastMessageAt?.getTime()).toBe(
+      previousMessageAt.getTime(),
+    );
+    expect(auditLog?.userId).toBe(user.id);
+  });
+
+  test('does not delete an outbound message', async () => {
+    const prisma = getPrismaClient();
+    const { conversation } = await createConversation('+5511988887705');
+    const outbound = await prisma.message.create({
+      data: {
+        organizationId,
+        conversationId: conversation.id,
+        whatsappInstanceId,
+        clientMessageId: crypto.randomUUID(),
+        direction: 'OUTBOUND',
+        type: 'TEXT',
+        status: 'SENT',
+        content: 'Mensagem enviada',
+      },
+    });
+
+    let failure: unknown;
+    try {
+      await conversations.deleteInboundMessage(user, outbound.id);
+    } catch (caught) {
+      failure = caught;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain('Received message not found.');
+    expect(
+      await prisma.message.findUnique({ where: { id: outbound.id } }),
+    ).not.toBeNull();
   });
 
   test('creates and loses a lead before qualification has started', async () => {
@@ -162,12 +318,12 @@ describe('conversation panel commands', () => {
     );
 
     expect(result).toMatchObject({ updated: true, created: true });
-    const [updatedConversation, lead] = await Promise.all([
-      prisma.conversation.findUniqueOrThrow({
-        where: { id: conversation.id },
-      }),
-      prisma.lead.findUniqueOrThrow({ where: { id: result.leadId } }),
-    ]);
+    const updatedConversation = await prisma.conversation.findUniqueOrThrow({
+      where: { id: conversation.id },
+    });
+    const lead = await prisma.lead.findUniqueOrThrow({
+      where: { id: result.leadId },
+    });
     expect(updatedConversation).toMatchObject({
       leadId: result.leadId,
       status: 'CLOSED',

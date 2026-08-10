@@ -19,12 +19,12 @@ import {
   getPrismaClient,
   type PaymentStatus,
   type Prisma,
+  type Repositories,
   withTransaction,
 } from '@pacec/database';
 
 import type { AuthenticatedUser } from '../auth/types.js';
 import { followUpRules, scheduleAfter } from '../followups/rules.js';
-import { ProcessesService } from '../processes/processes.service.js';
 import { MockPaymentProvider } from './mock-payment.provider.js';
 import { PAYMENT_PROVIDER } from './payment.tokens.js';
 
@@ -59,7 +59,6 @@ export class PaymentsService {
 
   constructor(
     @Optional() @Inject(PAYMENT_PROVIDER) provider?: PaymentProvider,
-    private readonly processes: ProcessesService = new ProcessesService(),
   ) {
     this.provider = provider ?? new MockPaymentProvider();
   }
@@ -240,12 +239,20 @@ export class PaymentsService {
           'PAYMENT_CONFIRMED',
           followUpRules.paymentPending.purpose,
         );
-        await this.processes.createForSale(
+        await this.movePipelineStage(
           repositories,
-          scope.organizationId,
-          payment.sale,
-          payment.proposal.lead.ownerId ?? undefined,
+          payment.organizationId,
+          payment.proposal.leadId,
+          'Documentos pendentes',
         );
+        await repositories.leads.recordHistory(scope, payment.proposal.leadId, {
+          action: 'PAYMENT_CONFIRMED',
+          after: {
+            proposalId: payment.proposalId,
+            paymentId: payment.id,
+            processCreation: 'AVAILABLE_MANUALLY',
+          },
+        });
         await this.enqueueConfirmation(repositories, payment);
         await repositories.auditLogs.record(scope, {
           entityType: 'Payment',
@@ -279,7 +286,7 @@ export class PaymentsService {
     const conversation = payment.proposal.lead.conversations[0];
     if (!conversation?.whatsappInstance) return;
     const content =
-      'Pagamento confirmado. Seu processo foi liberado e iniciaremos agora a organização dos documentos.';
+      'Pagamento confirmado. Sua contratação foi liberada e nossa equipe dará o próximo passo para iniciar o processo.';
     const clientMessageId = randomUUID();
     const message = await repositories.messages.create(
       { organizationId: payment.organizationId },
@@ -310,5 +317,27 @@ export class PaymentsService {
         },
       },
     );
+  }
+
+  private async movePipelineStage(
+    repositories: Repositories,
+    organizationId: string,
+    leadId: string,
+    stageName: string,
+  ) {
+    const scope = { organizationId };
+    const [lead, target] = await Promise.all([
+      repositories.leads.findById(scope, leadId),
+      repositories.pipelines.findStageByName(scope, stageName),
+    ]);
+    if (!lead || !target || lead.pipelineStageId === target.id) return;
+    await repositories.leads.update(scope, leadId, {
+      pipelineStageId: target.id,
+    });
+    await repositories.leads.recordHistory(scope, leadId, {
+      action: 'PIPELINE_STAGE_CHANGED_AUTOMATICALLY',
+      before: { pipelineStageId: lead.pipelineStageId },
+      after: { pipelineStageId: target.id, stageName },
+    });
   }
 }

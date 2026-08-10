@@ -22,6 +22,9 @@ const mockEnvironment = {
   DATABASE_URL: process.env.TEST_DATABASE_URL!,
   WORKER_POLL_INTERVAL_MS: 30_000,
   OCR_PROVIDER: 'mock',
+  PADDLEOCR_TIMEOUT_MS: 120_000,
+  STORAGE_PROVIDER: 'local',
+  LOCAL_STORAGE_PATH: '.data/documents',
   WHATSAPP_PROVIDER: 'mock',
   UAZAPI_TIMEOUT_MS: 10_000,
 } satisfies WorkerEnvironment;

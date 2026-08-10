@@ -8,11 +8,23 @@ import { useCurrentUser } from '../../../../src/components/app-shell';
 import { api, jsonBody } from '../../../../src/lib/api';
 import type { Lead } from '../../../../src/lib/types';
 
+type ProposalTemplate = {
+  key: string;
+  service: string;
+  title: string;
+  scope: string;
+  estimatedCompletionDays: number;
+  notes: string;
+};
+
 export default function LeadDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const user = useCurrentUser();
   const canWrite = user.role !== 'VIEWER';
   const [lead, setLead] = useState<Lead | null>(null);
+  const [proposalTemplates, setProposalTemplates] = useState<
+    ProposalTemplate[]
+  >([]);
   const [error, setError] = useState('');
 
   async function load() {
@@ -23,6 +35,9 @@ export default function LeadDetailsPage() {
     void load().catch((caught) =>
       setError(caught instanceof Error ? caught.message : 'Falha ao carregar.'),
     );
+    void api<ProposalTemplate[]>('/proposal-templates')
+      .then(setProposalTemplates)
+      .catch(() => setProposalTemplates([]));
   }, [id]);
 
   async function outcome(value: 'WON' | 'LOST') {
@@ -75,6 +90,7 @@ export default function LeadDetailsPage() {
       estimatedCompletionDays: Number(data.get('estimatedCompletionDays')),
       validUntil: data.get('validUntil') || undefined,
       notes: data.get('notes'),
+      templateKey: data.get('templateKey') || undefined,
     });
     form.reset();
   }
@@ -88,8 +104,20 @@ export default function LeadDetailsPage() {
   }
 
   async function completeAppointment(appointmentId: string) {
+    const summary = window.prompt('Resumo da reunião:')?.trim();
+    const questionsOrDecisions = window
+      .prompt('Dúvidas ou decisões tomadas:')
+      ?.trim();
+    const definedService = window.prompt('Serviço definido:')?.trim();
+    const responsible = window.prompt('Responsável:')?.trim();
+    const commercialNotes = window.prompt('Observações comerciais:')?.trim();
     await mutate(`/appointments/${appointmentId}/outcome`, 'PATCH', {
       status: 'COMPLETED',
+      summary,
+      questionsOrDecisions,
+      definedService,
+      responsible,
+      commercialNotes,
     });
   }
 
@@ -125,7 +153,18 @@ export default function LeadDetailsPage() {
   }
 
   async function startOpeningProcess() {
-    await mutate(`/leads/${id}/processes`, 'POST', {});
+    const hasPaidSale = lead?.sales?.some(
+      (sale) =>
+        sale.paymentStatus === 'PAID' ||
+        sale.payments?.some((payment) => payment.status === 'PAID'),
+    );
+    const manualAuthorizationReason = hasPaidSale
+      ? undefined
+      : window.prompt('Informe o motivo da liberação manual autorizada:');
+    if (!hasPaidSale && !manualAuthorizationReason?.trim()) return;
+    await mutate(`/leads/${id}/processes`, 'POST', {
+      manualAuthorizationReason,
+    });
   }
 
   async function requestNextDocument(processId: string) {
@@ -223,8 +262,13 @@ export default function LeadDetailsPage() {
   const activeProcess = lead.businessProcesses?.find(
     (process) => !['COMPLETED', 'CANCELED'].includes(process.status),
   );
+  const hasPaidSale = lead.sales?.some(
+    (sale) =>
+      sale.paymentStatus === 'PAID' ||
+      sale.payments?.some((payment) => payment.status === 'PAID'),
+  );
   const canStartOpening =
-    lead.status === 'WON' ||
+    hasPaidSale ||
     ['Documentos pendentes', 'Em abertura'].includes(lead.pipelineStage.name);
   const meetingCompleted =
     lead.pipelineStage.name === 'Reunião realizada' ||
@@ -355,7 +399,9 @@ export default function LeadDetailsPage() {
                 onClick={() => void startOpeningProcess()}
                 type="button"
               >
-                Liberar processo manualmente
+                {hasPaidSale
+                  ? 'Criar processo de abertura'
+                  : 'Iniciar processo manualmente'}
               </button>
             )}
             {canWrite && canStartOpening && activeProcess && (
@@ -414,6 +460,17 @@ export default function LeadDetailsPage() {
             meetingCompleted &&
             !['WON', 'LOST'].includes(lead.status) && (
               <form className="grid commercial-form" onSubmit={createProposal}>
+                <label>
+                  Modelo
+                  <select name="templateKey">
+                    <option value="">Sem modelo</option>
+                    {proposalTemplates.map((template) => (
+                      <option key={template.key} value={template.key}>
+                        {template.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <label>
                   Valor do serviço (R$)
                   <input

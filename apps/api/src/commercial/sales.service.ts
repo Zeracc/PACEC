@@ -33,6 +33,7 @@ type CreateProposalInput = {
   estimatedCompletionDays?: number;
   notes?: string;
   validUntil?: string;
+  templateKey?: string;
 };
 
 const proposalTransitions: Record<ProposalStatus, ProposalStatus[]> = {
@@ -46,6 +47,39 @@ const proposalTransitions: Record<ProposalStatus, ProposalStatus[]> = {
   CANCELED: [],
 };
 
+const proposalTemplates = [
+  {
+    key: 'abertura_empresa',
+    service: 'Abertura de empresa',
+    title: 'Abertura de empresa',
+    scope:
+      'Constituição da empresa, orientação de enquadramento inicial, preparação do processo e acompanhamento até a etapa operacional definida.',
+    estimatedCompletionDays: 30,
+    notes:
+      'Valores e prazos podem variar conforme cidade, atividade, tipo societário e exigências dos órgãos envolvidos.',
+  },
+  {
+    key: 'alteracao_contratual',
+    service: 'Alteração contratual',
+    title: 'Alteração contratual',
+    scope:
+      'Levantamento das alterações necessárias, preparação da documentação societária e acompanhamento do protocolo até conclusão.',
+    estimatedCompletionDays: 20,
+    notes:
+      'A proposta considera a alteração comercial combinada e pode ser ajustada se surgirem exigências adicionais.',
+  },
+  {
+    key: 'troca_contador',
+    service: 'Troca de contador',
+    title: 'Troca de contador',
+    scope:
+      'Planejamento da transição contábil, checklist de documentos, orientação para acesso aos sistemas e início assistido da operação.',
+    estimatedCompletionDays: 15,
+    notes:
+      'A troca depende da disponibilidade dos documentos e acessos fornecidos pelo cliente e pelo contador anterior.',
+  },
+] as const;
+
 export function isValidProposalTransition(
   from: ProposalStatus,
   to: ProposalStatus,
@@ -58,6 +92,10 @@ export class SalesService {
   constructor(
     private readonly payments: PaymentsService = new PaymentsService(),
   ) {}
+
+  listProposalTemplates() {
+    return proposalTemplates;
+  }
 
   async createProposal(
     user: AuthenticatedUser,
@@ -78,6 +116,9 @@ export class SalesService {
         scope,
         lead.serviceId,
       );
+      const template = proposalTemplates.find(
+        (candidate) => candidate.key === input.templateKey,
+      );
       const amountInCents = input.amountInCents ?? price?.amountInCents;
       const setupFeeInCents =
         input.setupFeeInCents ?? price?.setupFeeInCents ?? 0;
@@ -92,7 +133,8 @@ export class SalesService {
       if (notes && notes.length > 2_000) {
         throw new BadRequestException('Proposal notes are too long.');
       }
-      const proposalScope = input.scope?.trim() || lead.service?.description;
+      const proposalScope =
+        input.scope?.trim() || template?.scope || lead.service?.description;
       if (proposalScope && proposalScope.length > 4_000) {
         throw new BadRequestException('Proposal scope is too long.');
       }
@@ -114,8 +156,9 @@ export class SalesService {
         firstChargeAmountInCents,
         billingCycle,
         scope: proposalScope ?? undefined,
-        estimatedCompletionDays: input.estimatedCompletionDays,
-        notes,
+        estimatedCompletionDays:
+          input.estimatedCompletionDays ?? template?.estimatedCompletionDays,
+        notes: notes ?? template?.notes,
         validUntil,
       });
       await repositories.leads.recordHistory(scope, leadId, {
@@ -125,6 +168,7 @@ export class SalesService {
           proposalId: proposal.id,
           firstChargeAmountInCents,
           billingCycle,
+          templateKey: template?.key,
         },
       });
       await repositories.proposals.recordEvent(scope, proposal.id, {
@@ -133,6 +177,7 @@ export class SalesService {
         data: {
           amountInCents: proposal.firstChargeAmountInCents,
           billingCycle,
+          templateKey: template?.key,
         },
       });
       await repositories.auditLogs.record(scope, {
@@ -321,6 +366,44 @@ export class SalesService {
     );
   }
 
+  async rejectPublicProposal(token: string, reason?: string) {
+    const proposal = await this.findPublicProposal(token);
+    const rejectionReason = reason?.trim();
+    if (rejectionReason && rejectionReason.length > 1_000) {
+      throw new BadRequestException('Rejection reason is too long.');
+    }
+    const scope = { organizationId: proposal.organizationId };
+    return withTransaction(async (repositories) => {
+      const current = await repositories.proposals.findById(scope, proposal.id);
+      if (!current) throw new NotFoundException('Proposal not found.');
+      if (current.status === 'REJECTED') {
+        return { rejected: true, duplicate: true };
+      }
+      if (!['SENT'].includes(current.status)) {
+        throw new ConflictException('Proposal cannot be rejected.');
+      }
+      await repositories.proposals.updateStatus(scope, proposal.id, ['SENT'], {
+        status: 'REJECTED',
+        rejectedAt: new Date(),
+      });
+      await repositories.proposals.recordEvent(scope, proposal.id, {
+        action: 'REJECTED',
+        data: { source: 'SECURE_LINK', reason: rejectionReason },
+      });
+      await repositories.leads.recordHistory(scope, proposal.leadId, {
+        action: 'PROPOSAL_REJECTED',
+        after: { proposalId: proposal.id, reason: rejectionReason },
+      });
+      await repositories.auditLogs.record(scope, {
+        entityType: 'Proposal',
+        entityId: proposal.id,
+        action: 'PROPOSAL_REJECTED',
+        after: { source: 'SECURE_LINK', reason: rejectionReason },
+      });
+      return { rejected: true, duplicate: false };
+    });
+  }
+
   private async acceptWithContext(
     organizationId: string,
     userId: string | undefined,
@@ -407,6 +490,11 @@ export class SalesService {
         action: 'ACCEPTED',
         data: { saleId: sale.id, source },
       });
+      await this.enqueueAcceptanceConfirmation(
+        repositories,
+        organizationId,
+        proposal,
+      );
       await repositories.outbox.enqueue(scope, {
         type: 'DOMAIN_EVENT',
         payload: {
@@ -701,5 +789,43 @@ export class SalesService {
     if (proposal.notes) lines.push('', proposal.notes);
     lines.push('', 'Se estiver de acordo, responda a esta mensagem.');
     return lines.join('\n');
+  }
+
+  private async enqueueAcceptanceConfirmation(
+    repositories: Repositories,
+    organizationId: string,
+    proposal: NonNullable<
+      Awaited<ReturnType<Repositories['proposals']['findById']>>
+    >,
+  ) {
+    const conversation = proposal.lead.conversations[0];
+    if (!conversation?.whatsappInstance) return;
+    const content =
+      'Proposta aceita com sucesso. Enviamos a cobrança e sua contratação ficará aguardando a confirmação do pagamento.';
+    const clientMessageId = randomUUID();
+    const scope = { organizationId };
+    const message = await repositories.messages.create(scope, {
+      conversationId: conversation.id,
+      whatsappInstanceId: conversation.whatsappInstance.id,
+      clientMessageId,
+      direction: 'OUTBOUND',
+      type: 'TEXT',
+      status: 'QUEUED',
+      content,
+    });
+    await repositories.outbox.enqueue(scope, {
+      type: 'WHATSAPP_SEND',
+      conversationId: conversation.id,
+      messageId: message.id,
+      payload: {
+        organizationId,
+        messageId: message.id,
+        clientMessageId,
+        recipientPhone: proposal.lead.contact.phone,
+        content: { kind: 'text', text: content },
+        provider: conversation.whatsappInstance.provider,
+        externalInstanceId: conversation.whatsappInstance.externalInstanceId,
+      },
+    });
   }
 }

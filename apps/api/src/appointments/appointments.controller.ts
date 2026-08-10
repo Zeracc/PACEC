@@ -58,9 +58,17 @@ export class AppointmentsController {
   complete(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() input: { status?: 'COMPLETED' | 'NO_SHOW' },
+    @Body()
+    input: {
+      status?: 'COMPLETED' | 'NO_SHOW';
+      summary?: string;
+      questionsOrDecisions?: string;
+      definedService?: string;
+      responsible?: string;
+      commercialNotes?: string;
+    },
   ) {
-    return this.appointments.complete(user, id, input.status);
+    return this.appointments.complete(user, id, input);
   }
 
   @Patch(':id/lost')

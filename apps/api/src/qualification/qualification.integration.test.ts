@@ -794,7 +794,7 @@ describe('commercial qualification flow', () => {
     await appointmentService.complete(
       authenticatedManager,
       appointments[0]!.id,
-      'COMPLETED',
+      { status: 'COMPLETED' },
     );
     const completedLead = await prisma.lead.findFirstOrThrow({
       where: { organizationId: organization.id, contactId: contact.id },

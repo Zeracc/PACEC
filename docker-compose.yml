@@ -49,6 +49,9 @@ services:
       WHATSAPP_PROVIDER: mock
       MOCK_WHATSAPP_WEBHOOK_SECRET: ${MOCK_WHATSAPP_WEBHOOK_SECRET:-local-mock-webhook-secret}
       STORAGE_PROVIDER: disabled
+      LOCAL_STORAGE_PATH: /workspace/.data/documents
+    volumes:
+      - pacec_document_data:/workspace/.data/documents
     depends_on:
       postgres:
         condition: service_healthy
@@ -64,9 +67,35 @@ services:
       DATABASE_URL: postgresql://pacec:pacec@postgres:5432/pacec?schema=public
       WHATSAPP_PROVIDER: mock
       WORKER_POLL_INTERVAL_MS: 5000
+      OCR_PROVIDER: ${OCR_PROVIDER:-mock}
+      PADDLEOCR_API_URL: ${PADDLEOCR_API_URL:-http://ocr:8088}
+      PADDLEOCR_API_TOKEN: ${PADDLEOCR_API_TOKEN:-local-paddleocr-token-change-me}
+      PADDLEOCR_TIMEOUT_MS: ${PADDLEOCR_TIMEOUT_MS:-120000}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      LOCAL_STORAGE_PATH: /workspace/.data/documents
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+    volumes:
+      - pacec_document_data:/workspace/.data/documents
     depends_on:
       postgres:
         condition: service_healthy
+    restart: unless-stopped
+
+  ocr:
+    profiles: ['ocr']
+    build:
+      context: .
+      dockerfile: apps/ocr/Dockerfile
+    environment:
+      PADDLEOCR_API_TOKEN: ${PADDLEOCR_API_TOKEN:-local-paddleocr-token-change-me}
+      PADDLEOCR_LANGUAGE: ${PADDLEOCR_LANGUAGE:-pt}
+      PADDLEOCR_DEVICE: ${PADDLEOCR_DEVICE:-cpu}
+      OCR_MAX_SIZE_BYTES: ${MEDIA_MAX_SIZE_BYTES:-10485760}
+    volumes:
+      - pacec_ocr_models:/home/ocr/.paddlex
     restart: unless-stopped
 
   web:
@@ -106,3 +135,5 @@ services:
 
 volumes:
   pacec_postgres_data:
+  pacec_document_data:
+  pacec_ocr_models:

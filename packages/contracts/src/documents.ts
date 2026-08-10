@@ -5,6 +5,9 @@ export type ProcessDocumentInput = {
   mimeType: string;
   storageKey?: string;
   sourceUrl?: string;
+  /** Private document content, supplied only to an in-process OCR adapter. */
+  content?: Uint8Array;
+  originalFileName?: string;
 };
 
 export type DocumentExtractionResult = {

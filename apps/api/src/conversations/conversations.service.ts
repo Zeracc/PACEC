@@ -19,29 +19,63 @@ import type { AuthenticatedUser } from '../auth/types.js';
 
 @Injectable()
 export class ConversationsService {
-  list(user: AuthenticatedUser, query: Record<string, string | undefined>) {
-    return createRepositories(getPrismaClient()).conversations.list(
-      { organizationId: user.organizationId },
-      {
-        search: query.search?.trim(),
-        status: ['OPEN', 'PENDING', 'CLOSED'].includes(query.status ?? '')
-          ? (query.status as 'OPEN' | 'PENDING' | 'CLOSED')
-          : undefined,
-        assignedUserId: query.assignedUserId,
-        automationState: query.automationState,
-        page: this.integer(query.page, 1),
-        pageSize: this.integer(query.pageSize, 30, 100),
-      },
-    );
-  }
-
-  async details(user: AuthenticatedUser, id: string) {
+  async list(
+    user: AuthenticatedUser,
+    query: Record<string, string | undefined>,
+  ) {
     const repositories = createRepositories(getPrismaClient());
     const scope = { organizationId: user.organizationId };
-    const conversation = await repositories.conversations.details(scope, id);
+    const filters = {
+      search: query.search?.trim(),
+      status: ['OPEN', 'PENDING', 'CLOSED'].includes(query.status ?? '')
+        ? (query.status as 'OPEN' | 'PENDING' | 'CLOSED')
+        : undefined,
+      assignedUserId: query.assignedUserId,
+      automationState: query.automationState,
+      page: this.integer(query.page, 1),
+      pageSize: this.integer(query.pageSize, 30, 100),
+    };
+    const items = await repositories.conversations.list(scope, filters);
+    const total = await repositories.conversations.count(scope, filters);
+    return {
+      items,
+      pagination: {
+        page: filters.page,
+        pageSize: filters.pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / filters.pageSize)),
+      },
+    };
+  }
+
+  async details(
+    user: AuthenticatedUser,
+    id: string,
+    query: Record<string, string | undefined> = {},
+  ) {
+    const repositories = createRepositories(getPrismaClient());
+    const scope = { organizationId: user.organizationId };
+    const messagePage = this.integer(query.messagePage, 1);
+    const messagePageSize = this.integer(query.messagePageSize, 20, 100);
+    const conversation = await repositories.conversations.details(
+      scope,
+      id,
+      messagePage,
+      messagePageSize,
+    );
     if (!conversation) throw new NotFoundException('Conversation not found.');
     await repositories.conversations.markRead(scope, id);
-    return conversation;
+    const { _count, messages, ...details } = conversation;
+    return {
+      ...details,
+      messages: [...messages].reverse(),
+      messagePagination: {
+        page: messagePage,
+        pageSize: messagePageSize,
+        total: _count.messages,
+        totalPages: Math.max(1, Math.ceil(_count.messages / messagePageSize)),
+      },
+    };
   }
 
   async sendMessage(
@@ -193,6 +227,53 @@ export class ConversationsService {
         action: 'MESSAGE_REQUEUED',
       });
       return { requeued: true, status: 'QUEUED' };
+    });
+  }
+
+  async deleteInboundMessage(
+    currentUser: AuthenticatedUser,
+    messageId: string,
+  ) {
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const message = await repositories.messages.findInboundById(
+        scope,
+        messageId,
+      );
+      if (!message) {
+        throw new NotFoundException('Received message not found.');
+      }
+
+      const deleted = await repositories.messages.deleteInbound(
+        scope,
+        messageId,
+      );
+      if (!deleted.count) {
+        throw new NotFoundException('Received message not found.');
+      }
+      const latestMessage =
+        await repositories.messages.findLatestForConversation(
+          scope,
+          message.conversationId,
+        );
+      await repositories.conversations.updateLastMessage(
+        scope,
+        message.conversationId,
+        latestMessage?.createdAt ?? null,
+      );
+      await repositories.auditLogs.record(scope, {
+        userId: currentUser.id,
+        entityType: 'Message',
+        entityId: messageId,
+        action: 'INBOUND_MESSAGE_DELETED',
+        before: {
+          conversationId: message.conversationId,
+          direction: message.direction,
+          type: message.type,
+          createdAt: message.createdAt.toISOString(),
+        },
+      });
+      return { deleted: true };
     });
   }
 
