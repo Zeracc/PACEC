@@ -58,6 +58,23 @@ export default function PublicProposalPage() {
     }
   }
 
+  async function reject() {
+    const reason = window.prompt('Deseja informar o motivo da recusa?') ?? '';
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/public/proposals/${token}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Falha ao recusar.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!proposal) {
     return (
       <main className="public-proposal">{error || 'Carregando proposta…'}</main>
@@ -105,13 +122,25 @@ export default function PublicProposalPage() {
         {proposal.notes && <p className="muted">{proposal.notes}</p>}
         {error && <p className="form-error">{error}</p>}
         {!accepted && proposal.status === 'SENT' && (
-          <button
-            className="primary-button"
-            disabled={busy}
-            onClick={() => void accept()}
-          >
-            {busy ? 'Registrando…' : 'Aceitar proposta'}
-          </button>
+          <div className="actions">
+            <button
+              className="primary-button"
+              disabled={busy}
+              onClick={() => void accept()}
+            >
+              {busy ? 'Registrando…' : 'Aceitar proposta'}
+            </button>
+            <button
+              className="secondary-button"
+              disabled={busy}
+              onClick={() => void reject()}
+            >
+              Recusar
+            </button>
+          </div>
+        )}
+        {proposal.status === 'REJECTED' && (
+          <p className="muted section-gap">Proposta recusada.</p>
         )}
         {accepted && (
           <div className="sale-summary section-gap">

@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 
 import type { AuthenticatedUser } from '../auth/types.js';
 import { PaymentsService } from '../payments/payments.service.js';
+import { ProcessesService } from '../processes/processes.service.js';
 import { SalesService } from './sales.service.js';
 import { CommercialSettingsService } from './settings.service.js';
 
@@ -211,12 +212,32 @@ describe('proposal, first sale and OCR-ready document flow', () => {
       await getPrismaClient().businessProcess.count({
         where: { saleId: sale.id },
       }),
-    ).toBe(1);
+    ).toBe(0);
     expect(
       await getPrismaClient().payment.count({
         where: { proposalId: sale.proposalId, status: 'PAID' },
       }),
     ).toBe(1);
+    const process = await new ProcessesService().createForLead(
+      user,
+      leadId,
+      {},
+    );
+    expect(process).toMatchObject({
+      leadId,
+      saleId: sale.id,
+      status: 'AWAITING_DOCUMENTS',
+    });
+    expect(
+      await getPrismaClient().businessProcess.count({
+        where: { saleId: sale.id },
+      }),
+    ).toBe(1);
+    expect(
+      await getPrismaClient().processChecklistItem.count({
+        where: { processId: process.id, status: 'REQUESTED' },
+      }),
+    ).toBe(0);
   });
 
   test('classifies a WhatsApp attachment and preserves the OCR boundary', async () => {

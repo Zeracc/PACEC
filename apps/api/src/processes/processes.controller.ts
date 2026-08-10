@@ -46,7 +46,12 @@ export class ProcessesController {
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Param('leadId') leadId: string,
-    @Body() input: { responsibleId?: string; deadlineAt?: string },
+    @Body()
+    input: {
+      responsibleId?: string;
+      deadlineAt?: string;
+      manualAuthorizationReason?: string;
+    },
   ) {
     return this.processes.createForLead(user, leadId, input);
   }

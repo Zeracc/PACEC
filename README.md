@@ -4,6 +4,20 @@
 > real. Não utilize dados de clientes, credenciais reais ou envio de mensagens
 > em produção sem concluir o roteiro de homologação.
 
+## Testar o piloto agora
+
+O guia operacional canônico é [docs/COMECE_AQUI.md](docs/COMECE_AQUI.md).
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1
+```
+
+Depois, abra **<http://localhost:8080>**. Na stack Docker do piloto, a porta
+`3000` é interna e não deve ser acessada diretamente.
+
+> Para o piloto Uazapi, não execute `docker compose` sem `-p pacec-pilot` e sem
+> `docker-compose.pilot.yml`: o Compose base usa outro banco e provider mock.
+
 PACEC é uma plataforma de automação comercial para escritórios contábeis. Ela
 centraliza contatos e conversas de WhatsApp, qualifica leads, organiza o funil
 comercial e permite que uma pessoa assuma o atendimento quando necessário.
@@ -73,7 +87,11 @@ packages/
 Stack principal: TypeScript, Bun, Next.js, NestJS, PostgreSQL, Prisma, Docker
 e Turborepo.
 
-## Comece localmente
+## Desenvolvimento local com provider mock
+
+Esta seção descreve o desenvolvimento com `bun run dev`, não o piloto Docker
+com Uazapi real. Para testar o piloto, use
+[docs/COMECE_AQUI.md](docs/COMECE_AQUI.md).
 
 ### Pré-requisitos
 
@@ -152,9 +170,10 @@ privado com o mantenedor do repositório.
 `bun run db:reset` apaga o banco de desenvolvimento local. Não o execute em
 ambientes compartilhados.
 
-## Executar em containers
+## Executar o ambiente Docker base com provider mock
 
-Para testar o produto completo localmente, incluindo proxy:
+Esta opção cria o ambiente Docker de desenvolvimento com outro banco e provider
+WhatsApp `mock`. Ela não deve ser usada para operar o piloto Uazapi.
 
 ```bash
 docker compose --profile full up -d --build
@@ -179,6 +198,7 @@ substitua esse fluxo por `docker compose up` manual em um ambiente real.
 
 ## Documentação
 
+- [Comece aqui: iniciar e testar o piloto](docs/COMECE_AQUI.md)
 - [Pós-fechamento: proposta, pagamento e onboarding documental](docs/POS_FECHAMENTO.md)
 
 - [Agendamento comercial e handoff humano](docs/AGENDAMENTO_E_HANDOFF_HUMANO.md)

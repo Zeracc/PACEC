@@ -11,6 +11,12 @@ import { SalesService } from './sales.service.js';
 export class SalesController {
   constructor(private readonly sales: SalesService) {}
 
+  @Get('proposal-templates')
+  @RequirePermissions('leads:read')
+  listProposalTemplates() {
+    return this.sales.listProposalTemplates();
+  }
+
   @Post('leads/:leadId/proposals')
   @RequirePermissions('leads:write')
   createProposal(
@@ -26,6 +32,7 @@ export class SalesController {
       estimatedCompletionDays?: number;
       notes?: string;
       validUntil?: string;
+      templateKey?: string;
     },
   ) {
     return this.sales.createProposal(user, leadId, input);
@@ -59,6 +66,15 @@ export class SalesController {
   @Post('public/proposals/:token/accept')
   acceptPublicProposal(@Param('token') token: string) {
     return this.sales.acceptPublicProposal(token);
+  }
+
+  @Public()
+  @Post('public/proposals/:token/reject')
+  rejectPublicProposal(
+    @Param('token') token: string,
+    @Body() input: { reason?: string },
+  ) {
+    return this.sales.rejectPublicProposal(token, input.reason);
   }
 
   @Patch('sales/:id/payment')

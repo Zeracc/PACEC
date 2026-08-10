@@ -22,7 +22,12 @@ import {
 import { z } from 'zod';
 
 import type { WorkerEnvironment } from './config/env.js';
-import { MockOcrProvider } from './ocr.provider.js';
+import { DocumentReader } from './document-reader.js';
+import {
+  MockOcrProvider,
+  OcrProviderError,
+  PaddleOcrProvider,
+} from './ocr.provider.js';
 
 const ocrPayloadSchema = z.object({
   organizationId: z.string().uuid(),
@@ -346,7 +351,13 @@ export class OutboxProcessor {
         throw new DeliveryError('OCR document is busy.', true, 'OCR_BUSY');
       }
     }
-    const provider = new MockOcrProvider();
+    const provider = this.ocrProvider();
+    const content =
+      this.environment.OCR_PROVIDER === 'paddleocr'
+        ? await new DocumentReader(this.environment).read(
+            document.messageMedia.storageKey,
+          )
+        : undefined;
     const extracted = await provider.process({
       organizationId: item.organizationId,
       documentId: document.id,
@@ -354,6 +365,8 @@ export class OutboxProcessor {
       mimeType: document.messageMedia?.mimeType ?? 'application/octet-stream',
       storageKey: document.messageMedia?.storageKey ?? undefined,
       sourceUrl: document.messageMedia?.url ?? undefined,
+      content,
+      originalFileName: document.messageMedia?.fileName ?? undefined,
     });
     await withTransaction(async (transactionRepositories) => {
       const updated = await transactionRepositories.leadDocuments.completeOcr(
@@ -646,6 +659,9 @@ export class OutboxProcessor {
 
   private normalizeError(error: unknown): DeliveryError {
     if (error instanceof DeliveryError) return error;
+    if (error instanceof OcrProviderError) {
+      return new DeliveryError(error.message, error.retryable, error.code);
+    }
     if (error instanceof z.ZodError) {
       return new DeliveryError(
         'Invalid outbox payload.',
@@ -654,5 +670,16 @@ export class OutboxProcessor {
       );
     }
     return new DeliveryError('Network delivery failed.', true, 'NETWORK_ERROR');
+  }
+
+  private ocrProvider() {
+    if (this.environment.OCR_PROVIDER === 'paddleocr') {
+      return new PaddleOcrProvider({
+        apiUrl: this.environment.PADDLEOCR_API_URL!,
+        apiToken: this.environment.PADDLEOCR_API_TOKEN!,
+        timeoutMs: this.environment.PADDLEOCR_TIMEOUT_MS,
+      });
+    }
+    return new MockOcrProvider();
   }
 }

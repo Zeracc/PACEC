@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -37,8 +38,12 @@ export class ConversationsController {
 
   @Get('conversations/:id')
   @RequirePermissions('conversations:read')
-  details(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.conversations.details(user, id);
+  details(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Query() query: Record<string, string | undefined>,
+  ) {
+    return this.conversations.details(user, id, query);
   }
 
   @Post('conversations/:id/messages')
@@ -83,6 +88,18 @@ export class ConversationsController {
     @Param('id') messageId: string,
   ) {
     return this.conversations.retryFailedMessage(user, messageId);
+  }
+
+  @Delete('messages/:id')
+  @HttpCode(200)
+  @RequirePermissions('conversations:write')
+  @ApiOperation({ summary: 'Exclui uma mensagem recebida da conversa' })
+  @ApiResponse({ status: 200, description: 'Mensagem recebida excluida.' })
+  deleteInboundMessage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') messageId: string,
+  ) {
+    return this.conversations.deleteInboundMessage(user, messageId);
   }
 
   @Post('conversations/:id/disqualify')

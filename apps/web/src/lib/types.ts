@@ -53,12 +53,28 @@ export type Conversation = {
   assignedUserId?: string | null;
   lead?: Lead | null;
   messages?: Message[];
+  messagePagination?: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
   internalNotes?: Array<{
     id: string;
     content: string;
     createdAt: string;
     author: { name: string };
   }>;
+};
+
+export type PaginatedConversations = {
+  items: Conversation[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
 };
 
 export type Lead = {

@@ -128,11 +128,15 @@ export class ProcessesService {
   createForLead(
     user: AuthenticatedUser,
     leadId: string,
-    input: { responsibleId?: string; deadlineAt?: string },
+    input: {
+      responsibleId?: string;
+      deadlineAt?: string;
+      manualAuthorizationReason?: string;
+    },
   ) {
     return withTransaction(async (repositories) => {
       const scope = { organizationId: user.organizationId };
-      const lead = await repositories.leads.findById(scope, leadId);
+      const lead = await repositories.leads.findDetails(scope, leadId);
       if (!lead?.serviceId) {
         throw new BadRequestException('Lead and service are required.');
       }
@@ -141,31 +145,54 @@ export class ProcessesService {
       ) {
         throw new ConflictException('Lead already has an active process.');
       }
+      const paidSale = lead.sales.find(
+        (sale) =>
+          sale.paymentStatus === 'PAID' ||
+          sale.payments.some((payment) => payment.status === 'PAID'),
+      );
+      const manualAuthorizationReason = input.manualAuthorizationReason?.trim();
+      if (!paidSale && !manualAuthorizationReason) {
+        throw new ConflictException(
+          'Payment confirmation or manual authorization reason is required.',
+        );
+      }
+      if (manualAuthorizationReason && manualAuthorizationReason.length > 500) {
+        throw new BadRequestException(
+          'Manual authorization reason is too long.',
+        );
+      }
       await this.validateResponsible(repositories, scope, input.responsibleId);
       const process = await this.createWithChecklist(repositories, scope, {
         leadId,
+        saleId: paidSale?.id,
         serviceId: lead.serviceId,
         responsibleId: input.responsibleId ?? lead.ownerId ?? undefined,
         deadlineAt: input.deadlineAt ? this.date(input.deadlineAt) : undefined,
       });
       await repositories.businessProcesses.recordHistory(scope, process.id, {
         userId: user.id,
-        action: 'PROCESS_MANUALLY_RELEASED',
-        after: { leadId, reason: 'INTERNAL_OVERRIDE' },
+        action: paidSale
+          ? 'PROCESS_CREATED_AFTER_PAYMENT'
+          : 'PROCESS_MANUALLY_RELEASED',
+        after: {
+          leadId,
+          saleId: paidSale?.id,
+          reason: manualAuthorizationReason,
+        },
       });
       await repositories.auditLogs.record(scope, {
         userId: user.id,
         entityType: 'BusinessProcess',
         entityId: process.id,
-        action: 'PROCESS_MANUALLY_RELEASED',
-        after: { leadId, reason: 'INTERNAL_OVERRIDE' },
+        action: paidSale
+          ? 'PROCESS_CREATED_AFTER_PAYMENT'
+          : 'PROCESS_MANUALLY_RELEASED',
+        after: {
+          leadId,
+          saleId: paidSale?.id,
+          reason: manualAuthorizationReason,
+        },
       });
-      await this.requestNextWithRepositories(
-        repositories,
-        user.organizationId,
-        process.id,
-        user.id,
-      );
       return process;
     });
   }
@@ -188,11 +215,6 @@ export class ProcessesService {
       serviceId: sale.serviceId,
       responsibleId,
     });
-    await this.requestNextWithRepositories(
-      repositories,
-      organizationId,
-      process.id,
-    );
     return process;
   }
 

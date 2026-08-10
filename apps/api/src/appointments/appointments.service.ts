@@ -211,11 +211,20 @@ export class AppointmentsService {
   async complete(
     user: AuthenticatedUser,
     id: string,
-    status?: 'COMPLETED' | 'NO_SHOW',
+    input: {
+      status?: 'COMPLETED' | 'NO_SHOW';
+      summary?: string;
+      questionsOrDecisions?: string;
+      definedService?: string;
+      responsible?: string;
+      commercialNotes?: string;
+    },
   ) {
+    const status = input.status;
     if (!status || !['COMPLETED', 'NO_SHOW'].includes(status)) {
       throw new BadRequestException('Invalid appointment outcome.');
     }
+    const meetingNotes = this.formatMeetingOutcomeNotes(input);
     return withTransaction(async (repositories) => {
       const scope = { organizationId: user.organizationId };
       const appointment = await repositories.appointments.findById(scope, id);
@@ -249,8 +258,17 @@ export class AppointmentsService {
       await repositories.leads.recordHistory(scope, appointment.leadId, {
         userId: user.id,
         action: status === 'COMPLETED' ? 'APPOINTMENT_COMPLETED' : 'NO_SHOW',
+        after: meetingNotes ? { meetingNotes } : undefined,
       });
       if (status === 'COMPLETED') {
+        if (meetingNotes) {
+          await repositories.conversations.addNote(scope, {
+            conversationId: appointment.conversationId,
+            leadId: appointment.leadId,
+            authorId: user.id,
+            content: meetingNotes,
+          });
+        }
         await this.movePipelineStage(
           repositories,
           user.organizationId,
@@ -263,6 +281,7 @@ export class AppointmentsService {
         entityType: 'Appointment',
         entityId: id,
         action: status === 'COMPLETED' ? 'APPOINTMENT_COMPLETED' : 'NO_SHOW',
+        after: meetingNotes ? { meetingNotes } : undefined,
       });
       if (status === 'NO_SHOW') {
         await repositories.followUps.schedule(scope, {
@@ -567,6 +586,32 @@ export class AppointmentsService {
       throw new BadRequestException('Invalid date.');
     }
     return date;
+  }
+
+  private formatMeetingOutcomeNotes(input: {
+    summary?: string;
+    questionsOrDecisions?: string;
+    definedService?: string;
+    responsible?: string;
+    commercialNotes?: string;
+  }) {
+    const entries = [
+      ['Resumo da reunião', input.summary],
+      ['Dúvidas ou decisões', input.questionsOrDecisions],
+      ['Serviço definido', input.definedService],
+      ['Responsável', input.responsible],
+      ['Observações comerciais', input.commercialNotes],
+    ]
+      .map(([label, value]) => [label, value?.trim()] as const)
+      .filter((entry): entry is readonly [string, string] => Boolean(entry[1]));
+    if (!entries.length) return undefined;
+    const content = entries
+      .map(([label, value]) => `${label}: ${value}`)
+      .join('\n');
+    if (content.length > 2_000) {
+      throw new BadRequestException('Meeting notes are too long.');
+    }
+    return `Resultado da reunião\n${content}`;
   }
 }
 import { randomUUID } from 'node:crypto';

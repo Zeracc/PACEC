@@ -1,10 +1,22 @@
 'use client';
 
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
 import { api, apiBaseUrl, jsonBody } from '../../../src/lib/api';
-import type { Conversation } from '../../../src/lib/types';
+import type {
+  Conversation,
+  PaginatedConversations,
+} from '../../../src/lib/types';
+
+const PAGE_SIZE = 10;
+const MESSAGE_PAGE_SIZE = 12;
 
 export default function ConversationsPage() {
   const currentUser = useCurrentUser();
@@ -13,43 +25,100 @@ export default function ConversationsPage() {
   const [items, setItems] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    pageSize: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+  });
+  const [messagePage, setMessagePage] = useState(1);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [deletingMessageId, setDeletingMessageId] = useState<string | null>(
+    null,
+  );
   const [retryingMessageId, setRetryingMessageId] = useState<string | null>(
     null,
   );
+  const messagesRef = useRef<HTMLDivElement>(null);
 
   const loadList = useCallback(async () => {
-    const query = search ? `?search=${encodeURIComponent(search)}` : '';
-    const conversations = await api<Conversation[]>(`/conversations${query}`);
-    setItems(conversations);
-    return conversations;
-  }, [search]);
+    const query = new URLSearchParams({
+      page: String(page),
+      pageSize: String(PAGE_SIZE),
+    });
+    if (search.trim()) query.set('search', search.trim());
+    const result = await api<PaginatedConversations>(
+      `/conversations?${query.toString()}`,
+    );
+    setItems(result.items);
+    setPagination(result.pagination);
+    if (page > result.pagination.totalPages) {
+      setPage(result.pagination.totalPages);
+    }
+    return result.items;
+  }, [page, search]);
 
-  const open = useCallback(async (id: string) => {
-    const conversation = await api<Conversation>(`/conversations/${id}`);
+  const open = useCallback(async (id: string, requestedMessagePage = 1) => {
+    const query = new URLSearchParams({
+      messagePage: String(requestedMessagePage),
+      messagePageSize: String(MESSAGE_PAGE_SIZE),
+    });
+    const conversation = await api<Conversation>(
+      `/conversations/${id}?${query.toString()}`,
+    );
     setSelected(conversation);
+    setMessagePage(
+      conversation.messagePagination?.page ?? requestedMessagePage,
+    );
+  }, []);
+
+  const openConversation = useCallback(
+    (id: string) => {
+      setMessagePage(1);
+      return open(id, 1);
+    },
+    [open],
+  );
+
+  useEffect(() => {
+    document.body.classList.add('conversation-body');
+    return () => document.body.classList.remove('conversation-body');
   }, []);
 
   useEffect(() => {
     loadList()
       .then((conversations) => {
-        if (!selected && conversations[0]) void open(conversations[0].id);
+        if (!conversations.length) {
+          setSelected(null);
+        } else if (
+          !selected ||
+          !conversations.some((conversation) => conversation.id === selected.id)
+        ) {
+          void openConversation(conversations[0]!.id);
+        }
       })
       .catch((caught) =>
         setError(
           caught instanceof Error ? caught.message : 'Falha ao carregar.',
         ),
       );
-  }, [loadList, open, selected]);
+  }, [loadList, openConversation, selected]);
 
   useEffect(() => {
     const interval = setInterval(() => {
       void loadList();
-      if (selected) void open(selected.id);
+      if (selected) void open(selected.id, messagePage);
     }, 10_000);
     return () => clearInterval(interval);
-  }, [loadList, open, selected]);
+  }, [loadList, messagePage, open, selected]);
+
+  useEffect(() => {
+    if (messagePage === 1 && messagesRef.current) {
+      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+    }
+  }, [messagePage, selected?.id, selected?.messages?.length]);
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,7 +133,8 @@ export default function ConversationsPage() {
         ...jsonBody({ text: data.get('text') }),
       });
       form.reset();
-      await open(selected.id);
+      setMessagePage(1);
+      await open(selected.id, 1);
       await loadList();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Falha ao enviar.');
@@ -82,7 +152,7 @@ export default function ConversationsPage() {
     setError('');
     try {
       await api(path, { method, ...(body ? jsonBody(body) : {}) });
-      await open(selected.id);
+      await open(selected.id, messagePage);
       await loadList();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Falha na operação.');
@@ -95,7 +165,7 @@ export default function ConversationsPage() {
     setError('');
     try {
       await api(`/messages/${messageId}/retry`, { method: 'POST' });
-      await open(selected.id);
+      await open(selected.id, messagePage);
       await loadList();
     } catch (caught) {
       setError(
@@ -103,6 +173,43 @@ export default function ConversationsPage() {
       );
     } finally {
       setRetryingMessageId(null);
+    }
+  }
+
+  async function deleteInboundMessage(messageId: string) {
+    if (!selected) return;
+    const confirmed = window.confirm(
+      'Excluir esta mensagem recebida? Esta ação não poderá ser desfeita.',
+    );
+    if (!confirmed) return;
+
+    setDeletingMessageId(messageId);
+    setError('');
+    try {
+      await api(`/messages/${messageId}`, { method: 'DELETE' });
+      setMessagePage(1);
+      await open(selected.id, 1);
+      await loadList();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : 'Falha ao excluir mensagem.',
+      );
+    } finally {
+      setDeletingMessageId(null);
+    }
+  }
+
+  async function changeMessagePage(nextPage: number) {
+    if (!selected || nextPage === messagePage) return;
+    setError('');
+    try {
+      await open(selected.id, nextPage);
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : 'Falha ao carregar mensagens.',
+      );
     }
   }
 
@@ -130,7 +237,7 @@ export default function ConversationsPage() {
   }
 
   return (
-    <>
+    <div className="conversation-page">
       <header className="page-header">
         <div>
           <p className="eyebrow">Atendimento</p>
@@ -141,13 +248,18 @@ export default function ConversationsPage() {
       {error && <p className="form-error">{error}</p>}
       <section className="conversation-layout">
         <aside className="conversation-list panel">
-          <input
-            aria-label="Buscar conversas"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Buscar nome ou telefone"
-            value={search}
-          />
-          <div>
+          <div className="conversation-list-header">
+            <input
+              aria-label="Buscar conversas"
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Buscar nome ou telefone"
+              value={search}
+            />
+          </div>
+          <div className="conversation-list-items">
             {items.map((conversation) => (
               <button
                 className={
@@ -156,7 +268,7 @@ export default function ConversationsPage() {
                     : 'conversation-item'
                 }
                 key={conversation.id}
-                onClick={() => void open(conversation.id)}
+                onClick={() => void openConversation(conversation.id)}
               >
                 <span className="avatar">
                   {(conversation.contact.name ?? conversation.contact.phone)[0]}
@@ -186,6 +298,35 @@ export default function ConversationsPage() {
               <div className="empty-state">Nenhuma conversa encontrada.</div>
             )}
           </div>
+          <nav
+            aria-label="Paginação das conversas"
+            className="conversation-pagination"
+          >
+            <button
+              className="secondary-button"
+              disabled={page <= 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              type="button"
+            >
+              Anterior
+            </button>
+            <span>
+              Página {pagination.page} de {pagination.totalPages}
+              <small>{pagination.total} conversa(s)</small>
+            </span>
+            <button
+              className="secondary-button"
+              disabled={page >= pagination.totalPages}
+              onClick={() =>
+                setPage((current) =>
+                  Math.min(pagination.totalPages, current + 1),
+                )
+              }
+              type="button"
+            >
+              Próxima
+            </button>
+          </nav>
         </aside>
         <article className="chat-panel panel">
           {!selected ? (
@@ -264,57 +405,112 @@ export default function ConversationsPage() {
                   )}
                 </div>
               </header>
-              <div className="messages">
-                {selected.messages?.map((message) => (
-                  <div
-                    className={`message ${message.direction.toLowerCase()}`}
-                    key={message.id}
+              <div className="chat-history">
+                <nav
+                  aria-label="Paginação das mensagens do chat"
+                  className="message-pagination"
+                >
+                  <button
+                    className="secondary-button"
+                    disabled={
+                      messagePage >=
+                      (selected.messagePagination?.totalPages ?? 1)
+                    }
+                    onClick={() => void changeMessagePage(messagePage + 1)}
+                    type="button"
                   >
-                    {message.type === 'IMAGE' && message.media?.[0] && (
-                      <img
-                        alt={message.media[0].fileName ?? 'Imagem recebida'}
-                        src={`${apiBaseUrl}/media/${message.media[0].id}`}
-                      />
-                    )}
-                    {message.type === 'AUDIO' && message.media?.[0] && (
-                      <audio
-                        controls
-                        src={`${apiBaseUrl}/media/${message.media[0].id}`}
-                      />
-                    )}
-                    {message.content && <p>{message.content}</p>}
+                    ← Mais antigas
+                  </button>
+                  <span>
+                    Página {selected.messagePagination?.page ?? 1} de{' '}
+                    {selected.messagePagination?.totalPages ?? 1}
                     <small>
-                      {new Date(message.createdAt).toLocaleString('pt-BR', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                      {' · '}
-                      {message.status}
+                      {selected.messagePagination?.total ?? 0} mensagem(ns)
                     </small>
-                    {message.status === 'FAILED' && (
-                      <div className="message-failure">
-                        <span className="message-error">
-                          Falha no envio
-                          {message.failureCode
-                            ? `: ${message.failureCode}`
-                            : ''}
-                        </span>
-                        {message.direction === 'OUTBOUND' && canWrite && (
+                  </span>
+                  <button
+                    className="secondary-button"
+                    disabled={messagePage <= 1}
+                    onClick={() => void changeMessagePage(messagePage - 1)}
+                    type="button"
+                  >
+                    Mais recentes →
+                  </button>
+                </nav>
+                <div className="messages" ref={messagesRef}>
+                  {selected.messages?.map((message) => (
+                    <div
+                      className={`message ${message.direction.toLowerCase()}`}
+                      key={message.id}
+                    >
+                      {message.type === 'IMAGE' && message.media?.[0] && (
+                        <img
+                          alt={message.media[0].fileName ?? 'Imagem recebida'}
+                          src={`${apiBaseUrl}/media/${message.media[0].id}`}
+                        />
+                      )}
+                      {message.type === 'AUDIO' && message.media?.[0] && (
+                        <audio
+                          controls
+                          src={`${apiBaseUrl}/media/${message.media[0].id}`}
+                        />
+                      )}
+                      {message.content && <p>{message.content}</p>}
+                      <div className="message-meta">
+                        <small>
+                          {new Date(message.createdAt).toLocaleString('pt-BR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                          {' · '}
+                          {message.status}
+                        </small>
+                        {message.direction === 'INBOUND' && canWrite && (
                           <button
-                            className="message-retry"
-                            disabled={retryingMessageId === message.id}
-                            onClick={() => void retryMessage(message.id)}
+                            aria-label="Excluir mensagem recebida"
+                            className="message-delete"
+                            disabled={deletingMessageId === message.id}
+                            onClick={() =>
+                              void deleteInboundMessage(message.id)
+                            }
                             type="button"
                           >
-                            {retryingMessageId === message.id
-                              ? 'Reenviando…'
-                              : 'Tentar novamente'}
+                            {deletingMessageId === message.id
+                              ? 'Excluindo…'
+                              : 'Excluir'}
                           </button>
                         )}
                       </div>
-                    )}
-                  </div>
-                ))}
+                      {message.status === 'FAILED' && (
+                        <div className="message-failure">
+                          <span className="message-error">
+                            Falha no envio
+                            {message.failureCode
+                              ? `: ${message.failureCode}`
+                              : ''}
+                          </span>
+                          {message.direction === 'OUTBOUND' && canWrite && (
+                            <button
+                              className="message-retry"
+                              disabled={retryingMessageId === message.id}
+                              onClick={() => void retryMessage(message.id)}
+                              type="button"
+                            >
+                              {retryingMessageId === message.id
+                                ? 'Reenviando…'
+                                : 'Tentar novamente'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {!selected.messages?.length && (
+                    <div className="empty-state">
+                      Nenhuma mensagem nesta página.
+                    </div>
+                  )}
+                </div>
               </div>
               {canWrite && (
                 <form className="composer" onSubmit={send}>
@@ -399,6 +595,6 @@ export default function ConversationsPage() {
           )}
         </aside>
       </section>
-    </>
+    </div>
   );
 }

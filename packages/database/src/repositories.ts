@@ -2061,7 +2061,11 @@ export class ConversationRepository {
     }
   }
 
-  updateLastMessage(scope: OrganizationScope, id: string, lastMessageAt: Date) {
+  updateLastMessage(
+    scope: OrganizationScope,
+    id: string,
+    lastMessageAt: Date | null,
+  ) {
     return this.client.conversation.updateMany({
       where: { id, organizationId: scope.organizationId },
       data: { lastMessageAt },
@@ -2187,7 +2191,39 @@ export class ConversationRepository {
     });
   }
 
-  details(scope: OrganizationScope, id: string) {
+  count(
+    scope: OrganizationScope,
+    filters: {
+      search?: string;
+      status?: ConversationStatus;
+      assignedUserId?: string;
+      automationState?: string;
+    },
+  ) {
+    return this.client.conversation.count({
+      where: {
+        organizationId: scope.organizationId,
+        status: filters.status,
+        assignedUserId: filters.assignedUserId,
+        automationState: filters.automationState,
+        contact: filters.search
+          ? {
+              OR: [
+                { name: { contains: filters.search, mode: 'insensitive' } },
+                { phone: { contains: filters.search } },
+              ],
+            }
+          : undefined,
+      },
+    });
+  }
+
+  details(
+    scope: OrganizationScope,
+    id: string,
+    messagePage = 1,
+    messagePageSize = 20,
+  ) {
     return this.client.conversation.findFirst({
       where: { id, organizationId: scope.organizationId },
       include: {
@@ -2215,8 +2251,11 @@ export class ConversationRepository {
             media: true,
             createdByUser: { select: { id: true, name: true } },
           },
-          orderBy: { createdAt: 'asc' },
+          orderBy: { createdAt: 'desc' },
+          skip: (messagePage - 1) * messagePageSize,
+          take: messagePageSize,
         },
+        _count: { select: { messages: true } },
         internalNotes: {
           include: { author: { select: { id: true, name: true } } },
           orderBy: { createdAt: 'desc' },
@@ -2563,6 +2602,34 @@ export class MessageRepository {
           clientMessageId,
         },
       },
+    });
+  }
+
+  findInboundById(scope: OrganizationScope, id: string) {
+    return this.client.message.findFirst({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        direction: 'INBOUND',
+      },
+    });
+  }
+
+  deleteInbound(scope: OrganizationScope, id: string) {
+    return this.client.message.deleteMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        direction: 'INBOUND',
+      },
+    });
+  }
+
+  findLatestForConversation(scope: OrganizationScope, conversationId: string) {
+    return this.client.message.findFirst({
+      where: { organizationId: scope.organizationId, conversationId },
+      select: { createdAt: true },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
