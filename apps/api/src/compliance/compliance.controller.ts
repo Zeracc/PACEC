@@ -30,8 +30,62 @@ export class ComplianceController {
 
   @Patch('contacts/:id/reactivate')
   @RequirePermissions('settings:manage')
-  reactivate(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.compliance.reactivateContact(user, id);
+  reactivate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body()
+    input: {
+      source?: string;
+      evidence?: string;
+      categories?: string[];
+      occurredAt?: string;
+    },
+  ) {
+    return this.compliance.recordOptIn(user, id, input);
+  }
+
+  @Post('contacts/:id/whatsapp-opt-in')
+  @RequirePermissions('settings:manage')
+  recordOptIn(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body()
+    input: {
+      source?: string;
+      evidence?: string;
+      categories?: string[];
+      occurredAt?: string;
+    },
+  ) {
+    return this.compliance.recordOptIn(user, id, input);
+  }
+
+  @Get('contacts/:id/whatsapp-consents')
+  @RequirePermissions('settings:manage')
+  consents(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.compliance.listConsents(user, id);
+  }
+
+  @Get('whatsapp-instances/:id/quality')
+  @RequirePermissions('settings:manage')
+  quality(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.compliance.whatsappQuality(user, id);
+  }
+
+  @Get('whatsapp-instances')
+  @RequirePermissions('settings:read')
+  whatsappInstances(@CurrentUser() user: AuthenticatedUser) {
+    return this.compliance.whatsappInstances(user);
+  }
+
+  @Post('whatsapp-instances/:id/circuit/reset')
+  @RequirePermissions('settings:manage')
+  resetCircuit(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() input: { reason?: string },
+  ) {
+    return this.compliance.resetWhatsappCircuit(user, id, input.reason);
   }
 
   @Get('audit-logs')

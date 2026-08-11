@@ -26,9 +26,19 @@ export class MediaController {
     if (!media || media.status !== 'AVAILABLE') {
       throw new NotFoundException('Media is unavailable.');
     }
-    const url = await this.storage.accessUrl(media);
-    if (!url) throw new NotFoundException('Media is unavailable.');
+    const access = await this.storage.access(media);
+    if (!access) throw new NotFoundException('Media is unavailable.');
     response.setHeader('cache-control', 'private, max-age=240');
-    response.redirect(302, url);
+    response.setHeader('x-content-type-options', 'nosniff');
+    if (access.kind === 'redirect') {
+      response.redirect(302, access.url);
+      return;
+    }
+    response.setHeader('content-type', media.mimeType);
+    response.setHeader(
+      'content-disposition',
+      `inline; filename="${(media.fileName ?? 'documento').replace(/["\\\r\n]/g, '_')}"`,
+    );
+    response.send(Buffer.from(access.bytes));
   }
 }

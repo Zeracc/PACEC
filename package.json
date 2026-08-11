@@ -22,6 +22,8 @@
     "db:deploy": "bun run --filter @pacec/database migrate:deploy",
     "db:seed": "bun run --filter @pacec/database seed",
     "pilot:configure": "bun run --filter @pacec/database pilot:configure",
+    "pilot:rotate-uazapi": "bun run --filter @pacec/database pilot:rotate-uazapi",
+    "uazapi:status": "bun scripts/check-uazapi-status.ts",
     "db:reset": "bun run --filter @pacec/database reset",
     "db:test:reset": "bun run --filter @pacec/database test:reset",
     "db:test:deploy": "bun run --filter @pacec/database test:deploy",
@@ -29,7 +31,10 @@
     "test:auth": "bun run db:test:deploy && bun run --filter @pacec/api test:auth",
     "test:platform": "bun run --filter @pacec/api test:platform",
     "test:whatsapp": "bun run db:test:deploy && bun run --filter @pacec/api test:whatsapp",
+    "test:whatsapp-safety": "bun run --filter @pacec/contracts test:whatsapp-safety && bun run test:database",
     "test:commercial": "bun run db:test:deploy && bun run --filter @pacec/api test:commercial",
+    "test:processes": "bun run --filter @pacec/api test:processes && bun run --filter @pacec/worker test:ocr",
+    "test:conversations": "bun run db:test:deploy && bun run --filter @pacec/api test:conversations",
     "test:worker": "bun run db:test:deploy && bun run --filter @pacec/worker test:integration",
     "lint-staged": "lint-staged",
     "commitlint": "commitlint",
@@ -55,5 +60,8 @@
     "turbo": "latest",
     "typescript": "^5.7.3",
     "typescript-eslint": "latest"
+  },
+  "dependencies": {
+    "tesseract.js": "^7.0.0"
   }
 }

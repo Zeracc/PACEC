@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { redactSecrets } from '@pacec/config';
 
+export { DiscordNotifier } from './discord-notifier.js';
+
 export type LogContext = Record<string, unknown>;
 const contextStorage = new AsyncLocalStorage<LogContext>();
 

@@ -88,6 +88,14 @@ export class LeadsService {
           'Stage must belong to the same pipeline.',
         );
       }
+      if (
+        target.position > (lead.pipelineStage.position ?? 0) + 1 &&
+        target.name !== 'Perdido'
+      ) {
+        throw new BadRequestException(
+          'Lead cannot skip mandatory pipeline stages.',
+        );
+      }
       await repositories.leads.update(scope, id, {
         pipelineStageId: target.id,
       });

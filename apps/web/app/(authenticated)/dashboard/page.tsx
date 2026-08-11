@@ -13,6 +13,8 @@ type Summary = {
   unansweredConversations: number;
   wonLeads: number;
   lostLeads: number;
+  pendingDocuments: number;
+  stalledProcesses: number;
   updatedAt: string;
 };
 
@@ -35,6 +37,17 @@ type ResponseTime = {
   overLimit: number;
 };
 
+type OperationalMetrics = {
+  webhooks: Record<string, number>;
+  outbox: Record<string, { count: number; attempts: number }>;
+  followUps: Record<string, number>;
+  scheduledAppointments: number;
+  failedFollowUps: number;
+  overdueJobs: number;
+  waitingHuman: number;
+  averageWebhookProcessingMs: number | null;
+};
+
 const labels: Array<[keyof Summary, string]> = [
   ['newLeads', 'Novos leads'],
   ['qualifiedLeads', 'Qualificados'],
@@ -44,12 +57,17 @@ const labels: Array<[keyof Summary, string]> = [
   ['unansweredConversations', 'Não respondidas'],
   ['wonLeads', 'Ganhos'],
   ['lostLeads', 'Perdidos'],
+  ['pendingDocuments', 'Documentos pendentes'],
+  ['stalledProcesses', 'Processos parados'],
 ];
 
 export default function DashboardPage() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [funnel, setFunnel] = useState<Funnel | null>(null);
   const [responseTimes, setResponseTimes] = useState<ResponseTime[]>([]);
+  const [operational, setOperational] = useState<OperationalMetrics | null>(
+    null,
+  );
   const [periodDays, setPeriodDays] = useState(30);
   const [error, setError] = useState('');
 
@@ -64,11 +82,13 @@ export default function DashboardPage() {
       api<Summary>(`/dashboard/summary?${query}`),
       api<Funnel>(`/dashboard/funnel?${query}`),
       api<ResponseTime[]>(`/dashboard/response-times?${query}`),
+      api<OperationalMetrics>('/dashboard/metrics'),
     ])
-      .then(([nextSummary, nextFunnel, nextResponseTimes]) => {
+      .then(([nextSummary, nextFunnel, nextResponseTimes, nextOperational]) => {
         setSummary(nextSummary);
         setFunnel(nextFunnel);
         setResponseTimes(nextResponseTimes);
+        setOperational(nextOperational);
       })
       .catch((caught) =>
         setError(
@@ -201,6 +221,30 @@ export default function DashboardPage() {
                 </table>
               </div>
             )}
+          </section>
+          <section className="panel section-gap">
+            <h2>Saúde da automação</h2>
+            <div className="grid metric-grid">
+              <article className="metric-card">
+                <span>Webhooks pendentes</span>
+                <strong>{operational?.webhooks.RECEIVED ?? 0}</strong>
+              </article>
+              <article className="metric-card">
+                <span>Falhas permanentes</span>
+                <strong>
+                  {(operational?.webhooks.FAILED ?? 0) +
+                    (operational?.outbox.DEAD_LETTER?.count ?? 0)}
+                </strong>
+              </article>
+              <article className="metric-card">
+                <span>Follow-ups atrasados</span>
+                <strong>{operational?.overdueJobs ?? 0}</strong>
+              </article>
+              <article className="metric-card">
+                <span>Reuniões nos próximos 7 dias</span>
+                <strong>{operational?.scheduledAppointments ?? 0}</strong>
+              </article>
+            </div>
           </section>
         </>
       )}

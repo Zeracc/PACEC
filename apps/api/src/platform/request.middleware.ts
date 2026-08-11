@@ -1,11 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { logger, runWithLogContext } from '@pacec/logger';
 import type { NextFunction, Request, Response } from 'express';
 
 import type { ApiEnvironment } from '../config/env.js';
-
-type RateEntry = { count: number; expiresAt: number };
+import {
+  MemoryRateLimitStore,
+  type RateLimitStore,
+} from './rate-limit.store.js';
 
 export type RequestWithContext = Request & {
   requestId: string;
@@ -67,9 +69,12 @@ export function httpsEnforcementMiddleware(environment: ApiEnvironment) {
   };
 }
 
-export function rateLimitMiddleware(environment: ApiEnvironment) {
-  const entries = new Map<string, RateEntry>();
-  return (request: Request, response: Response, next: NextFunction) => {
+export function rateLimitMiddleware(
+  environment: ApiEnvironment,
+  store: RateLimitStore = new MemoryRateLimitStore(),
+  onUnavailable?: () => void,
+) {
+  return async (request: Request, response: Response, next: NextFunction) => {
     const now = Date.now();
     const strictAuthenticationRoute =
       request.method === 'POST' && request.path === '/auth/login';
@@ -77,16 +82,18 @@ export function rateLimitMiddleware(environment: ApiEnvironment) {
       ? Math.min(environment.RATE_LIMIT_MAX, 10)
       : environment.RATE_LIMIT_MAX;
     const key = `${request.ip}:${strictAuthenticationRoute ? 'login' : 'api'}`;
-    const existing = entries.get(key);
-    const entry =
-      existing && existing.expiresAt > now
-        ? existing
-        : {
-            count: 0,
-            expiresAt: now + environment.RATE_LIMIT_WINDOW_MS,
-          };
-    entry.count += 1;
-    entries.set(key, entry);
+    let entry;
+    try {
+      entry = await store.increment(key, environment.RATE_LIMIT_WINDOW_MS);
+    } catch {
+      onUnavailable?.();
+      response.status(503).json({
+        statusCode: 503,
+        error: 'Service Unavailable',
+        message: 'Request protection service is unavailable.',
+      });
+      return;
+    }
     response.setHeader('x-ratelimit-limit', limit);
     response.setHeader(
       'x-ratelimit-remaining',
@@ -104,11 +111,51 @@ export function rateLimitMiddleware(environment: ApiEnvironment) {
       });
       return;
     }
-    if (entries.size > 10_000) {
-      for (const [candidateKey, candidate] of entries) {
-        if (candidate.expiresAt <= now) entries.delete(candidateKey);
-      }
-    }
     next();
+  };
+}
+
+export function loginAccountRateLimitMiddleware(
+  environment: ApiEnvironment,
+  store: RateLimitStore,
+  onLimited?: () => void,
+) {
+  return async (request: Request, response: Response, next: NextFunction) => {
+    if (request.method !== 'POST' || request.path !== '/auth/login') {
+      next();
+      return;
+    }
+    const body = request.body as { email?: unknown } | undefined;
+    const email =
+      typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const identity = createHash('sha256')
+      .update(email || 'missing')
+      .digest('hex');
+    try {
+      const entry = await store.increment(
+        `login-account:${identity}`,
+        environment.LOGIN_RATE_LIMIT_WINDOW_MS,
+      );
+      if (entry.count > environment.LOGIN_RATE_LIMIT_MAX) {
+        onLimited?.();
+        response.setHeader(
+          'retry-after',
+          Math.max(1, Math.ceil((entry.expiresAt - Date.now()) / 1_000)),
+        );
+        response.status(429).json({
+          statusCode: 429,
+          error: 'Too Many Requests',
+          message: 'Request limit exceeded.',
+        });
+        return;
+      }
+      next();
+    } catch {
+      response.status(503).json({
+        statusCode: 503,
+        error: 'Service Unavailable',
+        message: 'Request protection service is unavailable.',
+      });
+    }
   };
 }

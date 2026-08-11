@@ -6,6 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  evaluateWhatsAppOutboundPolicy,
+  WHATSAPP_QUALITY_POLICY,
+} from '@pacec/contracts';
+import {
   createRepositories,
   getPrismaClient,
   withTransaction,
@@ -15,29 +19,63 @@ import type { AuthenticatedUser } from '../auth/types.js';
 
 @Injectable()
 export class ConversationsService {
-  list(user: AuthenticatedUser, query: Record<string, string | undefined>) {
-    return createRepositories(getPrismaClient()).conversations.list(
-      { organizationId: user.organizationId },
-      {
-        search: query.search?.trim(),
-        status: ['OPEN', 'PENDING', 'CLOSED'].includes(query.status ?? '')
-          ? (query.status as 'OPEN' | 'PENDING' | 'CLOSED')
-          : undefined,
-        assignedUserId: query.assignedUserId,
-        automationState: query.automationState,
-        page: this.integer(query.page, 1),
-        pageSize: this.integer(query.pageSize, 30, 100),
-      },
-    );
-  }
-
-  async details(user: AuthenticatedUser, id: string) {
+  async list(
+    user: AuthenticatedUser,
+    query: Record<string, string | undefined>,
+  ) {
     const repositories = createRepositories(getPrismaClient());
     const scope = { organizationId: user.organizationId };
-    const conversation = await repositories.conversations.details(scope, id);
+    const filters = {
+      search: query.search?.trim(),
+      status: ['OPEN', 'PENDING', 'CLOSED'].includes(query.status ?? '')
+        ? (query.status as 'OPEN' | 'PENDING' | 'CLOSED')
+        : undefined,
+      assignedUserId: query.assignedUserId,
+      automationState: query.automationState,
+      page: this.integer(query.page, 1),
+      pageSize: this.integer(query.pageSize, 30, 100),
+    };
+    const items = await repositories.conversations.list(scope, filters);
+    const total = await repositories.conversations.count(scope, filters);
+    return {
+      items,
+      pagination: {
+        page: filters.page,
+        pageSize: filters.pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / filters.pageSize)),
+      },
+    };
+  }
+
+  async details(
+    user: AuthenticatedUser,
+    id: string,
+    query: Record<string, string | undefined> = {},
+  ) {
+    const repositories = createRepositories(getPrismaClient());
+    const scope = { organizationId: user.organizationId };
+    const messagePage = this.integer(query.messagePage, 1);
+    const messagePageSize = this.integer(query.messagePageSize, 20, 100);
+    const conversation = await repositories.conversations.details(
+      scope,
+      id,
+      messagePage,
+      messagePageSize,
+    );
     if (!conversation) throw new NotFoundException('Conversation not found.');
     await repositories.conversations.markRead(scope, id);
-    return conversation;
+    const { _count, messages, ...details } = conversation;
+    return {
+      ...details,
+      messages: [...messages].reverse(),
+      messagePagination: {
+        page: messagePage,
+        pageSize: messagePageSize,
+        total: _count.messages,
+        totalPages: Math.max(1, Math.ceil(_count.messages / messagePageSize)),
+      },
+    };
   }
 
   async sendMessage(
@@ -78,6 +116,40 @@ export class ConversationsService {
       if (conversation.contact.optedOutAt) {
         throw new BadRequestException('Contact opted out of messages.');
       }
+      const policyContext =
+        await repositories.conversations.findOutboundPolicyContext(
+          scope,
+          conversationId,
+        );
+      if (!policyContext?.whatsappInstance) {
+        throw new BadRequestException(
+          'WhatsApp policy context is unavailable.',
+        );
+      }
+      const now = new Date();
+      const retryAt = policyContext.whatsappInstance.qualityCircuitOpenedAt
+        ? new Date(
+            policyContext.whatsappInstance.qualityCircuitOpenedAt.getTime() +
+              WHATSAPP_QUALITY_POLICY.cooldownMinutes * 60_000,
+          )
+        : null;
+      const latestConsent = policyContext.contact.whatsappConsents[0];
+      const outboundPolicy = evaluateWhatsAppOutboundPolicy({
+        circuitState: policyContext.whatsappInstance.qualityCircuitState,
+        circuitProbeAvailable:
+          ['OPEN', 'HALF_OPEN'].includes(
+            policyContext.whatsappInstance.qualityCircuitState,
+          ) && Boolean(retryAt && retryAt <= now),
+        hasActiveConsent:
+          latestConsent?.action === 'GRANTED' &&
+          latestConsent.occurredAt <= now,
+        optedOut: Boolean(policyContext.contact.optedOutAt),
+        lastInboundAt: policyContext.messages[0]?.createdAt,
+        now,
+      });
+      if (!outboundPolicy.allowed) {
+        throw new BadRequestException(outboundPolicy.code);
+      }
 
       const message = await repositories.messages.create(scope, {
         conversationId,
@@ -90,7 +162,7 @@ export class ConversationsService {
         content: text,
       });
       await repositories.outbox.enqueue(scope, {
-        type: 'WHATSAPP_SEND_TEXT',
+        type: 'WHATSAPP_SEND',
         conversationId,
         messageId: message.id,
         payload: {
@@ -98,7 +170,7 @@ export class ConversationsService {
           messageId: message.id,
           clientMessageId,
           recipientPhone: conversation.contact.phone,
-          text,
+          content: { kind: 'text', text },
           provider: conversation.whatsappInstance.provider,
           externalInstanceId: conversation.whatsappInstance.externalInstanceId,
         },
@@ -135,6 +207,206 @@ export class ConversationsService {
     });
   }
 
+  async retryFailedMessage(currentUser: AuthenticatedUser, messageId: string) {
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const result = await repositories.outbox.requeueByMessageId(
+        scope,
+        messageId,
+      );
+      if (!result.count) {
+        throw new NotFoundException(
+          'Failed message is not available for retry.',
+        );
+      }
+      await repositories.messages.markQueuedForRetry(scope, messageId);
+      await repositories.auditLogs.record(scope, {
+        userId: currentUser.id,
+        entityType: 'Message',
+        entityId: messageId,
+        action: 'MESSAGE_REQUEUED',
+      });
+      return { requeued: true, status: 'QUEUED' };
+    });
+  }
+
+  async deleteInboundMessage(
+    currentUser: AuthenticatedUser,
+    messageId: string,
+  ) {
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const message = await repositories.messages.findInboundById(
+        scope,
+        messageId,
+      );
+      if (!message) {
+        throw new NotFoundException('Received message not found.');
+      }
+
+      const deleted = await repositories.messages.deleteInbound(
+        scope,
+        messageId,
+      );
+      if (!deleted.count) {
+        throw new NotFoundException('Received message not found.');
+      }
+      const latestMessage =
+        await repositories.messages.findLatestForConversation(
+          scope,
+          message.conversationId,
+        );
+      await repositories.conversations.updateLastMessage(
+        scope,
+        message.conversationId,
+        latestMessage?.createdAt ?? null,
+      );
+      await repositories.auditLogs.record(scope, {
+        userId: currentUser.id,
+        entityType: 'Message',
+        entityId: messageId,
+        action: 'INBOUND_MESSAGE_DELETED',
+        before: {
+          conversationId: message.conversationId,
+          direction: message.direction,
+          type: message.type,
+          createdAt: message.createdAt.toISOString(),
+        },
+      });
+      return { deleted: true };
+    });
+  }
+
+  async disqualify(
+    currentUser: AuthenticatedUser,
+    conversationId: string,
+    lostReason?: string,
+  ) {
+    const reason = lostReason?.trim();
+    if (!reason || reason.length > 500) {
+      throw new BadRequestException(
+        'Lost reason must contain 1 to 500 characters.',
+      );
+    }
+
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: currentUser.organizationId };
+      const conversation = await repositories.conversations.findByIdWithDetails(
+        scope,
+        conversationId,
+      );
+      if (!conversation) throw new NotFoundException('Conversation not found.');
+      if (conversation.lead?.status === 'WON') {
+        throw new BadRequestException('A won lead cannot be disqualified.');
+      }
+
+      let lead = conversation.lead;
+      let created = false;
+      if (!lead) {
+        const stage =
+          await repositories.pipelines.findDefaultInitialStage(scope);
+        if (!stage) {
+          throw new BadRequestException(
+            'Configure a default pipeline before disqualifying this contact.',
+          );
+        }
+        lead = await repositories.leads.create(scope, {
+          contactId: conversation.contactId,
+          pipelineStageId: stage.id,
+          source: 'WHATSAPP',
+        });
+        created = true;
+        await repositories.conversations.attachLead(
+          scope,
+          conversationId,
+          lead.id,
+        );
+        await repositories.leads.recordHistory(scope, lead.id, {
+          userId: currentUser.id,
+          action: 'LEAD_CREATED',
+          after: {
+            source: 'WHATSAPP',
+            qualificationStatus: 'NOT_STARTED',
+          },
+        });
+        await repositories.outbox.enqueue(scope, {
+          type: 'DOMAIN_EVENT',
+          payload: {
+            eventName: 'LeadCreated',
+            aggregateType: 'Lead',
+            aggregateId: lead.id,
+            organizationId: currentUser.organizationId,
+            occurredAt: new Date().toISOString(),
+          },
+        });
+      }
+
+      if (lead.status !== 'LOST') {
+        const now = new Date();
+        await repositories.leads.update(scope, lead.id, {
+          status: 'LOST',
+          automationActive: false,
+          wonAt: null,
+          lostAt: now,
+          lostReason: reason,
+          nextActionAt: null,
+        });
+        await repositories.leads.recordHistory(scope, lead.id, {
+          userId: currentUser.id,
+          action: 'LEAD_LOST',
+          before: { status: lead.status },
+          after: {
+            status: 'LOST',
+            lostReason: reason,
+            qualificationStatus: created ? 'NOT_STARTED' : undefined,
+          },
+        });
+        await repositories.auditLogs.record(scope, {
+          userId: currentUser.id,
+          entityType: 'Lead',
+          entityId: lead.id,
+          action: 'LEAD_LOST',
+          before: { status: lead.status },
+          after: { status: 'LOST', lostReason: reason },
+        });
+        await repositories.outbox.enqueue(scope, {
+          type: 'DOMAIN_EVENT',
+          payload: {
+            eventName: 'LeadLost',
+            aggregateType: 'Lead',
+            aggregateId: lead.id,
+            organizationId: currentUser.organizationId,
+            occurredAt: now.toISOString(),
+          },
+        });
+      }
+
+      await repositories.followUps.cancelPendingForConversation(
+        scope,
+        conversationId,
+        'LEAD_LOST',
+      );
+      await repositories.followUps.cancelPendingForLead(
+        scope,
+        lead.id,
+        'LEAD_LOST',
+      );
+      await repositories.conversations.transitionAutomation(
+        scope,
+        conversationId,
+        'CLOSED',
+        { userId: currentUser.id, reason: 'LEAD_LOST' },
+      );
+      await repositories.conversations.updateStatus(
+        scope,
+        conversationId,
+        'CLOSED',
+      );
+
+      return { updated: lead.status !== 'LOST', leadId: lead.id, created };
+    });
+  }
+
   async assume(currentUser: AuthenticatedUser, id: string) {
     return withTransaction(async (repositories) => {
       const scope = { organizationId: currentUser.organizationId };
@@ -157,6 +429,7 @@ export class ConversationsService {
         scope,
         id,
         'ASSUMED_BY_AGENT',
+        'LEAD_NURTURE',
       );
       if (conversation.leadId) {
         await repositories.leads.update(scope, conversation.leadId, {

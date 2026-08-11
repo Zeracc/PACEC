@@ -4,6 +4,21 @@
 > real. Não utilize dados de clientes, credenciais reais ou envio de mensagens
 > em produção sem concluir o roteiro de homologação.
 
+## Testar o piloto agora
+
+Para desenvolvimento local, use o comando abaixo. Para uma implantação real,
+use o guia canônico de [produção](docs/production.md).
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1
+```
+
+Depois, abra **<http://localhost:8080>**. Na stack Docker do piloto, a porta
+`3000` é interna e não deve ser acessada diretamente.
+
+> Para o piloto Uazapi, não execute `docker compose` sem `-p pacec-pilot` e sem
+> `docker-compose.pilot.yml`: o Compose base usa outro banco e provider mock.
+
 PACEC é uma plataforma de automação comercial para escritórios contábeis. Ela
 centraliza contatos e conversas de WhatsApp, qualifica leads, organiza o funil
 comercial e permite que uma pessoa assuma o atendimento quando necessário.
@@ -26,6 +41,15 @@ etapa pendente.
   adapter Uazapi preparado para homologação;
 - webhook idempotente, fila transacional de saída, auditoria, opt-out e
   exportação de dados;
+- opt-in auditável, janela obrigatória de 24 horas e circuit breaker persistente
+  por qualidade para envios Uazapi;
+- preços versionados, propostas por WhatsApp, registro de venda e pagamento
+  manual;
+- classificação de documentos recebidos e fronteira configurável de OCR;
+- processos de abertura com checklist instanciado, pendência documental ativa,
+  histórico, responsável e prazo;
+- OCR local/mock assíncrono para RG/CNH e comprovante de endereço, sempre com
+  revisão humana antes da aprovação;
 - anexos opcionais em R2/S3, com segregação por organização e URLs assinadas;
 - imagens Docker, CI, roteiro de staging e scripts de backup criptografado.
 
@@ -36,13 +60,14 @@ para uso operacional, ainda é necessário:
 
 1. criar um ambiente de homologação isolado;
 2. configurar secrets, R2 e uma instância Uazapi exclusivos desse ambiente;
-3. executar e registrar os 15 cenários do [roteiro do piloto](docs/pilot-homologation.md);
+3. executar e registrar os 18 cenários do [roteiro do piloto](docs/pilot-homologation.md);
 4. corrigir falhas bloqueantes ou altas encontradas;
 5. obter a aprovação do escritório piloto.
 
-Até essa etapa, use apenas o provider `mock`, o banco local e os dados de
-demonstração. A implementação de Uazapi existe, mas não deve ser entendida
-como uma integração já validada em ambiente real.
+Para testes puramente locais, use o provider `mock`. Um piloto Uazapi deve usar
+número, banco e participantes consentidos exclusivos, seguir os controles de
+segurança descritos em [docs/uazapi.md](docs/uazapi.md) e não deve ser entendido
+como uma integração oficial ou livre de risco externo.
 
 ## Arquitetura
 
@@ -63,7 +88,10 @@ packages/
 Stack principal: TypeScript, Bun, Next.js, NestJS, PostgreSQL, Prisma, Docker
 e Turborepo.
 
-## Comece localmente
+## Desenvolvimento local com provider mock
+
+Esta seção descreve o desenvolvimento com `bun run dev`, não a produção Docker
+com Uazapi real.
 
 ### Pré-requisitos
 
@@ -136,14 +164,16 @@ privado com o mantenedor do repositório.
 | Rodar testes de autenticação              | `bun run test:auth`                           |
 | Rodar testes de WhatsApp                  | `bun run test:whatsapp`                       |
 | Rodar testes do fluxo comercial           | `bun run test:commercial`                     |
+| Rodar regras de processo e OCR local      | `bun run test:processes`                      |
 | Rodar testes do worker                    | `bun run test:worker`                         |
 
 `bun run db:reset` apaga o banco de desenvolvimento local. Não o execute em
 ambientes compartilhados.
 
-## Executar em containers
+## Executar o ambiente Docker base com provider mock
 
-Para testar o produto completo localmente, incluindo proxy:
+Esta opção cria o ambiente Docker de desenvolvimento com outro banco e provider
+WhatsApp `mock`. Ela não deve ser usada para operar o piloto Uazapi.
 
 ```bash
 docker compose --profile full up -d --build
@@ -153,18 +183,29 @@ docker compose exec api bun run --filter @pacec/database migrate:deploy
 Abra <http://localhost:8080>. O proxy encaminha `/api` para a API e as demais
 rotas para o painel web.
 
-As instruções de staging, rollback, backup e restauração estão em
-[deploy/README.md](deploy/README.md). Deploy externo, DNS, webhooks e envio de
-mensagens reais devem ocorrer somente após autorização e homologação.
+As instruções de VM, domínio, Cloudflare Tunnel, backup, Uazapi e primeira
+subida estão no [guia de produção](docs/production.md). Deploy externo, DNS,
+webhooks e envio de mensagens reais devem ocorrer somente após autorização e
+homologação.
+
+O deploy de staging suportado deve ser executado com:
+
+```bash
+IMAGE_TAG=<tag-imutável> sh scripts/deploy-staging.sh
+```
+
+O script exige backup criptografado confirmado antes de aplicar migrações. Não
+substitua esse fluxo por `docker compose up` manual em um ambiente real.
 
 ## Documentação
 
-- [Plano de produto e arquitetura](docs/context.md)
-- [Estado técnico e plano de execução](docs/execution-plan.md)
+- [Produção: VM, domínio, Cloudflare, secrets e ativação](docs/production.md)
 - [Integração com Uazapi](docs/uazapi.md)
-- [Ambiente local do piloto com WhatsApp real](docs/pilot-environment.md)
-- [Roteiro de homologação do piloto](docs/pilot-homologation.md)
-- [Operação, staging e backups](deploy/README.md)
+- [Roteiro de homologação](docs/pilot-homologation.md)
+- [Automação WhatsApp, agenda e follow-ups](docs/mvp-whatsapp-automation.md)
+- [Propostas, pagamento, documentos e OCR](docs/POS_FECHAMENTO.md)
+- [Plano de produto e arquitetura](docs/context.md)
+- [Briefing do site institucional](docs/institutional-site-brief.md)
 - [Guia de contribuição](CONTRIBUTING.md)
 
 ## Contribuição

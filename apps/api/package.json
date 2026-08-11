@@ -11,7 +11,9 @@
     "test:auth": "bun test src/auth/auth.integration.test.ts",
     "test:platform": "bun test src/platform/*.test.ts",
     "test:whatsapp": "bun test src/whatsapp/*.test.ts",
-    "test:commercial": "bun test src/qualification/*.test.ts"
+    "test:commercial": "bun test src/qualification/*.test.ts && bun test src/commercial/*.test.ts src/payments/*.test.ts",
+    "test:processes": "bun test src/processes/*.test.ts",
+    "test:conversations": "bun test src/conversations/*.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1096.0",
@@ -24,6 +26,8 @@
     "@pacec/contracts": "workspace:*",
     "@pacec/database": "workspace:*",
     "@pacec/logger": "workspace:*",
+    "@pacec/scheduling": "workspace:*",
+    "@pacec/whatsapp": "workspace:*",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "cookie-parser": "^1.4.7",
@@ -31,6 +35,7 @@
     "express": "^5.2.1",
     "helmet": "^8.3.0",
     "jose": "^6.1.3",
+    "redis": "^6.2.0",
     "reflect-metadata": "latest",
     "rxjs": "latest",
     "swagger-ui-express": "latest",

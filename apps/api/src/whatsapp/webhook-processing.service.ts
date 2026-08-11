@@ -1,12 +1,25 @@
-import { Injectable, Optional } from '@nestjs/common';
-import type { NormalizedWebhookEvent } from '@pacec/contracts';
+import { randomUUID } from 'node:crypto';
+
+import {
+  Injectable,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
+import {
+  type NormalizedWebhookEvent,
+  qualityCircuitReason,
+  WHATSAPP_QUALITY_POLICY,
+} from '@pacec/contracts';
 import {
   createRepositories,
   getPrismaClient,
   withTransaction,
 } from '@pacec/database';
 import { logger } from '@pacec/logger';
+import { z } from 'zod';
 
+import { ProcessesService } from '../processes/processes.service.js';
 import { QualificationEngine } from '../qualification/qualification.engine.js';
 import { MediaStorageService } from './media-storage.service.js';
 
@@ -16,87 +29,211 @@ type WebhookProcessingInput = {
   event: NormalizedWebhookEvent;
 };
 
-/** Keeps durable receipt independent from later business processing. */
+type ClaimedWebhook = {
+  id: string;
+  organizationId: string;
+  provider: string;
+  externalEventId: string;
+  eventType: string;
+  normalizedEvent: unknown;
+  attempts: number;
+  maxAttempts: number;
+};
+
+const eventTypeSchema = z.enum([
+  'message.received',
+  'message.sent',
+  'message.delivered',
+  'message.read',
+  'message.failed',
+  'instance.connection.updated',
+  'unknown',
+]);
+
+const storedWebhookSchema = z.object({
+  provider: z.string().min(1),
+  externalEventId: z.string().min(1),
+  providerInstanceId: z.string().min(1).optional(),
+  type: eventTypeSchema,
+  occurredAt: z.string().datetime(),
+  senderPhone: z.string().optional(),
+  providerMessageId: z.string().optional(),
+  text: z.string().optional(),
+  senderName: z.string().optional(),
+  connectionStatus: z.string().optional(),
+  failureCode: z.string().optional(),
+  selection: z
+    .object({
+      id: z.string().min(1),
+      title: z.string().optional(),
+    })
+    .optional(),
+  media: z
+    .object({
+      id: z.string().min(1),
+      url: z.string().optional(),
+      mimeType: z.string().min(1),
+      fileName: z.string().optional(),
+      sizeBytes: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+});
+
+/**
+ * Claims durable webhook rows and applies each event atomically with its
+ * business effects. The database remains the queue, so API restarts do not
+ * lose accepted deliveries.
+ */
 @Injectable()
-export class WebhookProcessingService {
+export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
+  private runPromise?: Promise<void>;
+  private interval?: ReturnType<typeof setInterval>;
+  private readonly workerId = `webhook-${randomUUID()}`;
+  private readonly pollIntervalMs = 1_000;
+
   constructor(
     private readonly qualification: QualificationEngine = new QualificationEngine(),
     @Optional()
     private readonly mediaStorage?: MediaStorageService,
+    private readonly processes: ProcessesService = new ProcessesService(),
   ) {}
 
-  schedule(input: WebhookProcessingInput) {
-    queueMicrotask(() => {
-      void this.process(input).catch((error: unknown) => {
-        logger.error('webhook.processing.failed', {
-          provider: input.event.provider,
-          eventType: input.event.type,
-          organizationId: input.organizationId,
-          whatsappInstanceId: input.whatsappInstanceId,
-          errorCode: error instanceof Error ? error.name : 'UNKNOWN',
-        });
-      });
-    });
+  onModuleInit() {
+    this.interval = setInterval(() => void this.tick(), this.pollIntervalMs);
+    this.schedule();
   }
 
-  private async process(input: WebhookProcessingInput) {
-    const repositories = createRepositories(getPrismaClient());
-    await repositories.processedWebhooks.markProcessing(
-      input.event.provider,
-      input.event.externalEventId,
-    );
-    try {
-      if (input.event.type === 'message.received') {
-        await this.processInboundMessage(input);
-      } else if (input.event.type.startsWith('message.')) {
-        await this.processMessageStatus(input);
-      } else if (input.event.type === 'instance.connection.updated') {
-        await repositories.whatsappInstances.updateConnectionStatus(
-          { organizationId: input.organizationId },
-          input.whatsappInstanceId,
-          input.event.connectionStatus ?? 'unknown',
-          input.event.occurredAt,
-        );
-      }
-      await repositories.processedWebhooks.markProcessed(
-        input.event.provider,
-        input.event.externalEventId,
+  async onModuleDestroy() {
+    if (this.interval) clearInterval(this.interval);
+    await this.runPromise;
+  }
+
+  schedule() {
+    void this.tick();
+  }
+
+  tick() {
+    if (this.runPromise) return this.runPromise;
+    this.runPromise = this.drain().finally(() => {
+      this.runPromise = undefined;
+    });
+    return this.runPromise;
+  }
+
+  private async drain() {
+    for (;;) {
+      const item = await withTransaction((repositories) =>
+        repositories.processedWebhooks.claimNext(this.workerId),
       );
-      logger.info(
-        input.event.type === 'unknown'
-          ? 'webhook.event.unknown'
-          : 'webhook.event.processed',
-        {
-          provider: input.event.provider,
-          eventType: input.event.type,
-          organizationId: input.organizationId,
-          whatsappInstanceId: input.whatsappInstanceId,
-        },
-      );
-    } catch (error) {
-      await repositories.processedWebhooks.markFailed(
-        input.event.provider,
-        input.event.externalEventId,
-        this.errorMessage(error),
-      );
-      throw error;
+      if (!item) return;
+      await this.processClaimed(item);
     }
   }
 
-  private async processInboundMessage(input: WebhookProcessingInput) {
+  private async processClaimed(item: ClaimedWebhook) {
+    try {
+      const event = this.restoreEvent(item.normalizedEvent);
+      if (!event.providerInstanceId) {
+        throw new Error('Stored webhook event has no provider instance id.');
+      }
+      const instance = await createRepositories(
+        getPrismaClient(),
+      ).whatsappInstances.findActiveByProviderExternalId(
+        'UAZAPI',
+        event.providerInstanceId,
+      );
+      if (!instance || instance.organizationId !== item.organizationId) {
+        throw new Error('Stored webhook instance is unavailable.');
+      }
+      await this.process(
+        {
+          organizationId: item.organizationId,
+          whatsappInstanceId: instance.id,
+          event,
+        },
+        item.id,
+      );
+    } catch (error) {
+      await createRepositories(
+        getPrismaClient(),
+      ).processedWebhooks.markAttemptFailed(
+        item.id,
+        item.attempts,
+        item.maxAttempts,
+        this.errorMessage(error),
+      );
+      logger.error('webhook.processing.failed', {
+        provider: item.provider,
+        eventType: item.eventType,
+        organizationId: item.organizationId,
+        externalEventId: item.externalEventId,
+        attempts: item.attempts,
+        errorCode: error instanceof Error ? error.name : 'UNKNOWN',
+      });
+    }
+  }
+
+  private async process(input: WebhookProcessingInput, webhookEventId: string) {
+    if (input.event.type === 'message.received') {
+      await this.processInboundMessage(input, webhookEventId);
+    } else {
+      await withTransaction(async (repositories) => {
+        if (input.event.type.startsWith('message.')) {
+          await this.processMessageStatus(input, repositories);
+        } else if (input.event.type === 'instance.connection.updated') {
+          await repositories.whatsappInstances.updateConnectionStatus(
+            { organizationId: input.organizationId },
+            input.whatsappInstanceId,
+            input.event.connectionStatus ?? 'unknown',
+            input.event.occurredAt,
+          );
+        }
+        await repositories.processedWebhooks.markProcessedById(webhookEventId);
+      });
+    }
+    logger.info(
+      input.event.type === 'unknown'
+        ? 'webhook.event.unknown'
+        : 'webhook.event.processed',
+      {
+        provider: input.event.provider,
+        eventType: input.event.type,
+        organizationId: input.organizationId,
+        whatsappInstanceId: input.whatsappInstanceId,
+      },
+    );
+  }
+
+  private async processInboundMessage(
+    input: WebhookProcessingInput,
+    webhookEventId: string,
+  ) {
     const event = input.event;
     if (!event.senderPhone || !event.providerMessageId) {
       throw new Error('Inbound message is missing phone or provider id.');
     }
     const senderPhone = event.senderPhone;
     const providerMessageId = event.providerMessageId;
+    const streamKey = [
+      input.organizationId,
+      input.whatsappInstanceId,
+      senderPhone,
+    ].join(':');
 
     const result = await withTransaction(async (repositories) => {
+      await repositories.conversations.acquireAutomationStreamLock(streamKey);
       const scope = { organizationId: input.organizationId };
       const contact = await repositories.contacts.upsert(scope, {
         phone: senderPhone,
         name: event.senderName,
       });
+      const consent = await this.recordInboundConsent(
+        repositories,
+        scope,
+        contact.id,
+        Boolean(contact.optedOutAt),
+        event,
+      );
       const existingLead = await repositories.leads.findActiveForContact(
         scope,
         contact.id,
@@ -110,6 +247,13 @@ export class WebhookProcessingService {
           lastMessageAt: event.occurredAt,
         },
       );
+      if (consent === 'REGRANTED') {
+        await repositories.conversations.resumeAutomation(
+          scope,
+          conversation.id,
+          'NEW',
+        );
+      }
       const message = await repositories.messages.create(scope, {
         conversationId: conversation.id,
         whatsappInstanceId: input.whatsappInstanceId,
@@ -130,17 +274,103 @@ export class WebhookProcessingService {
             status: 'PENDING',
           })
         : null;
+      const processDocument =
+        event.media && media && conversation.leadId
+          ? await this.processes.associateInboundMedia(repositories, {
+              organizationId: input.organizationId,
+              leadId: conversation.leadId,
+              messageMediaId: media.id,
+              mimeType: event.media.mimeType,
+            })
+          : null;
       await repositories.followUps.cancelPendingForConversation(
         scope,
         conversation.id,
         'CONTACT_REPLIED',
+        'LEAD_NURTURE',
+      );
+      await repositories.followUps.cancelPendingForConversation(
+        scope,
+        conversation.id,
+        'CONTACT_REPLIED',
+        'QUALIFICATION_ABANDONED',
       );
       if (conversation.leadId) {
         await repositories.leads.update(scope, conversation.leadId, {
           nextActionAt: null,
         });
       }
-      return { contact, conversation, message, media };
+      if (processDocument?.associated) {
+        await repositories.followUps.cancelPendingForConversation(
+          scope,
+          conversation.id,
+          'DOCUMENT_RECEIVED',
+          'DOCUMENT_PENDING',
+        );
+      }
+      if (event.media && media) {
+        if (!processDocument?.associated) {
+          await repositories.conversations.requestHuman(
+            scope,
+            conversation.id,
+            'UNASSOCIATED_DOCUMENT_REVIEW',
+          );
+        }
+        const instance = await repositories.whatsappInstances.findById(
+          scope,
+          input.whatsappInstanceId,
+        );
+        if (instance) {
+          const receiptText = processDocument?.associated
+            ? 'Arquivo recebido e encaminhado para análise. A aprovação será feita pela equipe; enviaremos a próxima solicitação depois da revisão.'
+            : 'Arquivo recebido, mas não foi possível associá-lo com segurança à pendência atual. Nossa equipe fará a revisão no painel.';
+          const receiptMessage = await repositories.messages.create(scope, {
+            conversationId: conversation.id,
+            whatsappInstanceId: instance.id,
+            clientMessageId: randomUUID(),
+            direction: 'OUTBOUND',
+            type: 'TEXT',
+            status: 'QUEUED',
+            content: receiptText,
+          });
+          await repositories.outbox.enqueue(scope, {
+            type: 'WHATSAPP_SEND',
+            conversationId: conversation.id,
+            messageId: receiptMessage.id,
+            payload: {
+              organizationId: input.organizationId,
+              messageId: receiptMessage.id,
+              clientMessageId: receiptMessage.clientMessageId,
+              recipientPhone: contact.phone,
+              content: { kind: 'text', text: receiptText },
+              provider: instance.provider,
+              externalInstanceId: instance.externalInstanceId,
+            },
+          });
+        }
+      } else {
+        await this.qualification.handleInbound(
+          {
+            organizationId: input.organizationId,
+            contactId: contact.id,
+            conversationId: conversation.id,
+            whatsappInstanceId: input.whatsappInstanceId,
+            text: event.text,
+            selectionId: event.selection?.id,
+          },
+          repositories,
+        );
+        if (this.isExplicitOptOut(event.text)) {
+          await this.evaluateQualityCircuit(
+            repositories,
+            scope,
+            input.whatsappInstanceId,
+            false,
+          );
+        }
+      }
+      await repositories.processedWebhooks.markProcessedById(webhookEventId);
+      return { contact, conversation, message, media, processDocument };
     });
 
     logger.info('conversation.message.received', {
@@ -150,10 +380,12 @@ export class WebhookProcessingService {
       contactId: result.contact.id,
       conversationId: result.conversation.id,
       messageId: result.message.id,
+      processDocumentId: result.processDocument?.id,
+      processDocumentAssociated: result.processDocument?.associated,
     });
-    if (event.media && result.media) {
-      if (this.mediaStorage) {
-        await this.mediaStorage.ingest({
+    if (event.media && result.media && this.mediaStorage) {
+      await this.mediaStorage
+        .ingest({
           organizationId: input.organizationId,
           messageMediaId: result.media.id,
           providerMediaId: event.media.id,
@@ -161,22 +393,15 @@ export class WebhookProcessingService {
           mimeType: event.media.mimeType,
           fileName: event.media.fileName,
           declaredSize: event.media.sizeBytes,
+        })
+        .catch((error: unknown) => {
+          logger.error('media.ingestion.failed', {
+            organizationId: input.organizationId,
+            messageMediaId: result.media?.id,
+            errorCode: error instanceof Error ? error.name : 'UNKNOWN',
+          });
         });
-      }
-      await createRepositories(getPrismaClient()).conversations.requestHuman(
-        { organizationId: input.organizationId },
-        result.conversation.id,
-        'UNSUPPORTED_MEDIA_MESSAGE',
-      );
-      return;
     }
-    await this.qualification.handleInbound({
-      organizationId: input.organizationId,
-      contactId: result.contact.id,
-      conversationId: result.conversation.id,
-      whatsappInstanceId: input.whatsappInstanceId,
-      text: event.text,
-    });
   }
 
   private messageType(mimeType?: string) {
@@ -187,7 +412,10 @@ export class WebhookProcessingService {
     return 'DOCUMENT' as const;
   }
 
-  private async processMessageStatus(input: WebhookProcessingInput) {
+  private async processMessageStatus(
+    input: WebhookProcessingInput,
+    repositories: ReturnType<typeof createRepositories>,
+  ) {
     const event = input.event;
     if (!event.providerMessageId) return;
     const statuses = {
@@ -198,9 +426,11 @@ export class WebhookProcessingService {
     } as const;
     const status = statuses[event.type as keyof typeof statuses];
     if (!status) return;
-    const result = await createRepositories(
-      getPrismaClient(),
-    ).messages.updateProviderStatus(
+    const previous = await repositories.messages.findByProviderMessageId(
+      { organizationId: input.organizationId },
+      event.providerMessageId,
+    );
+    const result = await repositories.messages.updateProviderStatus(
       { organizationId: input.organizationId },
       event.providerMessageId,
       status,
@@ -214,7 +444,139 @@ export class WebhookProcessingService {
         messageId: event.providerMessageId,
         requestedStatus: status,
       });
+    } else if (status === 'FAILED' && previous?.whatsappInstanceId) {
+      await this.evaluateQualityCircuit(
+        repositories,
+        { organizationId: input.organizationId },
+        previous.whatsappInstanceId,
+        true,
+      );
     }
+  }
+
+  private async recordInboundConsent(
+    repositories: ReturnType<typeof createRepositories>,
+    scope: { organizationId: string },
+    contactId: string,
+    currentlyOptedOut: boolean,
+    event: NormalizedWebhookEvent,
+  ) {
+    if (this.isExplicitOptOut(event.text)) return 'UNCHANGED' as const;
+    const latest = await repositories.contacts.latestWhatsAppConsent(
+      scope,
+      contactId,
+    );
+    if (latest?.action === 'GRANTED') return 'UNCHANGED' as const;
+    if (
+      (latest?.action === 'REVOKED' || currentlyOptedOut) &&
+      !this.isExplicitOptIn(event.text)
+    ) {
+      return 'UNCHANGED' as const;
+    }
+    await repositories.contacts.recordWhatsAppConsent(scope, {
+      contactId,
+      action: 'GRANTED',
+      source:
+        latest?.action === 'REVOKED' || currentlyOptedOut
+          ? 'WHATSAPP_EXPLICIT_REOPT_IN'
+          : 'WHATSAPP_USER_INITIATED',
+      categories: ['SERVICE'],
+      evidence: `provider-message:${event.providerMessageId}`,
+      occurredAt: new Date(),
+    });
+    return latest?.action === 'REVOKED' || currentlyOptedOut
+      ? ('REGRANTED' as const)
+      : ('GRANTED' as const);
+  }
+
+  private isExplicitOptIn(text?: string) {
+    const normalized = text
+      ?.normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+    return [
+      'iniciar',
+      'quero iniciar',
+      'aceito receber mensagens',
+      'autorizo o atendimento',
+    ].includes(normalized ?? '');
+  }
+
+  private isExplicitOptOut(text?: string) {
+    const normalized = text
+      ?.normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+    return [
+      'sair',
+      'parar',
+      'cancelar mensagens',
+      'nao quero receber',
+      'remover meu contato',
+    ].some((keyword) => normalized?.includes(keyword));
+  }
+
+  private async evaluateQualityCircuit(
+    repositories: ReturnType<typeof createRepositories>,
+    scope: { organizationId: string },
+    instanceId: string,
+    incrementFailure: boolean,
+  ) {
+    const now = new Date();
+    if (incrementFailure) {
+      await repositories.whatsappInstances.recordQualityFailure(
+        scope,
+        instanceId,
+        now,
+      );
+    }
+    const snapshot = await repositories.whatsappInstances.qualitySnapshot(
+      scope,
+      instanceId,
+      WHATSAPP_QUALITY_POLICY.lookbackHours,
+      now,
+    );
+    if (!snapshot) return;
+    const reason = qualityCircuitReason(snapshot);
+    if (!reason) return;
+    const opened = await repositories.whatsappInstances.openQualityCircuit(
+      scope,
+      instanceId,
+      reason,
+      now,
+    );
+    if (!opened.count) return;
+    const recipients =
+      await repositories.users.listNotificationRecipients(scope);
+    if (recipients.length) {
+      await repositories.notifications.createMany(scope, {
+        userIds: recipients.map((user) => user.id),
+        type: 'WHATSAPP_CIRCUIT_OPEN',
+        entityType: 'WhatsAppInstance',
+        entityId: instanceId,
+        title: `Envios do WhatsApp pausados: ${reason}`,
+      });
+    }
+    logger.error('whatsapp.quality_circuit.opened', {
+      organizationId: scope.organizationId,
+      whatsappInstanceId: instanceId,
+      reason,
+      outboundMessages: snapshot.outboundMessages,
+      failedMessages: snapshot.failedMessages,
+      contactedRecipients: snapshot.contactedRecipients,
+      optedOutRecipients: snapshot.optedOutRecipients,
+    });
+  }
+
+  private restoreEvent(value: unknown): NormalizedWebhookEvent {
+    const parsed = storedWebhookSchema.parse(value);
+    return {
+      ...parsed,
+      occurredAt: new Date(parsed.occurredAt),
+      rawPayload: undefined,
+    };
   }
 
   private errorMessage(error: unknown): string {

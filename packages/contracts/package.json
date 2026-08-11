@@ -9,6 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "lint": "eslint src",
+    "test:whatsapp-safety": "bun test src/whatsapp-safety.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   }
 }
