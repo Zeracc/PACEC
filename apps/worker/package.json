@@ -9,13 +9,17 @@
     "start": "bun dist/main.js",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:integration": "bun test src/*.integration.test.ts"
+    "test:integration": "bun test src/*.integration.test.ts",
+    "test:ocr": "bun test src/ocr.provider.test.ts"
   },
   "dependencies": {
     "@pacec/config": "workspace:*",
     "@pacec/contracts": "workspace:*",
     "@pacec/database": "workspace:*",
     "@pacec/logger": "workspace:*",
+    "@pacec/scheduling": "workspace:*",
+    "@pacec/whatsapp": "workspace:*",
+    "@aws-sdk/client-s3": "^3.1096.0",
     "dotenv": "^16.6.1",
     "zod": "^3.24.2"
   }

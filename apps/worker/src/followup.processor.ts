@@ -6,6 +6,7 @@ import {
   withTransaction,
 } from '@pacec/database';
 import { logger } from '@pacec/logger';
+import { BusinessCalendar } from '@pacec/scheduling';
 
 export class FollowUpProcessor {
   private running = false;
@@ -36,12 +37,57 @@ export class FollowUpProcessor {
     sequenceId: string | null;
     stepPosition: number | null;
     content: string | null;
+    purpose: string;
     attempts: number;
     maxAttempts: number;
   }) {
     const scope = { organizationId: followUp.organizationId };
     try {
       await withTransaction(async (repositories) => {
+        const organization = await repositories.organizations.findById(
+          followUp.organizationId,
+        );
+        if (!organization) {
+          await repositories.followUps.cancelById(
+            scope,
+            followUp.id,
+            'ORGANIZATION_NOT_AVAILABLE',
+          );
+          return;
+        }
+        if (
+          !organization.postClosingFollowUpsEnabled &&
+          [
+            'PROPOSAL_PENDING',
+            'PAYMENT_PENDING',
+            'DOCUMENT_PENDING',
+            'DOCUMENT_REJECTED',
+            'PROCESS_STALLED',
+            'READY_WITHOUT_RESPONSIBLE',
+          ].includes(followUp.purpose)
+        ) {
+          await repositories.followUps.cancelById(
+            scope,
+            followUp.id,
+            'POST_CLOSING_FOLLOW_UPS_DISABLED',
+          );
+          return;
+        }
+        if (followUp.purpose !== 'APPOINTMENT_REMINDER') {
+          const now = new Date();
+          const nextBusinessTime = new BusinessCalendar(
+            organization.timezone,
+            organization.businessHours,
+          ).nextOpen(now);
+          if (nextBusinessTime.getTime() > now.getTime() + 1_000) {
+            await repositories.followUps.reschedule(
+              scope,
+              followUp.id,
+              nextBusinessTime,
+            );
+            return;
+          }
+        }
         if (!followUp.conversationId) {
           await repositories.followUps.cancelById(
             scope,
@@ -55,7 +101,10 @@ export class FollowUpProcessor {
             scope,
             followUp.conversationId,
           );
-        const ineligibleReason = this.ineligibleReason(conversation);
+        const ineligibleReason = this.ineligibleReason(
+          conversation,
+          followUp.purpose,
+        );
         if (ineligibleReason) {
           await repositories.followUps.cancelById(
             scope,
@@ -96,7 +145,7 @@ export class FollowUpProcessor {
           content: text,
         });
         await repositories.outbox.enqueue(scope, {
-          type: 'WHATSAPP_SEND_TEXT',
+          type: 'WHATSAPP_SEND',
           conversationId: conversation.id,
           messageId: message.id,
           payload: {
@@ -104,46 +153,20 @@ export class FollowUpProcessor {
             messageId: message.id,
             clientMessageId: message.clientMessageId,
             recipientPhone: conversation.contact.phone,
-            text,
+            content: { kind: 'text', text },
             provider: conversation.whatsappInstance.provider,
             externalInstanceId:
               conversation.whatsappInstance.externalInstanceId,
           },
         });
-        await repositories.followUps.markSent(scope, followUp.id);
+        await repositories.followUps.markQueued(scope, followUp.id, message.id);
         await repositories.conversations.updateLastMessage(
           scope,
           conversation.id,
           message.createdAt,
         );
-
-        const nextStep = sequence?.steps.find(
-          (step) => step.position > (followUp.stepPosition ?? 0),
-        );
-        if (nextStep && sequence) {
-          const scheduledAt = new Date(
-            Date.now() + nextStep.delayMinutes * 60_000,
-          );
-          await repositories.followUps.schedule(scope, {
-            conversationId: conversation.id,
-            leadId: conversation.leadId ?? undefined,
-            assignedUserId: conversation.assignedUserId ?? undefined,
-            sequenceId: sequence.id,
-            stepPosition: nextStep.position,
-            scheduledAt,
-          });
-          if (conversation.leadId) {
-            await repositories.leads.update(scope, conversation.leadId, {
-              nextActionAt: scheduledAt,
-            });
-          }
-        } else if (conversation.leadId) {
-          await repositories.leads.update(scope, conversation.leadId, {
-            nextActionAt: null,
-          });
-        }
       });
-      logger.info('follow_up.processed', {
+      logger.info('follow_up.queued', {
         organizationId: followUp.organizationId,
         followUpId: followUp.id,
       });
@@ -172,6 +195,7 @@ export class FollowUpProcessor {
         >['conversations']['findByIdWithDetails']
       >
     > | null,
+    purpose: string,
   ) {
     if (!conversation) return 'CONVERSATION_NOT_FOUND';
     if (conversation.status === 'CLOSED') return 'CONVERSATION_CLOSED';
@@ -180,6 +204,7 @@ export class FollowUpProcessor {
       return 'AUTOMATION_INACTIVE';
     }
     if (
+      purpose === 'LEAD_NURTURE' &&
       conversation.lead &&
       ['WON', 'LOST'].includes(conversation.lead.status)
     ) {

@@ -1,8 +1,7 @@
+import { UazapiHttpClient, UazapiWhatsAppProvider } from '@pacec/whatsapp';
 import { describe, expect, test } from 'bun:test';
 
 import { MockWhatsAppProvider } from './mock.provider.js';
-import { UazapiHttpClient } from './uazapi.http-client.js';
-import { UazapiWhatsAppProvider } from './uazapi.provider.js';
 import { selectWhatsAppProvider } from './whatsapp.module.js';
 
 const provider = new MockWhatsAppProvider('test-webhook-secret');

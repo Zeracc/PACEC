@@ -7,7 +7,9 @@
       "@pacec/config": ["packages/config/src/index.ts"],
       "@pacec/database": ["packages/database/src/index.ts"],
       "@pacec/logger": ["packages/logger/src/index.ts"],
-      "@pacec/ui": ["packages/ui/src/index.ts"]
+      "@pacec/scheduling": ["packages/scheduling/src/index.ts"],
+      "@pacec/ui": ["packages/ui/src/index.ts"],
+      "@pacec/whatsapp": ["packages/whatsapp/src/index.ts"]
     }
   },
   "files": []

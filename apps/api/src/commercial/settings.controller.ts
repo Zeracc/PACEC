@@ -28,7 +28,12 @@ export class CommercialSettingsController {
   updateOrganization(
     @CurrentUser() user: AuthenticatedUser,
     @Body()
-    input: { timezone?: string; businessHours?: Record<string, unknown> },
+    input: {
+      timezone?: string;
+      businessHours?: Record<string, unknown>;
+      postClosingFollowUpsEnabled?: boolean;
+      postClosingFollowUpSettings?: Record<string, number>;
+    },
   ) {
     return this.settings.updateOrganizationSettings(user, input);
   }
@@ -38,9 +43,73 @@ export class CommercialSettingsController {
   createService(
     @CurrentUser() user: AuthenticatedUser,
     @Body()
-    input: { name?: string; description?: string; isActive?: boolean },
+    input: {
+      name?: string;
+      description?: string;
+      isActive?: boolean;
+      qualificationFields?: string[];
+      requiresMeeting?: boolean;
+      meetingDurationMinutes?: number;
+      meetingLeadTimeHours?: number;
+      amountInCents?: number;
+      setupFeeInCents?: number;
+      billingCycle?: 'ONE_TIME' | 'MONTHLY';
+    },
   ) {
     return this.settings.createService(user, input);
+  }
+
+  @Post('services/:id/prices')
+  @RequirePermissions('settings:manage')
+  createServicePrice(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body()
+    input: {
+      amountInCents?: number;
+      setupFeeInCents?: number;
+      billingCycle?: 'ONE_TIME' | 'MONTHLY';
+    },
+  ) {
+    return this.settings.createServicePrice(user, id, input);
+  }
+
+  @Post('services/:id/document-requirements')
+  @RequirePermissions('settings:manage')
+  createDocumentRequirement(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body()
+    input: {
+      code?: string;
+      name?: string;
+      description?: string;
+      isRequired?: boolean;
+      ocrEnabled?: boolean;
+      acceptedMimeTypes?: string[];
+      position?: number;
+    },
+  ) {
+    return this.settings.createDocumentRequirement(user, id, input);
+  }
+
+  @Patch('service-document-requirements/:id')
+  @RequirePermissions('settings:manage')
+  updateDocumentRequirement(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body()
+    input: {
+      name?: string;
+      description?: string;
+      isRequired?: boolean;
+      ocrEnabled?: boolean;
+      acceptedMimeTypes?: string[];
+      position?: number;
+      isActive?: boolean;
+    },
+  ) {
+    return this.settings.updateDocumentRequirement(user, id, input);
   }
 
   @Patch('services/:id')
@@ -49,7 +118,15 @@ export class CommercialSettingsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body()
-    input: { name?: string; description?: string; isActive?: boolean },
+    input: {
+      name?: string;
+      description?: string;
+      isActive?: boolean;
+      qualificationFields?: string[];
+      requiresMeeting?: boolean;
+      meetingDurationMinutes?: number;
+      meetingLeadTimeHours?: number;
+    },
   ) {
     return this.settings.updateService(user, id, input);
   }

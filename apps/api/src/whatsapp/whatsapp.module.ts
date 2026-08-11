@@ -1,14 +1,17 @@
 import { Module } from '@nestjs/common';
 import type { WhatsAppProvider } from '@pacec/contracts';
+import { UazapiHttpClient, UazapiWhatsAppProvider } from '@pacec/whatsapp';
 
+import { AppointmentSchedulingService } from '../appointments/appointment-scheduling.service.js';
 import { loadApiEnvironment } from '../config/env.js';
+import { SecurityNotifier } from '../platform/security-notifier.js';
+import { ProcessesService } from '../processes/processes.service.js';
 import { QualificationEngine } from '../qualification/qualification.engine.js';
 import { MessageTemplateFactory } from '../qualification/template.factory.js';
+import { MalwareScannerService } from './malware-scanner.service.js';
 import { MediaController } from './media.controller.js';
 import { MediaStorageService } from './media-storage.service.js';
 import { MockWhatsAppProvider } from './mock.provider.js';
-import { UazapiHttpClient } from './uazapi.http-client.js';
-import { UazapiWhatsAppProvider } from './uazapi.provider.js';
 import { UazapiWebhookController } from './uazapi-webhook.controller.js';
 import { WebhookIngestionService } from './webhook-ingestion.service.js';
 import { WebhookMetricsService } from './webhook-metrics.service.js';
@@ -36,9 +39,16 @@ export function selectWhatsAppProvider(
     WebhookIngestionService,
     WebhookMetricsService,
     WebhookProcessingService,
+    AppointmentSchedulingService,
     QualificationEngine,
     MessageTemplateFactory,
     MediaStorageService,
+    MalwareScannerService,
+    {
+      provide: SecurityNotifier,
+      useFactory: () => new SecurityNotifier(loadApiEnvironment()),
+    },
+    ProcessesService,
     {
       provide: MockWhatsAppProvider,
       useFactory: () =>
@@ -65,6 +75,7 @@ export function selectWhatsAppProvider(
         return new UazapiWhatsAppProvider(client, {
           instanceId: environment.UAZAPI_INSTANCE_ID ?? '',
           webhookSecret: environment.UAZAPI_WEBHOOK_SECRET ?? '',
+          webhookHmacSecret: environment.UAZAPI_WEBHOOK_HMAC_SECRET,
         });
       },
       inject: [UazapiHttpClient],

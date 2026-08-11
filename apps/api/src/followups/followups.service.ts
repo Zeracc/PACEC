@@ -17,6 +17,7 @@ export class FollowUpsService {
     const acceptedStatuses = [
       'PENDING',
       'PROCESSING',
+      'QUEUED',
       'SENT',
       'CANCELED',
       'FAILED',
@@ -26,7 +27,12 @@ export class FollowUpsService {
       {
         status: acceptedStatuses.includes(query.status ?? '')
           ? (query.status as
-              'PENDING' | 'PROCESSING' | 'SENT' | 'CANCELED' | 'FAILED')
+              | 'PENDING'
+              | 'PROCESSING'
+              | 'QUEUED'
+              | 'SENT'
+              | 'CANCELED'
+              | 'FAILED')
           : undefined,
         leadId: query.leadId,
         conversationId: query.conversationId,
