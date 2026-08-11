@@ -33,6 +33,16 @@ services:
       timeout: 3s
       retries: 10
 
+  redis:
+    image: redis:8.2-alpine
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   api:
     profiles: ['full']
     build:
@@ -46,6 +56,8 @@ services:
       COOKIE_SECURE: 'false'
       CORS_ORIGINS: http://localhost:8080
       TRUST_PROXY: 'true'
+      REDIS_URL: redis://redis:6379
+      CSRF_ORIGIN_CHECK: 'false'
       WHATSAPP_PROVIDER: mock
       MOCK_WHATSAPP_WEBHOOK_SECRET: ${MOCK_WHATSAPP_WEBHOOK_SECRET:-local-mock-webhook-secret}
       STORAGE_PROVIDER: disabled
@@ -54,6 +66,8 @@ services:
       - pacec_document_data:/workspace/.data/documents
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     restart: unless-stopped
 

@@ -12,6 +12,8 @@ UAZAPI_BASE_URL=https://sua-instancia.uazapi.com
 UAZAPI_TOKEN=token-da-instancia
 UAZAPI_INSTANCE_ID=id-externo-da-instancia
 UAZAPI_WEBHOOK_SECRET=segredo_aleatorio_url-safe_com_pelo_menos_16_caracteres
+# Deixe vazio enquanto a Uazapi não oferecer assinatura HMAC no painel.
+UAZAPI_WEBHOOK_HMAC_SECRET=
 UAZAPI_TIMEOUT_MS=10000
 UAZAPI_MAX_RETRIES=2
 ```
@@ -60,6 +62,14 @@ A Uazapi configura a URL do webhook, mas não define uma assinatura de entrega n
 
 Como o segredo integra a URL, configure o proxy reverso e a plataforma de observabilidade para não registrar esse caminho completo.
 
+`UAZAPI_WEBHOOK_HMAC_SECRET` é opcional e não substitui o segredo da URL. Ele
+só pode ser preenchido quando o servidor Uazapi estiver configurado para
+calcular HMAC-SHA256 sobre o corpo bruto e enviar o resultado em
+`x-uazapi-signature`. A interface e o contrato público atuais não oferecem esse
+campo. Se a variável for preenchida sem suporte do servidor, todas as entregas
+serão rejeitadas com `401`; por isso ela deve permanecer vazia no ambiente
+atual.
+
 Na configuração de webhook da Uazapi, use uma requisição autenticada com o token da instância, equivalente a:
 
 ```json
@@ -67,10 +77,9 @@ Na configuração de webhook da Uazapi, use uma requisição autenticada com o t
   "enabled": true,
   "url": "https://api.seu-dominio.com/webhooks/whatsapp/uazapi/<externalInstanceId>/<UAZAPI_WEBHOOK_SECRET>",
   "events": ["messages", "messages_update", "connection"],
-  "excludeMessages": ["fromMeYes"],
+  "excludeMessages": ["wasSentByApi"],
   "addUrlEvents": false,
-  "addUrlTypesMessages": false,
-  "action": "add"
+  "addUrlTypesMessages": false
 }
 ```
 

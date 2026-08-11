@@ -264,6 +264,7 @@ model User {
   processHistory                BusinessProcessHistory[]
   proposalEvents                ProposalEvent[]
   checklistResponsibilities     ProcessChecklistItem[]        @relation("ChecklistItemResponsible")
+  reviewedDocuments             LeadDocument[]                @relation("LeadDocumentReviewer")
   recordedWhatsappConsents      WhatsAppConsent[]             @relation("WhatsAppConsentRecorder")
 
   @@unique([organizationId, email])
@@ -646,6 +647,8 @@ model LeadDocument {
   confidence      Float?
   ocrProcessedAt  DateTime?                   @db.Timestamptz(3)
   reviewNotes     String?
+  reviewedByUserId String?                    @db.Uuid
+  reviewedAt      DateTime?                   @db.Timestamptz(3)
   createdAt       DateTime                    @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime                    @updatedAt @db.Timestamptz(3)
   organization    Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -654,12 +657,14 @@ model LeadDocument {
   requirement     ServiceDocumentRequirement? @relation(fields: [requirementId], references: [id], onDelete: SetNull)
   process         BusinessProcess?            @relation(fields: [processId], references: [id], onDelete: SetNull)
   checklistItem   ProcessChecklistItem?       @relation(fields: [checklistItemId], references: [id], onDelete: SetNull)
+  reviewedBy      User?                       @relation("LeadDocumentReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
 
   @@index([organizationId, leadId, status])
   @@index([leadId, requirementId])
   @@index([processId, status])
   @@index([checklistItemId])
   @@index([ocrStatus, createdAt])
+  @@index([organizationId, reviewedAt])
 }
 
 model BusinessProcess {

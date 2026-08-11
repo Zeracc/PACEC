@@ -994,11 +994,16 @@ export class LeadDocumentRepository {
     scope: OrganizationScope,
     id: string,
     status: LeadDocumentStatus,
-    reviewNotes?: string,
+    review: { notes?: string; reviewedByUserId: string },
   ) {
     return this.client.leadDocument.updateMany({
       where: { id, organizationId: scope.organizationId },
-      data: { status, reviewNotes },
+      data: {
+        status,
+        reviewNotes: review.notes,
+        reviewedByUserId: review.reviewedByUserId,
+        reviewedAt: new Date(),
+      },
     });
   }
 
@@ -1125,7 +1130,11 @@ export class BusinessProcessRepository {
           orderBy: { position: 'asc' },
         },
         documents: {
-          include: { messageMedia: true, checklistItem: true },
+          include: {
+            messageMedia: true,
+            checklistItem: true,
+            reviewedBy: { select: { id: true, name: true } },
+          },
           orderBy: { createdAt: 'desc' },
         },
         history: {

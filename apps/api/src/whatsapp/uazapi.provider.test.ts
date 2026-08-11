@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto';
+
 import {
   isUazapiError,
   UazapiHttpClient,
@@ -5,6 +7,7 @@ import {
 } from '@pacec/whatsapp';
 import { afterEach, describe, expect, test } from 'bun:test';
 
+import type { SecurityNotifier } from '../platform/security-notifier.js';
 import { UazapiWebhookController } from './uazapi-webhook.controller.js';
 import type { WebhookIngestionService } from './webhook-ingestion.service.js';
 
@@ -214,6 +217,40 @@ describe('UazapiWhatsAppProvider integration', () => {
     ).toBe(true);
   });
 
+  test('validates Uazapi HMAC against the exact raw request body', async () => {
+    const rawBody = Buffer.from('{"event":"messages","message":{"id":"1"}}');
+    const hmacSecret = 'uazapi-hmac-secret-with-at-least-32-bytes';
+    const provider = new UazapiWhatsAppProvider(
+      new UazapiHttpClient({
+        baseUrl: 'http://localhost:9999',
+        token: 'uazapi-test-token-that-must-not-be-logged',
+        timeoutMs: 1_000,
+        maxRetries: 0,
+      }),
+      {
+        instanceId: 'uazapi-instance-42',
+        webhookSecret: 'webhook-secret-for-uazapi-tests',
+        webhookHmacSecret: hmacSecret,
+      },
+    );
+    const signature = createHmac('sha256', hmacSecret)
+      .update(rawBody)
+      .digest('hex');
+
+    expect(
+      await provider.verifyWebhook({
+        signature: `sha256=${signature}`,
+        rawBody,
+      }),
+    ).toBe(true);
+    expect(
+      await provider.verifyWebhook({
+        signature,
+        rawBody: Buffer.from(`${rawBody.toString()} `),
+      }),
+    ).toBe(false);
+  });
+
   test('normalizes the EventType payload delivered by Uazapi v2.1', async () => {
     const event = await createProvider(
       'http://localhost:9999',
@@ -316,6 +353,7 @@ describe('UazapiWhatsAppProvider integration', () => {
     const controller = new UazapiWebhookController(
       createProvider('http://localhost:9999'),
       ingestion,
+      { alert: async () => undefined } as unknown as SecurityNotifier,
     );
     const response = await controller.receive(
       {

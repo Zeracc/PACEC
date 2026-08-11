@@ -959,6 +959,15 @@ tbody tr:hover {
   .lead-detail-grid {
     grid-template-columns: 1fr;
   }
+
+  .document-review-card {
+    grid-template-columns: 1fr;
+  }
+
+  .document-preview {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
 }
 
 .section-gap {
@@ -1055,6 +1064,122 @@ tbody tr:hover {
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.document-review-list {
+  display: grid;
+  gap: 16px;
+}
+
+.document-review-card {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.9fr) minmax(360px, 1.1fr);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+
+.document-preview {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 14px;
+  border-right: 1px solid var(--line);
+  background: #f4f7f5;
+}
+
+.document-preview img,
+.document-preview iframe {
+  width: 100%;
+  min-height: 340px;
+  max-height: 620px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  object-fit: contain;
+}
+
+.document-preview a {
+  font-size: 12px;
+}
+
+.document-review-content {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 18px;
+}
+
+.document-review-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.document-review-heading h3 {
+  margin: 0;
+}
+
+.document-review-heading p {
+  margin: 5px 0 0;
+}
+
+.ocr-raw-text summary {
+  cursor: pointer;
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ocr-raw-text pre,
+.document-review-result pre,
+.document-review-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fafcfb;
+  color: #1e2f29;
+  font:
+    12px/1.55 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+}
+
+.ocr-raw-text pre,
+.document-review-result pre {
+  max-height: 240px;
+  margin: 8px 0 0;
+}
+
+.document-review-form {
+  display: grid;
+  gap: 12px;
+}
+
+.document-review-form textarea {
+  resize: vertical;
+}
+
+.document-review-result .muted {
+  margin: 10px 0 0;
+}
+
+@media (max-width: 800px) {
+  .document-review-card {
+    grid-template-columns: 1fr;
+  }
+
+  .document-preview {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
 }
 
 .sequence-form {

@@ -12,7 +12,9 @@ COPY apps/ocr/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY apps/ocr/app ./app
 
-RUN useradd --system --create-home ocr
+RUN useradd --system --create-home --user-group ocr \
+  && mkdir -p /home/ocr/.paddlex/temp \
+  && chown -R ocr:ocr /home/ocr/.paddlex
 USER ocr
 EXPOSE 8088
 HEALTHCHECK --interval=20s --timeout=5s --retries=5 \

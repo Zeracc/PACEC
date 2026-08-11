@@ -21,6 +21,10 @@ const apiEnvironmentSchema = z
       .enum(['true', 'false'])
       .transform((value) => value === 'true')
       .optional(),
+    ENABLE_API_DOCS: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .default('false'),
     CORS_ORIGINS: z.string().default('http://localhost:3000'),
     REQUEST_BODY_LIMIT: z
       .string()
@@ -28,6 +32,17 @@ const apiEnvironmentSchema = z
       .default('1mb'),
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).default(60_000),
     RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(120),
+    LOGIN_RATE_LIMIT_WINDOW_MS: z.coerce
+      .number()
+      .int()
+      .min(60_000)
+      .default(15 * 60_000),
+    LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
+    REDIS_URL: z.string().trim().url().optional(),
+    CSRF_ORIGIN_CHECK: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .default('false'),
     TRUST_PROXY: z
       .enum(['true', 'false'])
       .transform((value) => value === 'true')
@@ -57,6 +72,13 @@ const apiEnvironmentSchema = z
       .min(16)
       .regex(/^[A-Za-z0-9_-]+$/, 'Must be URL-safe.')
       .optional(),
+    // The common Uazapi webhook does not send HMAC signatures. Treat an empty
+    // env value as unset; validate a minimum length only when HMAC is enabled.
+    UAZAPI_WEBHOOK_HMAC_SECRET: z.preprocess(
+      (value) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().min(32).optional(),
+    ),
     UAZAPI_TIMEOUT_MS: z.coerce
       .number()
       .int()
@@ -76,6 +98,20 @@ const apiEnvironmentSchema = z
       .min(1_024)
       .max(25 * 1_024 * 1_024)
       .default(10 * 1_024 * 1_024),
+    MALWARE_SCAN_PROVIDER: z.enum(['disabled', 'clamav']).default('disabled'),
+    CLAMAV_HOST: z.string().trim().min(1).optional(),
+    CLAMAV_PORT: z.coerce.number().int().min(1).max(65_535).default(3310),
+    CLAMAV_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(1_000)
+      .max(60_000)
+      .default(15_000),
+    SECURITY_ALERTS_ENABLED: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .default('false'),
+    DISCORD_ALERT_WEBHOOK_URL: z.string().trim().url().optional(),
   })
   .superRefine((environment, context) => {
     if (environment.WHATSAPP_PROVIDER === 'uazapi') {
@@ -109,6 +145,32 @@ const apiEnvironmentSchema = z
       }
     }
     if (
+      environment.MALWARE_SCAN_PROVIDER === 'clamav' &&
+      !environment.CLAMAV_HOST
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CLAMAV_HOST'],
+        message: 'Required when MALWARE_SCAN_PROVIDER=clamav',
+      });
+    }
+    if (environment.SECURITY_ALERTS_ENABLED) {
+      const webhook = environment.DISCORD_ALERT_WEBHOOK_URL;
+      if (
+        !webhook ||
+        !['discord.com', 'discordapp.com'].includes(
+          new URL(webhook).hostname,
+        ) ||
+        !new URL(webhook).pathname.startsWith('/api/webhooks/')
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DISCORD_ALERT_WEBHOOK_URL'],
+          message: 'A Discord webhook URL is required for security alerts.',
+        });
+      }
+    }
+    if (
       environment.NODE_ENV === 'production' &&
       (!environment.ENCRYPTION_KEY ||
         Buffer.from(environment.ENCRYPTION_KEY, 'base64').byteLength !== 32)
@@ -118,6 +180,78 @@ const apiEnvironmentSchema = z
         path: ['ENCRYPTION_KEY'],
         message: 'A 32-byte base64 key is required in production.',
       });
+    }
+    if (environment.NODE_ENV === 'production') {
+      if (environment.COOKIE_SECURE !== true) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['COOKIE_SECURE'],
+          message: 'COOKIE_SECURE=true is required in production.',
+        });
+      }
+      if (!environment.TRUST_PROXY) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['TRUST_PROXY'],
+          message: 'TRUST_PROXY=true is required in production.',
+        });
+      }
+      if (
+        !environment.PUBLIC_APP_URL.startsWith('https://') ||
+        environment.CORS_ORIGINS.split(',').some(
+          (origin) => !origin.trim().startsWith('https://'),
+        )
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['CORS_ORIGINS'],
+          message:
+            'HTTPS PUBLIC_APP_URL and HTTPS-only CORS_ORIGINS are required in production.',
+        });
+      }
+      if (environment.ENABLE_API_DOCS) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['ENABLE_API_DOCS'],
+          message: 'API documentation must be disabled in production.',
+        });
+      }
+      if (environment.STORAGE_PROVIDER !== 'r2') {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['STORAGE_PROVIDER'],
+          message: 'STORAGE_PROVIDER=r2 is required in production.',
+        });
+      }
+      for (const [path, valid, message] of [
+        [
+          'REDIS_URL',
+          Boolean(environment.REDIS_URL),
+          'REDIS_URL is required in production.',
+        ],
+        [
+          'CSRF_ORIGIN_CHECK',
+          environment.CSRF_ORIGIN_CHECK,
+          'CSRF_ORIGIN_CHECK=true is required in production.',
+        ],
+        [
+          'MALWARE_SCAN_PROVIDER',
+          environment.MALWARE_SCAN_PROVIDER === 'clamav',
+          'ClamAV malware scanning is required in production.',
+        ],
+        [
+          'SECURITY_ALERTS_ENABLED',
+          environment.SECURITY_ALERTS_ENABLED,
+          'Discord security alerts are required in production.',
+        ],
+      ] as const) {
+        if (valid) continue;
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [path],
+          message,
+        });
+      }
     }
   });
 

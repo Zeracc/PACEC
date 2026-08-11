@@ -6,7 +6,8 @@
 
 ## Testar o piloto agora
 
-O guia operacional canônico é [docs/COMECE_AQUI.md](docs/COMECE_AQUI.md).
+Para desenvolvimento local, use o comando abaixo. Para uma implantação real,
+use o guia canônico de [produção](docs/production.md).
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1
@@ -59,7 +60,7 @@ para uso operacional, ainda é necessário:
 
 1. criar um ambiente de homologação isolado;
 2. configurar secrets, R2 e uma instância Uazapi exclusivos desse ambiente;
-3. executar e registrar os 15 cenários do [roteiro do piloto](docs/pilot-homologation.md);
+3. executar e registrar os 18 cenários do [roteiro do piloto](docs/pilot-homologation.md);
 4. corrigir falhas bloqueantes ou altas encontradas;
 5. obter a aprovação do escritório piloto.
 
@@ -89,9 +90,8 @@ e Turborepo.
 
 ## Desenvolvimento local com provider mock
 
-Esta seção descreve o desenvolvimento com `bun run dev`, não o piloto Docker
-com Uazapi real. Para testar o piloto, use
-[docs/COMECE_AQUI.md](docs/COMECE_AQUI.md).
+Esta seção descreve o desenvolvimento com `bun run dev`, não a produção Docker
+com Uazapi real.
 
 ### Pré-requisitos
 
@@ -183,9 +183,10 @@ docker compose exec api bun run --filter @pacec/database migrate:deploy
 Abra <http://localhost:8080>. O proxy encaminha `/api` para a API e as demais
 rotas para o painel web.
 
-As instruções de staging, rollback, backup e restauração estão em
-[deploy/README.md](deploy/README.md). Deploy externo, DNS, webhooks e envio de
-mensagens reais devem ocorrer somente após autorização e homologação.
+As instruções de VM, domínio, Cloudflare Tunnel, backup, Uazapi e primeira
+subida estão no [guia de produção](docs/production.md). Deploy externo, DNS,
+webhooks e envio de mensagens reais devem ocorrer somente após autorização e
+homologação.
 
 O deploy de staging suportado deve ser executado com:
 
@@ -198,21 +199,13 @@ substitua esse fluxo por `docker compose up` manual em um ambiente real.
 
 ## Documentação
 
-- [Comece aqui: iniciar e testar o piloto](docs/COMECE_AQUI.md)
-- [Pós-fechamento: proposta, pagamento e onboarding documental](docs/POS_FECHAMENTO.md)
-
-- [Agendamento comercial e handoff humano](docs/AGENDAMENTO_E_HANDOFF_HUMANO.md)
-
-- [Plano de produto e arquitetura](docs/context.md)
-- [Estado técnico e plano de execução](docs/execution-plan.md)
+- [Produção: VM, domínio, Cloudflare, secrets e ativação](docs/production.md)
 - [Integração com Uazapi](docs/uazapi.md)
-- [Automação WhatsApp e agenda do MVP](docs/mvp-whatsapp-automation.md)
-- [Propostas, vendas e preparação para OCR](docs/sales-and-document-intake.md)
-- [Auditoria e validação do fluxo ampliado](docs/MVP_VALIDATION.md)
-- [Docker, execução híbrida e proteção do banco](docs/docker-execution-guide.md)
-- [Ambiente local do piloto com WhatsApp real](docs/pilot-environment.md)
-- [Roteiro de homologação do piloto](docs/pilot-homologation.md)
-- [Operação, staging e backups](deploy/README.md)
+- [Roteiro de homologação](docs/pilot-homologation.md)
+- [Automação WhatsApp, agenda e follow-ups](docs/mvp-whatsapp-automation.md)
+- [Propostas, pagamento, documentos e OCR](docs/POS_FECHAMENTO.md)
+- [Plano de produto e arquitetura](docs/context.md)
+- [Briefing do site institucional](docs/institutional-site-brief.md)
 - [Guia de contribuição](CONTRIBUTING.md)
 
 ## Contribuição

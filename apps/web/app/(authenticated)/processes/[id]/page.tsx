@@ -14,6 +14,11 @@ export default function ProcessDetailsPage() {
   const canWrite = user.role !== 'VIEWER';
   const [process, setProcess] = useState<BusinessProcess | null>(null);
   const [error, setError] = useState('');
+  const [reviewingDocumentId, setReviewingDocumentId] = useState<string | null>(
+    null,
+  );
+  const [reviewDraft, setReviewDraft] = useState('');
+  const [reviewNotes, setReviewNotes] = useState('');
 
   async function load() {
     setProcess(await api<BusinessProcess>(`/processes/${id}`));
@@ -65,30 +70,45 @@ export default function ProcessDetailsPage() {
     });
   }
 
-  async function review(document: LeadDocument, approved: boolean) {
-    let correctedData = document.extractedData ?? {};
+  function beginReview(document: LeadDocument) {
+    setError('');
+    setReviewingDocumentId(document.id);
+    setReviewDraft(JSON.stringify(document.extractedData ?? {}, null, 2));
+    setReviewNotes(document.reviewNotes ?? '');
+  }
+
+  async function submitReview(document: LeadDocument, approved: boolean) {
+    let correctedData: Record<string, unknown> | undefined;
     if (approved) {
-      const edited = window.prompt(
-        'Revise os campos extraídos em JSON antes de aprovar:',
-        JSON.stringify(correctedData, null, 2),
-      );
-      if (edited === null) return;
       try {
-        correctedData = JSON.parse(edited) as Record<string, unknown>;
+        correctedData = JSON.parse(reviewDraft) as Record<string, unknown>;
       } catch {
-        setError('O JSON corrigido é inválido.');
+        setError('Os campos revisados precisam estar em JSON válido.');
         return;
       }
+    } else if (!reviewNotes.trim()) {
+      setError('Informe o motivo da rejeição antes de concluir.');
+      return;
     }
-    const reviewNotes = approved
-      ? undefined
-      : window.prompt('Informe o motivo da rejeição:');
-    if (!approved && !reviewNotes) return;
-    await mutate(`/lead-documents/${document.id}/ocr-review`, 'PATCH', {
-      status: approved ? 'VALIDATED' : 'REJECTED',
-      correctedData: approved ? correctedData : undefined,
-      reviewNotes,
-    });
+    try {
+      setError('');
+      await api(`/lead-documents/${document.id}/ocr-review`, {
+        method: 'PATCH',
+        ...jsonBody({
+          status: approved ? 'VALIDATED' : 'REJECTED',
+          correctedData,
+          reviewNotes: approved ? undefined : reviewNotes.trim(),
+        }),
+      });
+      setReviewingDocumentId(null);
+      await load();
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : 'Falha ao validar documento.',
+      );
+    }
   }
 
   if (!process) {
@@ -278,16 +298,30 @@ export default function ProcessDetailsPage() {
         </article>
         <article className="panel full-span">
           <h2>Revisão de OCR</h2>
-          <div className="setting-list">
+          <p className="muted">
+            Compare a imagem privada com a extração antes de validar. A decisão
+            fica registrada no processo.
+          </p>
+          <div className="document-review-list section-gap">
             {process.documents?.map((document) => (
-              <div key={document.id}>
-                <span>
-                  <strong>{document.documentType}</strong>
-                  <small>
-                    {document.ocrStatus} · {document.status}
-                  </small>
-                  {document.extractedData && (
-                    <pre>{JSON.stringify(document.extractedData, null, 2)}</pre>
+              <article className="document-review-card" key={document.id}>
+                <div className="document-preview">
+                  {document.messageMedia?.id &&
+                  document.messageMedia.mimeType.startsWith('image/') ? (
+                    <img
+                      alt={`Prévia de ${document.documentType}`}
+                      src={`${apiBaseUrl}/media/${document.messageMedia.id}`}
+                    />
+                  ) : document.messageMedia?.id &&
+                    document.messageMedia.mimeType === 'application/pdf' ? (
+                    <iframe
+                      src={`${apiBaseUrl}/media/${document.messageMedia.id}`}
+                      title={`Prévia de ${document.documentType}`}
+                    />
+                  ) : (
+                    <p className="muted">
+                      Prévia indisponível para este formato.
+                    </p>
                   )}
                   {document.messageMedia?.id && (
                     <a
@@ -295,29 +329,125 @@ export default function ProcessDetailsPage() {
                       rel="noreferrer"
                       target="_blank"
                     >
-                      Visualizar documento com acesso autorizado
+                      Abrir arquivo em tamanho original
                     </a>
                   )}
-                </span>
-                {canWrite &&
+                </div>
+                <div className="document-review-content">
+                  <div className="document-review-heading">
+                    <div>
+                      <h3>{document.documentType}</h3>
+                      <p className="muted">
+                        OCR {document.ocrStatus.replaceAll('_', ' ')} ·
+                        Documento {document.status}
+                        {document.confidence != null
+                          ? ` · confiança ${(document.confidence * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
+                          : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={
+                        document.status === 'VALIDATED'
+                          ? 'badge success'
+                          : document.status === 'REJECTED'
+                            ? 'badge danger'
+                            : 'badge'
+                      }
+                    >
+                      {document.status}
+                    </span>
+                  </div>
+
+                  {document.extractedText && (
+                    <details className="ocr-raw-text" open>
+                      <summary>Texto reconhecido pelo OCR</summary>
+                      <pre>{document.extractedText}</pre>
+                    </details>
+                  )}
+
+                  {document.status === 'RECEIVED' &&
                   ['COMPLETED', 'NOT_REQUESTED'].includes(document.ocrStatus) &&
-                  document.status === 'RECEIVED' && (
-                    <div className="actions">
-                      <button
-                        className="secondary-button"
-                        onClick={() => void review(document, false)}
-                      >
-                        Rejeitar
-                      </button>
+                  canWrite ? (
+                    reviewingDocumentId === document.id ? (
+                      <div className="document-review-form">
+                        <label>
+                          Campos revisados (JSON)
+                          <textarea
+                            onChange={(event) =>
+                              setReviewDraft(event.target.value)
+                            }
+                            rows={9}
+                            value={reviewDraft}
+                          />
+                        </label>
+                        <label>
+                          Motivo da rejeição (obrigatório apenas ao rejeitar)
+                          <textarea
+                            onChange={(event) =>
+                              setReviewNotes(event.target.value)
+                            }
+                            rows={3}
+                            value={reviewNotes}
+                          />
+                        </label>
+                        <div className="actions">
+                          <button
+                            className="secondary-button"
+                            onClick={() => setReviewingDocumentId(null)}
+                            type="button"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            className="secondary-button"
+                            onClick={() => void submitReview(document, false)}
+                            type="button"
+                          >
+                            Rejeitar documento
+                          </button>
+                          <button
+                            className="primary-button"
+                            onClick={() => void submitReview(document, true)}
+                            type="button"
+                          >
+                            Confirmar validação
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
                       <button
                         className="primary-button"
-                        onClick={() => void review(document, true)}
+                        onClick={() => beginReview(document)}
+                        type="button"
                       >
-                        Revisar e aprovar
+                        Revisar documento
                       </button>
+                    )
+                  ) : (
+                    <div className="document-review-result">
+                      {document.extractedData && (
+                        <pre>
+                          {JSON.stringify(document.extractedData, null, 2)}
+                        </pre>
+                      )}
+                      {document.reviewedAt && (
+                        <p className="muted">
+                          Revisado em{' '}
+                          {new Date(document.reviewedAt).toLocaleString(
+                            'pt-BR',
+                          )}
+                          {document.reviewedBy
+                            ? ` por ${document.reviewedBy.name}`
+                            : ''}
+                          {document.reviewNotes
+                            ? ` · ${document.reviewNotes}`
+                            : ''}
+                        </p>
+                      )}
                     </div>
                   )}
-              </div>
+                </div>
+              </article>
             ))}
           </div>
           {!process.documents?.length && (

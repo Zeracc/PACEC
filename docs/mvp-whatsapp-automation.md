@@ -82,11 +82,26 @@ Ao reservar:
 - muda a conversa para `MEETING_SCHEDULED`;
 - registra histórico e evento de domínio;
 - notifica a equipe;
-- agenda lembretes de 24 horas e 2 horas, quando ainda houver tempo;
+- agenda lembretes de 24 horas e 1 hora, quando ainda houver tempo;
 - mostra a reunião na tela **Agenda** e no detalhe do lead.
 
 Cancelar, concluir ou marcar não comparecimento é auditado. Essas ações cancelam
 os lembretes ainda pendentes e encaminham a conversa para acompanhamento humano.
+
+Depois da reserva, `REMARCAR` oferece novos horários sem liberar a reserva atual
+antes da confirmação, e `CANCELAR` encerra a reunião. Dúvidas tributárias,
+societárias ou contábeis geram alerta para avaliação profissional em vez de uma
+resposta automática. Um pedido de atendente pausa a automação e registra o
+handoff humano.
+
+O provider de agenda implementado é local e mantém o PostgreSQL como fonte de
+verdade. Configure, quando aplicável:
+
+```dotenv
+CALENDAR_PROVIDER=local
+CALENDAR_MEETING_URL=https://meet.example.com/sala-do-escritorio
+CALENDAR_MEETING_LOCATION=Videoconferência
+```
 
 ## Follow-ups
 

@@ -227,6 +227,8 @@ export type LeadDocument = {
     'NOT_REQUESTED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
   confidence?: number | null;
   reviewNotes?: string | null;
+  reviewedAt?: string | null;
+  reviewedBy?: { id: string; name: string } | null;
   extractedData?: Record<string, unknown> | null;
   extractedText?: string | null;
   processId?: string | null;

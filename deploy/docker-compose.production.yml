@@ -1,0 +1,146 @@
+# Production overlay. Use it only with a trusted HTTPS tunnel or reverse proxy
+# terminating TLS before the loopback-only PACEC proxy.
+services:
+  postgres:
+    container_name: pacec-production-postgres
+    environment:
+      POSTGRES_DB: pacec_production
+      POSTGRES_USER: pacec_production
+      POSTGRES_PASSWORD: ${PRODUCTION_POSTGRES_PASSWORD:?Set PRODUCTION_POSTGRES_PASSWORD}
+    ports: !override []
+    volumes: !override
+      - pacec_production_postgres_data:/var/lib/postgresql/data
+
+  postgres-test:
+    profiles: ['disabled']
+
+  redis:
+    read_only: true
+    tmpfs:
+      - /data:mode=1777,noexec,nosuid,size=32m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 256m
+
+  clamav:
+    image: clamav/clamav:1.4
+    volumes:
+      - pacec_clamav_signatures:/var/lib/clamav
+    restart: unless-stopped
+    pids_limit: 256
+    mem_limit: 1536m
+
+  api:
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://pacec_production:${PRODUCTION_POSTGRES_PASSWORD}@postgres:5432/pacec_production?schema=public
+      JWT_SECRET: ${JWT_SECRET:-}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      COOKIE_SECURE: 'true'
+      ENABLE_API_DOCS: 'false'
+      CORS_ORIGINS: ${PRODUCTION_ORIGIN:?Set PRODUCTION_ORIGIN to the HTTPS panel origin}
+      PUBLIC_APP_URL: ${PRODUCTION_ORIGIN:?Set PRODUCTION_ORIGIN to the HTTPS panel origin}
+      TRUST_PROXY: 'true'
+      REDIS_URL: redis://redis:6379
+      CSRF_ORIGIN_CHECK: 'true'
+      WHATSAPP_PROVIDER: uazapi
+      UAZAPI_BASE_URL: ${UAZAPI_BASE_URL:?Set UAZAPI_BASE_URL}
+      UAZAPI_TOKEN: ${UAZAPI_TOKEN:-}
+      UAZAPI_INSTANCE_ID: ${UAZAPI_INSTANCE_ID:?Set UAZAPI_INSTANCE_ID}
+      UAZAPI_WEBHOOK_SECRET: ${UAZAPI_WEBHOOK_SECRET:-}
+      UAZAPI_WEBHOOK_HMAC_SECRET: ${UAZAPI_WEBHOOK_HMAC_SECRET:-}
+      STORAGE_PROVIDER: r2
+      R2_ENDPOINT: ${R2_ENDPOINT:?Set R2_ENDPOINT}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:?Set R2_BUCKET}
+      MALWARE_SCAN_PROVIDER: clamav
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: 3310
+      SECURITY_ALERTS_ENABLED: 'true'
+      DISCORD_ALERT_WEBHOOK_URL: ${DISCORD_ALERT_WEBHOOK_URL:-}
+    depends_on:
+      clamav:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    mem_limit: 512m
+
+  worker:
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://pacec_production:${PRODUCTION_POSTGRES_PASSWORD}@postgres:5432/pacec_production?schema=public
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      WHATSAPP_PROVIDER: uazapi
+      UAZAPI_BASE_URL: ${UAZAPI_BASE_URL:?Set UAZAPI_BASE_URL}
+      UAZAPI_TOKEN: ${UAZAPI_TOKEN:-}
+      OCR_PROVIDER: paddleocr
+      PADDLEOCR_API_URL: http://ocr:8088
+      PADDLEOCR_API_TOKEN: ${PADDLEOCR_API_TOKEN:-}
+      STORAGE_PROVIDER: r2
+      R2_ENDPOINT: ${R2_ENDPOINT:?Set R2_ENDPOINT}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:?Set R2_BUCKET}
+      SECURITY_ALERTS_ENABLED: 'true'
+      DISCORD_ALERT_WEBHOOK_URL: ${DISCORD_ALERT_WEBHOOK_URL:-}
+    volumes: !override []
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    mem_limit: 768m
+
+  web:
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: /api
+        NEXT_PUBLIC_SITE_URL: ${PRODUCTION_ORIGIN:?Set PRODUCTION_ORIGIN to the HTTPS panel origin}
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: /api
+      NEXT_PUBLIC_SITE_URL: ${PRODUCTION_ORIGIN:?Set PRODUCTION_ORIGIN to the HTTPS panel origin}
+
+  ocr:
+    environment:
+      PADDLEOCR_API_TOKEN: ${PADDLEOCR_API_TOKEN:-}
+      PADDLEOCR_LANGUAGE: ${PADDLEOCR_LANGUAGE:-pt}
+      PADDLEOCR_DEVICE: cpu
+      OCR_MAX_SIZE_BYTES: ${MEDIA_MAX_SIZE_BYTES:-10485760}
+      OCR_MAX_PDF_PAGES: ${OCR_MAX_PDF_PAGES:-10}
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,size=128m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    mem_limit: 2g
+
+  proxy:
+    ports: !override
+      - '127.0.0.1:${PRODUCTION_HTTP_PORT:-8080}:8080'
+    volumes: !override
+      - ./deploy/nginx.production.conf:/etc/nginx/nginx.conf:ro
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:mode=1777,noexec,nosuid,size=32m
+      - /var/run:mode=1777,noexec,nosuid,size=8m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 256m
+
+volumes:
+  pacec_production_postgres_data:
+  pacec_clamav_signatures:
