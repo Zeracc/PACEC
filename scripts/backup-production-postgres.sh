@@ -83,4 +83,3 @@ AWS_ACCESS_KEY_ID="$BACKUP_ACCESS_KEY_ID" \
   --endpoint-url "$R2_ENDPOINT" >/dev/null
 
 echo "Verified encrypted production backup: s3://$BACKUP_BUCKET/$backup_key"
-
