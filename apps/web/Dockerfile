@@ -18,6 +18,8 @@ RUN bun install --frozen-lockfile --ignore-scripts
 FROM dependencies AS builder
 ARG NEXT_PUBLIC_API_URL=/api
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_SITE_URL=http://localhost:3000
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 COPY . .
 RUN bun run --filter @pacec/web build
 

@@ -1,12 +1,13 @@
 'use client';
 
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../../src/lib/api';
 import type { BusinessProcess } from '../../../src/lib/types';
 
 export default function ProcessesPage() {
+  const router = useRouter();
   const [items, setItems] = useState<BusinessProcess[]>([]);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -87,15 +88,14 @@ export default function ProcessesPage() {
                 <th>Pendências</th>
                 <th>Responsável</th>
                 <th>Última atividade</th>
+                <th aria-label="Ações" />
               </tr>
             </thead>
             <tbody>
               {items.map((process) => (
                 <tr key={process.id}>
                   <td>
-                    <Link href={`/processes/${process.id}`}>
-                      {process.lead.contact.name ?? process.lead.contact.phone}
-                    </Link>
+                    {process.lead.contact.name ?? process.lead.contact.phone}
                   </td>
                   <td>{process.service.name}</td>
                   <td>
@@ -116,6 +116,15 @@ export default function ProcessesPage() {
                   <td>{process.responsible?.name ?? 'Não atribuído'}</td>
                   <td>
                     {new Date(process.lastActivityAt).toLocaleString('pt-BR')}
+                  </td>
+                  <td>
+                    <button
+                      className="secondary-button"
+                      onClick={() => router.push(`/processes/${process.id}`)}
+                      type="button"
+                    >
+                      Abrir processo
+                    </button>
                   </td>
                 </tr>
               ))}

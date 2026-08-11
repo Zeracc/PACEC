@@ -14,3 +14,5 @@ backups/
 *.dump.enc
 *.tsbuildinfo
 *.log
+__pycache__/
+*.pyc

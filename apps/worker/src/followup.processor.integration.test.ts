@@ -27,6 +27,7 @@ const mockEnvironment = {
   LOCAL_STORAGE_PATH: '.data/documents',
   WHATSAPP_PROVIDER: 'mock',
   UAZAPI_TIMEOUT_MS: 10_000,
+  SECURITY_ALERTS_ENABLED: false,
 } satisfies WorkerEnvironment;
 
 beforeAll(async () => {

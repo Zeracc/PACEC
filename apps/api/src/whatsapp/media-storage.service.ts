@@ -7,10 +7,15 @@ import { createRepositories, getPrismaClient } from '@pacec/database';
 import { logger } from '@pacec/logger';
 
 import { loadApiEnvironment } from '../config/env.js';
+import { SecurityNotifier } from '../platform/security-notifier.js';
 import {
   LocalDocumentStorageProvider,
   R2DocumentStorageProvider,
 } from './document-storage.provider.js';
+import {
+  MalwareScanError,
+  MalwareScannerService,
+} from './malware-scanner.service.js';
 import { WHATSAPP_PROVIDER } from './whatsapp.tokens.js';
 
 const allowedMimeTypes = new Set([
@@ -41,6 +46,8 @@ export class MediaStorageService {
   constructor(
     @Inject(WHATSAPP_PROVIDER)
     private readonly provider: WhatsAppProvider,
+    private readonly malwareScanner: MalwareScannerService,
+    private readonly securityNotifier: SecurityNotifier,
   ) {}
 
   async ingest(input: {
@@ -75,6 +82,7 @@ export class MediaStorageService {
             mediaId: input.providerMediaId,
           });
       const bytes = await this.download(media.url);
+      await this.malwareScanner.assertClean(bytes);
       const stored = await this.storage.store({
         organizationId: input.organizationId,
         bytes,
@@ -95,7 +103,11 @@ export class MediaStorageService {
       const errorCode =
         error instanceof Error ? error.message : 'MEDIA_STORAGE_FAILED';
       await repository.update(scope, input.messageMediaId, {
-        status: 'FAILED',
+        status:
+          error instanceof MalwareScanError &&
+          error.code === 'MEDIA_MALWARE_DETECTED'
+            ? 'QUARANTINED'
+            : 'FAILED',
         errorCode,
       });
       logger.error('media.storage.failed', {
@@ -104,6 +116,13 @@ export class MediaStorageService {
         provider: this.storage.name,
         errorCode,
       });
+      if (error instanceof MalwareScanError) {
+        await this.securityNotifier.alert('security.media.quarantined', {
+          organizationId: input.organizationId,
+          messageMediaId: input.messageMediaId,
+          reason: error.code,
+        });
+      }
       throw error;
     }
   }

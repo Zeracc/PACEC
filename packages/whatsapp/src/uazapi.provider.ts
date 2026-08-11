@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import type {
   GetMediaInput,
@@ -136,7 +136,34 @@ type UazapiSendResponse = {
 type UazapiProviderOptions = {
   instanceId: string;
   webhookSecret: string;
+  webhookHmacSecret?: string;
 };
+
+export function verifyUazapiWebhookHmac(
+  rawBody: Uint8Array,
+  signature: string | undefined,
+  secret: string,
+): boolean {
+  if (!signature || !secret) return false;
+  const expected = createHmac('sha256', secret).update(rawBody).digest();
+  const normalized = signature.trim().replace(/^sha256=/i, '');
+  let actual: Buffer | null = null;
+  if (/^[a-f0-9]{64}$/i.test(normalized)) {
+    actual = Buffer.from(normalized, 'hex');
+  } else {
+    try {
+      const decoded = Buffer.from(normalized, 'base64');
+      actual = decoded.length === 32 ? decoded : null;
+    } catch {
+      actual = null;
+    }
+  }
+  return Boolean(
+    actual &&
+    actual.length === expected.length &&
+    timingSafeEqual(actual, expected),
+  );
+}
 
 /** Uazapi v2 adapter. Its HTTP details do not escape the provider boundary. */
 export class UazapiWhatsAppProvider implements WhatsAppProvider {
@@ -331,8 +358,25 @@ export class UazapiWhatsAppProvider implements WhatsAppProvider {
   }
 
   async verifyWebhook(input: VerifyWebhookInput): Promise<boolean> {
+    if (this.options.webhookHmacSecret) {
+      if (!input.signature || !input.rawBody) return false;
+      return verifyUazapiWebhookHmac(
+        input.rawBody,
+        input.signature,
+        this.options.webhookHmacSecret,
+      );
+    }
     if (!input.signature) return false;
     const actual = Buffer.from(input.signature);
+    const expected = Buffer.from(this.options.webhookSecret);
+    return (
+      actual.length === expected.length && timingSafeEqual(actual, expected)
+    );
+  }
+
+  verifyWebhookRouteSecret(secret: string | undefined): boolean {
+    if (!secret) return false;
+    const actual = Buffer.from(secret);
     const expected = Buffer.from(this.options.webhookSecret);
     return (
       actual.length === expected.length && timingSafeEqual(actual, expected)

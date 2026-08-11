@@ -84,6 +84,7 @@ export type NormalizedWebhookEvent = {
 export type VerifyWebhookInput = {
   signature?: string;
   challenge?: string;
+  rawBody?: Uint8Array;
 };
 
 /** Provider-agnostic contract used by the application domain. */

@@ -4,9 +4,11 @@ import { UazapiHttpClient, UazapiWhatsAppProvider } from '@pacec/whatsapp';
 
 import { AppointmentSchedulingService } from '../appointments/appointment-scheduling.service.js';
 import { loadApiEnvironment } from '../config/env.js';
+import { SecurityNotifier } from '../platform/security-notifier.js';
 import { ProcessesService } from '../processes/processes.service.js';
 import { QualificationEngine } from '../qualification/qualification.engine.js';
 import { MessageTemplateFactory } from '../qualification/template.factory.js';
+import { MalwareScannerService } from './malware-scanner.service.js';
 import { MediaController } from './media.controller.js';
 import { MediaStorageService } from './media-storage.service.js';
 import { MockWhatsAppProvider } from './mock.provider.js';
@@ -41,6 +43,11 @@ export function selectWhatsAppProvider(
     QualificationEngine,
     MessageTemplateFactory,
     MediaStorageService,
+    MalwareScannerService,
+    {
+      provide: SecurityNotifier,
+      useFactory: () => new SecurityNotifier(loadApiEnvironment()),
+    },
     ProcessesService,
     {
       provide: MockWhatsAppProvider,
@@ -68,6 +75,7 @@ export function selectWhatsAppProvider(
         return new UazapiWhatsAppProvider(client, {
           instanceId: environment.UAZAPI_INSTANCE_ID ?? '',
           webhookSecret: environment.UAZAPI_WEBHOOK_SECRET ?? '',
+          webhookHmacSecret: environment.UAZAPI_WEBHOOK_HMAC_SECRET,
         });
       },
       inject: [UazapiHttpClient],

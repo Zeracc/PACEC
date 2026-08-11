@@ -685,12 +685,10 @@ export class SalesService {
       const scope = { organizationId: user.organizationId };
       const document = await repositories.leadDocuments.findById(scope, id);
       if (!document) throw new NotFoundException('Document not found.');
-      await repositories.leadDocuments.review(
-        scope,
-        id,
-        input.status!,
-        reviewNotes,
-      );
+      await repositories.leadDocuments.review(scope, id, input.status!, {
+        notes: reviewNotes,
+        reviewedByUserId: user.id,
+      });
       await repositories.leads.recordHistory(scope, document.leadId, {
         userId: user.id,
         action: 'LEAD_DOCUMENT_REVIEWED',

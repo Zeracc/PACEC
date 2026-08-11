@@ -13,6 +13,7 @@ import {
   type Prisma,
   withTransaction,
 } from '@pacec/database';
+import type { DiscordNotifier } from '@pacec/logger';
 import { logger } from '@pacec/logger';
 import {
   isUazapiError,
@@ -96,6 +97,7 @@ export class OutboxProcessor {
   constructor(
     private readonly environment: WorkerEnvironment,
     private readonly workerId = `worker-${randomUUID()}`,
+    private readonly notifier?: DiscordNotifier,
   ) {}
 
   async tick() {
@@ -228,6 +230,13 @@ export class OutboxProcessor {
         failure.retryable,
       );
       const terminal = !failure.retryable || item.attempts >= item.maxAttempts;
+      if (terminal) {
+        await this.notifier?.alert('worker.job.terminal_failure', {
+          organizationId: item.organizationId,
+          jobType: item.type,
+          errorCode: failure.code,
+        });
+      }
       if (item.type === 'OCR_PROCESS') {
         const payload = ocrPayloadSchema.safeParse(item.payload);
         if (payload.success) {

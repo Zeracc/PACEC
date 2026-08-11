@@ -640,7 +640,10 @@ export class ProcessesService {
         scope,
         documentId,
         input.status!,
-        input.reviewNotes?.trim(),
+        {
+          notes: input.reviewNotes?.trim(),
+          reviewedByUserId: user.id,
+        },
       );
       await repositories.businessProcesses.updateItemStatus(
         scope,

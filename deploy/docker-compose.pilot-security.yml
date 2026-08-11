@@ -1,0 +1,21 @@
+# Optional pilot overlay for validating the ClamAV quarantine before production.
+services:
+  clamav:
+    image: clamav/clamav:1.4
+    volumes:
+      - pacec_pilot_clamav_signatures:/var/lib/clamav
+    restart: unless-stopped
+    pids_limit: 256
+    mem_limit: 1536m
+
+  api:
+    environment:
+      MALWARE_SCAN_PROVIDER: clamav
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: 3310
+    depends_on:
+      clamav:
+        condition: service_healthy
+
+volumes:
+  pacec_pilot_clamav_signatures:

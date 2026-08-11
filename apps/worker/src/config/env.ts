@@ -35,8 +35,29 @@ const workerEnvironmentSchema = z
       .min(1_000)
       .max(60_000)
       .default(10_000),
+    SECURITY_ALERTS_ENABLED: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .default('false'),
+    DISCORD_ALERT_WEBHOOK_URL: z.string().trim().url().optional(),
   })
   .superRefine((environment, context) => {
+    if (environment.SECURITY_ALERTS_ENABLED) {
+      const webhook = environment.DISCORD_ALERT_WEBHOOK_URL;
+      if (
+        !webhook ||
+        !['discord.com', 'discordapp.com'].includes(
+          new URL(webhook).hostname,
+        ) ||
+        !new URL(webhook).pathname.startsWith('/api/webhooks/')
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DISCORD_ALERT_WEBHOOK_URL'],
+          message: 'A Discord webhook URL is required for security alerts.',
+        });
+      }
+    }
     if (environment.OCR_PROVIDER === 'paddleocr') {
       for (const key of ['PADDLEOCR_API_URL', 'PADDLEOCR_API_TOKEN'] as const) {
         if (!environment[key]) {

@@ -23,6 +23,7 @@ FROM oven/bun:1.3.14-alpine AS runner
 WORKDIR /workspace
 ENV NODE_ENV=production SERVICE_NAME=api
 COPY --from=builder --chown=bun:bun /workspace /workspace
+RUN mkdir -p /workspace/.data/documents && chown -R bun:bun /workspace/.data
 USER bun
 EXPOSE 3001
 HEALTHCHECK --interval=15s --timeout=3s --retries=5 \

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Headers,
   HttpCode,
   Param,
   Post,
@@ -17,6 +18,7 @@ import {
 import { UazapiError, UazapiWhatsAppProvider } from '@pacec/whatsapp';
 
 import { Public } from '../auth/decorators.js';
+import { SecurityNotifier } from '../platform/security-notifier.js';
 import { WebhookIngestionService } from './webhook-ingestion.service.js';
 
 @ApiTags('webhooks')
@@ -25,6 +27,7 @@ export class UazapiWebhookController {
   constructor(
     private readonly provider: UazapiWhatsAppProvider,
     private readonly ingestion: WebhookIngestionService,
+    private readonly securityNotifier: SecurityNotifier,
   ) {}
 
   @Public()
@@ -50,9 +53,17 @@ export class UazapiWebhookController {
   async receive(
     @Body() payload: unknown,
     @Param('instanceId') instanceId: string,
-    @Param('secret') signature?: string,
+    @Param('secret') routeSecret: string,
+    @Headers('x-pacec-uazapi-hmac-valid') hmacValid?: string,
   ) {
-    if (!(await this.provider.verifyWebhook({ signature }))) {
+    if (
+      !this.provider.verifyWebhookRouteSecret(routeSecret) ||
+      (hmacValid !== 'true' &&
+        !(await this.provider.verifyWebhook({ signature: routeSecret })))
+    ) {
+      await this.securityNotifier.alert('security.webhook.signature_invalid', {
+        instanceId,
+      });
       throw new UnauthorizedException('Invalid webhook signature.');
     }
 

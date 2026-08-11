@@ -8,12 +8,22 @@ from statistics import fmean
 from typing import Any
 
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from pymupdf import open as open_pdf
 from paddleocr import PaddleOCR
 
 app = FastAPI(title="PACEC PaddleOCR", docs_url=None, redoc_url=None)
 
+
+def secret_environment(name: str) -> str:
+    value = os.getenv(name, "")
+    if value:
+        return value
+    path = os.getenv(f"{name}_FILE", "")
+    return Path(path).read_text(encoding="utf-8").rstrip("\r\n") if path else ""
+
 MAX_SIZE_BYTES = int(os.getenv("OCR_MAX_SIZE_BYTES", "10485760"))
-API_TOKEN = os.getenv("PADDLEOCR_API_TOKEN", "")
+MAX_PDF_PAGES = int(os.getenv("OCR_MAX_PDF_PAGES", "10"))
+API_TOKEN = secret_environment("PADDLEOCR_API_TOKEN")
 LANGUAGE = os.getenv("PADDLEOCR_LANGUAGE", "pt")
 DEVICE = os.getenv("PADDLEOCR_DEVICE", "cpu")
 SUPPORTED_TYPES = {
@@ -78,6 +88,30 @@ def candidates(text: str) -> dict[str, Any]:
     }
 
 
+def validate_content(content: bytes, content_type: str) -> None:
+    signatures = {
+        "image/jpeg": (b"\xff\xd8\xff",),
+        "image/png": (b"\x89PNG\r\n\x1a\n",),
+        "image/webp": (b"RIFF",),
+        "application/pdf": (b"%PDF-",),
+    }
+    if not any(content.startswith(signature) for signature in signatures[content_type]):
+        raise HTTPException(status_code=415, detail="Invalid document content")
+    if content_type == "image/webp" and content[8:12] != b"WEBP":
+        raise HTTPException(status_code=415, detail="Invalid document content")
+
+
+def validate_pdf_pages(path: Path) -> None:
+    try:
+        with open_pdf(path) as document:
+            if document.page_count > MAX_PDF_PAGES:
+                raise HTTPException(status_code=413, detail="PDF has too many pages")
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(status_code=415, detail="Invalid PDF document") from error
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "provider": "paddleocr"}
@@ -94,11 +128,14 @@ async def process(
     content = await file.read(MAX_SIZE_BYTES + 1)
     if not content or len(content) > MAX_SIZE_BYTES:
         raise HTTPException(status_code=413, detail="Invalid or oversized document")
+    validate_content(content, file.content_type)
     suffix = EXTENSIONS[file.content_type]
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temporary:
         temporary.write(content)
         path = Path(temporary.name)
     try:
+        if file.content_type == "application/pdf":
+            validate_pdf_pages(path)
         texts: list[str] = []
         scores: list[float] = []
         results = ocr.predict(str(path))
