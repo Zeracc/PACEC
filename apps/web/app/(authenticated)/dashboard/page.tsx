@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../../src/lib/api';
@@ -46,7 +47,48 @@ type OperationalMetrics = {
   overdueJobs: number;
   waitingHuman: number;
   averageWebhookProcessingMs: number | null;
+  collectedAt: string;
 };
+
+type OutboxStage = {
+  status: 'PENDING' | 'PROCESSING' | 'FAILED' | 'SENT' | 'DEAD_LETTER';
+  title: string;
+  description: string;
+  tone: 'neutral' | 'active' | 'warning' | 'success' | 'danger';
+};
+
+const outboxStages: OutboxStage[] = [
+  {
+    status: 'PENDING',
+    title: 'Pendente',
+    description: 'A tarefa foi registrada e aguarda o worker.',
+    tone: 'neutral',
+  },
+  {
+    status: 'PROCESSING',
+    title: 'Em execução',
+    description: 'O worker coletou a tarefa e está tentando executá-la.',
+    tone: 'active',
+  },
+  {
+    status: 'FAILED',
+    title: 'Nova tentativa',
+    description: 'Falha temporária; a fila aguarda o próximo horário de retry.',
+    tone: 'warning',
+  },
+  {
+    status: 'SENT',
+    title: 'Concluída',
+    description: 'A tarefa foi entregue e registrada com sucesso.',
+    tone: 'success',
+  },
+  {
+    status: 'DEAD_LETTER',
+    title: 'DLQ',
+    description: 'Falha definitiva ou limite de tentativas atingido.',
+    tone: 'danger',
+  },
+];
 
 const labels: Array<[keyof Summary, string]> = [
   ['newLeads', 'Novos leads'],
@@ -245,6 +287,66 @@ export default function DashboardPage() {
                 <strong>{operational?.scheduledAppointments ?? 0}</strong>
               </article>
             </div>
+          </section>
+          <section className="panel section-gap automation-panel">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Fila persistente</p>
+                <h2>Fluxo de execução das mensagens</h2>
+                <p className="muted">
+                  Cada envio é salvo antes de o worker executá-lo. Assim, uma
+                  indisponibilidade não perde a tarefa.
+                </p>
+              </div>
+              <Link className="secondary-button" href="/follow-ups">
+                Ver acompanhamentos e DLQ
+              </Link>
+            </div>
+            <div className="outbox-flow" aria-label="Fluxo da fila de execução">
+              {outboxStages.map((stage, index) => {
+                const value = operational?.outbox[stage.status]?.count ?? 0;
+                const attempts =
+                  operational?.outbox[stage.status]?.attempts ?? 0;
+                return (
+                  <article
+                    className={`outbox-stage outbox-stage-${stage.tone}`}
+                    key={stage.status}
+                  >
+                    <span className="outbox-stage-step">{index + 1}</span>
+                    <span className="outbox-stage-title">{stage.title}</span>
+                    <strong>{value}</strong>
+                    <p>{stage.description}</p>
+                    {attempts > 0 && stage.status !== 'SENT' && (
+                      <small>{attempts} tentativas acumuladas</small>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+            <div className="automation-notes">
+              <p>
+                <strong>Retry automático:</strong> falhas transitórias recebem
+                novas tentativas com espera progressiva, sem bloquear a fila.
+              </p>
+              <p>
+                <strong>Recuperação:</strong> uma tarefa presa em execução por
+                mais de 5 minutos pode ser coletada novamente pelo worker.
+              </p>
+              <p>
+                <strong>Ação humana:</strong> itens na DLQ exigem análise e
+                podem ser reenviados por um administrador.
+              </p>
+            </div>
+            <small className="muted update-time">
+              Métricas da fila coletadas às{' '}
+              {operational
+                ? new Date(operational.collectedAt).toLocaleTimeString(
+                    'pt-BR',
+                    { hour: '2-digit', minute: '2-digit' },
+                  )
+                : '—'}
+              .
+            </small>
           </section>
         </>
       )}
