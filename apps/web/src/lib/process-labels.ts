@@ -72,6 +72,8 @@ const processHistoryActionLabels: Record<string, string> = {
   DOCUMENT_APPROVED: 'Documento aprovado',
   DOCUMENT_REJECTED: 'Documento rejeitado',
   OCR_EXTRACTED: 'Texto extraído por OCR',
+  OCR_FAILED: 'Falha no processamento OCR',
+  OCR_REQUEUED: 'OCR reenfileirado',
   CHECKLIST_ITEM_NOT_APPLICABLE: 'Item marcado como não aplicável',
   READY_WITHOUT_RESPONSIBLE_NOTIFIED:
     'Processo pronto e sem responsável — equipe notificada',

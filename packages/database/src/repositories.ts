@@ -1075,6 +1075,20 @@ export class LeadDocumentRepository {
       data: { ocrStatus: 'PENDING' },
     });
   }
+
+  retryFailedOcr(scope: OrganizationScope, id: string) {
+    return this.client.leadDocument.updateMany({
+      where: { id, organizationId: scope.organizationId, ocrStatus: 'FAILED' },
+      data: {
+        ocrStatus: 'PENDING',
+        ocrProvider: null,
+        extractedText: null,
+        extractedData: Prisma.DbNull,
+        confidence: null,
+        ocrProcessedAt: null,
+      },
+    });
+  }
 }
 
 export class BusinessProcessRepository {
@@ -3424,6 +3438,18 @@ export class OutboxRepository {
     });
   }
 
+  findDeadLetterOcrForDocument(scope: OrganizationScope, documentId: string) {
+    return this.client.outboxMessage.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        type: 'OCR_PROCESS',
+        status: 'DEAD_LETTER',
+        payload: { path: ['documentId'], equals: documentId },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+
   claimNext(workerId: string) {
     return this.client
       .$queryRaw<
@@ -3506,9 +3532,10 @@ export class OutboxRepository {
     maxAttempts: number,
     error: string,
     retryable: boolean,
+    baseBackoffMs = 1_000,
   ) {
     const deadLetter = !retryable || attempts >= maxAttempts;
-    const backoffMs = Math.min(60 * 60 * 1_000, 1_000 * 2 ** attempts);
+    const backoffMs = Math.min(60 * 60 * 1_000, baseBackoffMs * 2 ** attempts);
     return this.client.outboxMessage.update({
       where: { id },
       data: {
@@ -3533,6 +3560,8 @@ export class OutboxRepository {
         attempts: 0,
         availableAt: new Date(),
         processedAt: null,
+        lockedAt: null,
+        lockedBy: null,
         lastError: null,
       },
     });

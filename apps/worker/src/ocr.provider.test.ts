@@ -80,6 +80,7 @@ describe('local OCR provider', () => {
     expect(fetchSpy.mock.calls[0]?.[0]).toBe('http://ocr:8088/v1/ocr');
     expect(fetchSpy.mock.calls[0]?.[1]?.headers).toMatchObject({
       authorization: 'Bearer a-secure-service-token-with-24-chars',
+      'x-ocr-request-id': 'document',
     });
     expect(result).toMatchObject({
       provider: 'paddleocr',
@@ -136,5 +137,51 @@ describe('local OCR provider', () => {
       });
     }
     expect(fetchSpy).toHaveBeenCalledTimes(formats.length);
+  });
+
+  test('classifies processing timeout separately from service unavailability', async () => {
+    spyOn(globalThis, 'fetch').mockRejectedValue(
+      new DOMException('The operation timed out.', 'TimeoutError'),
+    );
+    const provider = new PaddleOcrProvider({
+      apiUrl: 'http://ocr:8088',
+      apiToken: 'a-secure-service-token-with-24-chars',
+      timeoutMs: 600_000,
+    });
+
+    await expect(
+      provider.process({
+        organizationId: 'organization',
+        documentId: 'slow-document',
+        documentType: 'Contrato social',
+        mimeType: 'application/pdf',
+        content: new TextEncoder().encode('private-pdf'),
+      }),
+    ).rejects.toMatchObject({
+      code: 'PADDLEOCR_TIMEOUT',
+      retryable: true,
+      message: expect.stringContaining('600000ms'),
+    });
+  });
+
+  test('keeps network failures classified as service unavailability', async () => {
+    spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
+    const provider = new PaddleOcrProvider({
+      apiUrl: 'http://ocr:8088',
+      apiToken: 'a-secure-service-token-with-24-chars',
+      timeoutMs: 600_000,
+    });
+
+    await expect(
+      provider.process({
+        organizationId: 'organization',
+        documentId: 'unavailable-document',
+        mimeType: 'image/png',
+        content: new TextEncoder().encode('private-image'),
+      }),
+    ).rejects.toMatchObject({
+      code: 'PADDLEOCR_UNAVAILABLE',
+      retryable: true,
+    });
   });
 });

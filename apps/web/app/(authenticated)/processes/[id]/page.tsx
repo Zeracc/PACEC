@@ -374,6 +374,27 @@ export default function ProcessDetailsPage() {
                     </details>
                   )}
 
+                  {document.ocrStatus === 'FAILED' && canWrite && (
+                    <div className="document-review-result">
+                      <p className="form-error">
+                        O OCR não foi concluído. Verifique a saúde do serviço
+                        antes de reenfileirar.
+                      </p>
+                      <button
+                        className="primary-button"
+                        onClick={() =>
+                          void mutate(
+                            `/lead-documents/${document.id}/ocr-retry`,
+                            'POST',
+                          )
+                        }
+                        type="button"
+                      >
+                        Reprocessar OCR
+                      </button>
+                    </div>
+                  )}
+
                   {document.status === 'RECEIVED' &&
                   ['COMPLETED', 'NOT_REQUESTED'].includes(document.ocrStatus) &&
                   canWrite ? (

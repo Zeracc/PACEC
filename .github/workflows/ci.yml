@@ -46,6 +46,7 @@ jobs:
       - run: bun run test:platform
       - run: bun run test:whatsapp
       - run: bun run test:commercial
+      - run: bun run test:processes
       - run: bun run test:worker
 
   containers:

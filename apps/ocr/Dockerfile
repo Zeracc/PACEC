@@ -11,6 +11,8 @@ RUN apt-get update \
 COPY apps/ocr/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY apps/ocr/app ./app
+COPY apps/ocr/tests ./tests
+RUN python -m unittest discover -s tests
 
 RUN useradd --system --create-home --user-group ocr \
   && mkdir -p /home/ocr/.paddlex/temp \

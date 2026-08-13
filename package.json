@@ -33,7 +33,7 @@
     "test:whatsapp": "bun run db:test:deploy && bun run --filter @pacec/api test:whatsapp",
     "test:whatsapp-safety": "bun run --filter @pacec/contracts test:whatsapp-safety && bun run test:database",
     "test:commercial": "bun run db:test:deploy && bun run --filter @pacec/api test:commercial",
-    "test:processes": "bun run --filter @pacec/api test:processes && bun run --filter @pacec/worker test:ocr",
+    "test:processes": "bun run db:test:deploy && bun run --filter @pacec/api test:processes && bun run --filter @pacec/worker test:ocr",
     "test:conversations": "bun run db:test:deploy && bun run --filter @pacec/api test:conversations",
     "test:worker": "bun run db:test:deploy && bun run --filter @pacec/worker test:integration",
     "lint-staged": "lint-staged",

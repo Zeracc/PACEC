@@ -5,6 +5,16 @@ import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
 import type { WorkerEnvironment } from './config/env.js';
 
+export class DocumentReaderError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
 /** Reads private document bytes for the OCR worker without exposing a public URL. */
 export class DocumentReader {
   private readonly root: string;
@@ -25,8 +35,17 @@ export class DocumentReader {
   }
 
   async read(storageKey: string) {
-    if (this.r2) return this.readR2(storageKey);
-    return readFile(this.resolveKey(storageKey));
+    try {
+      if (this.r2) return await this.readR2(storageKey);
+      return await readFile(this.resolveKey(storageKey));
+    } catch (error) {
+      if (error instanceof DocumentReaderError) throw error;
+      throw new DocumentReaderError(
+        'OCR document could not be read from private storage.',
+        true,
+        'OCR_STORAGE_UNAVAILABLE',
+      );
+    }
   }
 
   private async readR2(storageKey: string) {
@@ -36,14 +55,24 @@ export class DocumentReader {
         Key: storageKey,
       }),
     );
-    if (!response.Body) throw new Error('OCR_STORAGE_BODY_MISSING');
+    if (!response.Body) {
+      throw new DocumentReaderError(
+        'OCR storage returned an empty response.',
+        true,
+        'OCR_STORAGE_BODY_MISSING',
+      );
+    }
     return Buffer.from(await response.Body.transformToByteArray());
   }
 
   private resolveKey(storageKey: string) {
     const path = resolve(this.root, storageKey);
     if (path !== this.root && !path.startsWith(`${this.root}${sep}`)) {
-      throw new Error('INVALID_STORAGE_KEY');
+      throw new DocumentReaderError(
+        'OCR storage key is outside the configured root.',
+        false,
+        'OCR_INVALID_STORAGE_KEY',
+      );
     }
     return path;
   }
