@@ -11,6 +11,22 @@ if (-not (Test-Path -LiteralPath $EnvFile)) {
   throw "Environment file was not found: $EnvFile"
 }
 
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+  throw 'docker was not found in PATH.'
+}
+$composeVersionText = (& docker compose version --short 2>&1).Trim()
+if ($LASTEXITCODE -ne 0) {
+  throw "Docker Compose is unavailable: $composeVersionText"
+}
+try {
+  $composeVersion = [version](($composeVersionText.TrimStart('v') -split '-', 2)[0])
+} catch {
+  throw "Could not parse Docker Compose version: $composeVersionText"
+}
+if ($composeVersion -lt [version]'2.24.4') {
+  throw "Docker Compose 2.24.4 or newer is required; found $composeVersionText."
+}
+
 $values = @{}
 foreach ($line in Get-Content -LiteralPath $EnvFile) {
   if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$') {
@@ -23,6 +39,10 @@ foreach ($line in Get-Content -LiteralPath $EnvFile) {
     }
     $values[$Matches[1]] = $value
   }
+}
+
+if (-not [string]::IsNullOrWhiteSpace($values['PACEC_SECRETS_DIRECTORY'])) {
+  throw 'Docker Secrets deployment is experimental and not supported by the canonical production validator. Keep PACEC_SECRETS_DIRECTORY unset and use the protected .env flow.'
 }
 
 function Require-Secret {
@@ -73,8 +93,12 @@ try {
 }
 
 $dockerIgnore = Get-Content -LiteralPath '.dockerignore' -Raw
-if ($dockerIgnore -notmatch '(?m)^\.env$') {
-  throw '.dockerignore must exclude .env from Docker build contexts.'
+foreach ($requiredPattern in @(
+    '.env', '.env.*', '.runtime', '.secrets', 'backups', '*.dump', '*.dump.enc'
+  )) {
+  if ($dockerIgnore -notmatch "(?m)^$([regex]::Escape($requiredPattern))$") {
+    throw ".dockerignore must exclude $requiredPattern from Docker build contexts."
+  }
 }
 
 $compose = @(

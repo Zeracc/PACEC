@@ -6,6 +6,12 @@ import { type FormEvent, useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../../src/components/app-shell';
 import { api, jsonBody } from '../../../../src/lib/api';
+import {
+  businessProcessStatusLabels,
+  getProcessTypeLabel,
+  leadDocumentStatusLabels,
+  ocrStatusLabels,
+} from '../../../../src/lib/process-labels';
 import type { Lead } from '../../../../src/lib/types';
 
 type ProposalTemplate = {
@@ -256,9 +262,6 @@ export default function LeadDetailsPage() {
   const scheduledAppointment = lead.appointments?.find(
     (appointment) => appointment.status === 'SCHEDULED',
   );
-  const scheduledAppointmentHasStarted = scheduledAppointment
-    ? new Date(scheduledAppointment.startsAt).getTime() <= Date.now()
-    : false;
   const activeProcess = lead.businessProcesses?.find(
     (process) => !['COMPLETED', 'CANCELED'].includes(process.status),
   );
@@ -352,45 +355,40 @@ export default function LeadDetailsPage() {
                 >
                   Reagendar
                 </button>
-                {scheduledAppointmentHasStarted ? (
-                  <>
-                    <button
-                      className="primary-button"
-                      onClick={() =>
-                        void completeAppointment(scheduledAppointment.id)
-                      }
-                      type="button"
-                    >
-                      Reunião realizada
-                    </button>
-                    <button
-                      className="secondary-button"
-                      onClick={() => void markNoShow(scheduledAppointment.id)}
-                      type="button"
-                    >
-                      Não compareceu
-                    </button>
-                    <button
-                      className="danger-button"
-                      onClick={() =>
-                        void markAppointmentLost(scheduledAppointment.id)
-                      }
-                      type="button"
-                    >
-                      Perdido
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    className="danger-button"
-                    onClick={() =>
-                      void cancelAppointment(scheduledAppointment.id)
-                    }
-                    type="button"
-                  >
-                    Cancelar
-                  </button>
-                )}
+                <button
+                  className="primary-button"
+                  onClick={() =>
+                    void completeAppointment(scheduledAppointment.id)
+                  }
+                  type="button"
+                >
+                  Reunião realizada
+                </button>
+                <button
+                  className="secondary-button"
+                  onClick={() => void markNoShow(scheduledAppointment.id)}
+                  type="button"
+                >
+                  Não compareceu
+                </button>
+                <button
+                  className="danger-button"
+                  onClick={() =>
+                    void markAppointmentLost(scheduledAppointment.id)
+                  }
+                  type="button"
+                >
+                  Perdido
+                </button>
+                <button
+                  className="danger-button"
+                  onClick={() =>
+                    void cancelAppointment(scheduledAppointment.id)
+                  }
+                  type="button"
+                >
+                  Cancelar
+                </button>
               </>
             )}
             {canWrite && canStartOpening && !activeProcess && (
@@ -400,7 +398,7 @@ export default function LeadDetailsPage() {
                 type="button"
               >
                 {hasPaidSale
-                  ? 'Criar processo de abertura'
+                  ? 'Criar processo e solicitar documentos'
                   : 'Iniciar processo manualmente'}
               </button>
             )}
@@ -629,9 +627,9 @@ export default function LeadDetailsPage() {
             {lead.businessProcesses?.map((process) => (
               <div key={process.id}>
                 <span>
-                  <strong>{process.type.replaceAll('_', ' ')}</strong>
+                  <strong>{getProcessTypeLabel(process.type)}</strong>
                   <small>
-                    {process.status.replaceAll('_', ' ')} · responsável{' '}
+                    {businessProcessStatusLabels[process.status]} · responsável{' '}
                     {process.responsible?.name ?? 'não atribuído'}
                   </small>
                 </span>
@@ -744,7 +742,7 @@ export default function LeadDetailsPage() {
                     {document.messageMedia?.fileName ??
                       document.messageMedia?.mimeType ??
                       'Sem arquivo'}{' '}
-                    · OCR {document.ocrStatus}
+                    · OCR: {ocrStatusLabels[document.ocrStatus]}
                   </small>
                 </span>
                 <div className="actions">
@@ -753,7 +751,7 @@ export default function LeadDetailsPage() {
                       document.status === 'REJECTED' ? 'badge danger' : 'badge'
                     }
                   >
-                    {document.status}
+                    {leadDocumentStatusLabels[document.status]}
                   </span>
                   {canWrite && document.status === 'RECEIVED' && (
                     <>

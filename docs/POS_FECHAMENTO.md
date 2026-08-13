@@ -55,7 +55,10 @@ não criou uma entidade `Client` sem uma necessidade de domínio já validada.
 
 ### Uazapi, webhook e mídia
 
-- Entrada pública: `POST /webhooks/whatsapp/uazapi/:instanceId/:secret`.
+- Entrada pública pelo Nginx/Tunnel:
+  `POST /api/webhooks/whatsapp/uazapi/:instanceId/:secret`.
+- Rota interna da API, depois que o Nginx remove `/api`:
+  `POST /webhooks/whatsapp/uazapi/:instanceId/:secret`.
 - `UazapiWhatsAppProvider` valida o segredo e normaliza o payload para o
   contrato comum de WhatsApp.
 - `WebhookIngestionService` valida a instância e persiste
@@ -189,6 +192,10 @@ Para R2, use `STORAGE_PROVIDER=r2` e configure `R2_ENDPOINT`,
 web.
 
 ## Endpoints do módulo
+
+Os caminhos abaixo são rotas internas da API. Ao acessá-los pelo Nginx, painel
+ou Tunnel, acrescente o prefixo `/api`. A única entrada pública Uazapi é a rota
+explicitada acima; o hostname webhook-only não publica os demais endpoints.
 
 ```text
 POST  /leads/:leadId/proposals

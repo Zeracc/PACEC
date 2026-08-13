@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [api, worker, web]
+        component: [api, worker, web, ocr]
     steps:
       - uses: actions/checkout@v6
       - name: Normalize container repository

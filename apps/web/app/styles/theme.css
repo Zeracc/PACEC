@@ -1,0 +1,281 @@
+/* Dark theme */
+html[data-theme='dark'] {
+  --ink: #e7efeb;
+  --muted: #91a19b;
+  --line: #293833;
+  --surface: #16211e;
+  --canvas: #0d1512;
+  --brand: #43a77f;
+  --brand-dark: #a2d8c3;
+  --brand-soft: #1b382f;
+  --danger: #e06a6a;
+  --shadow: 0 14px 38px rgba(0, 0, 0, 0.2);
+  --shadow-hover: 0 18px 44px rgba(0, 0, 0, 0.3);
+}
+
+html[data-theme='dark'] body {
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+html[data-theme='dark'] .sidebar {
+  background:
+    radial-gradient(
+      circle at 20% 0%,
+      rgba(61, 153, 120, 0.12),
+      transparent 34%
+    ),
+    linear-gradient(180deg, #0d2b23, #071d18);
+}
+
+html[data-theme='dark'] .workspace {
+  background:
+    radial-gradient(
+      circle at 92% 3%,
+      rgba(67, 167, 127, 0.055),
+      transparent 25%
+    ),
+    var(--canvas);
+}
+
+html[data-theme='dark'] .page-header h1,
+html[data-theme='dark'] .dashboard-topbar h1 {
+  color: var(--ink);
+}
+
+html[data-theme='dark'] input,
+html[data-theme='dark'] select,
+html[data-theme='dark'] textarea,
+html[data-theme='dark'] .secondary-button {
+  border-color: var(--line);
+  color: var(--ink);
+  background: #192622;
+}
+
+html[data-theme='dark'] input::placeholder,
+html[data-theme='dark'] textarea::placeholder {
+  color: #687771;
+}
+
+html[data-theme='dark'] .dashboard-kpi {
+  --kpi-soft: rgba(80, 120, 150, 0.12);
+  background:
+    radial-gradient(circle at 100% 0%, var(--kpi-soft), transparent 48%),
+    var(--surface);
+}
+
+html[data-theme='dark'] .dashboard-kpi.kpi-purple {
+  --kpi-soft: rgba(128, 102, 201, 0.13);
+}
+
+html[data-theme='dark'] .dashboard-kpi.kpi-green {
+  --kpi-soft: rgba(47, 156, 109, 0.12);
+}
+
+html[data-theme='dark'] .dashboard-kpi.kpi-orange {
+  --kpi-soft: rgba(216, 144, 39, 0.12);
+}
+
+html[data-theme='dark'] .kpi-icon,
+html[data-theme='dark'] .analytics-icon {
+  background: rgba(85, 130, 171, 0.13);
+}
+
+html[data-theme='dark'] .analytics-icon-purple {
+  background: rgba(128, 102, 201, 0.14);
+}
+
+html[data-theme='dark'] .analytics-icon-orange {
+  background: rgba(216, 144, 39, 0.14);
+}
+
+html[data-theme='dark'] .analytics-icon-green {
+  background: rgba(47, 156, 109, 0.14);
+}
+
+html[data-theme='dark'] .analytics-icon-red {
+  background: rgba(206, 82, 82, 0.14);
+}
+
+html[data-theme='dark'] .period-switcher,
+html[data-theme='dark'] .analytics-card,
+html[data-theme='dark'] .panel,
+html[data-theme='dark'] .metric-card,
+html[data-theme='dark'] .performance-card,
+html[data-theme='dark'] .pipeline-toolbar,
+html[data-theme='dark'] .lead-card,
+html[data-theme='dark'] .conversation-item,
+html[data-theme='dark'] .message-pagination,
+html[data-theme='dark'] .composer,
+html[data-theme='dark'] .table-wrap {
+  background: var(--surface);
+}
+
+html[data-theme='dark'] .conversation-item:hover,
+html[data-theme='dark'] .conversation-item.selected {
+  background: #1a332b;
+}
+
+html[data-theme='dark'] .search-field input,
+html[data-theme='dark'] .composer-field textarea,
+html[data-theme='dark'] .messages,
+html[data-theme='dark'] .compact-metric-card {
+  background-color: #111b18;
+}
+
+html[data-theme='dark'] .messages {
+  background-image: radial-gradient(#263a33 0.7px, transparent 0.7px);
+}
+
+html[data-theme='dark'] .message {
+  color: var(--ink);
+  background: #202d29;
+}
+
+html[data-theme='dark'] .message.outbound {
+  background: linear-gradient(145deg, #1b3b31, #1d4436);
+}
+
+html[data-theme='dark'] .lead-sidebar,
+html[data-theme='dark'] .chat-header {
+  background: var(--surface);
+}
+
+html[data-theme='dark'] .kanban-column {
+  background: #111c19;
+}
+
+html[data-theme='dark'] th,
+html[data-theme='dark'] .notification,
+html[data-theme='dark'] .setting-list > div,
+html[data-theme='dark'] .document-preview,
+html[data-theme='dark'] .checklist-summary {
+  color: var(--ink);
+  background: #192622;
+}
+
+html[data-theme='dark'] tbody tr:hover {
+  background: #1a2824;
+}
+
+html[data-theme='dark'] .stage-tag,
+html[data-theme='dark'] .status-tag.status-success {
+  color: #83cfaf;
+  background: #1a3b30;
+}
+
+html[data-theme='dark'] .status-tag.status-warning {
+  color: #e4b96f;
+  background: #3b2c17;
+}
+
+html[data-theme='dark'] .status-tag.status-danger,
+html[data-theme='dark'] .form-error,
+html[data-theme='dark'] .inline-error {
+  color: #ee9a9a;
+  background: #3b2020;
+}
+
+html[data-theme='dark'] .status-tag.status-info {
+  color: #8cbcdf;
+  background: #1c3342;
+}
+
+html[data-theme='dark'] .target-pill,
+html[data-theme='dark'] .health-indicator,
+html[data-theme='dark'] .live-status {
+  color: #83cfaf;
+  background: #19392e;
+}
+
+html[data-theme='dark'] .login-panel,
+html[data-theme='dark'] .login-form {
+  background: var(--surface);
+}
+
+@media (max-width: 1200px) {
+  .dashboard-kpi-grid {
+    grid-template-columns: repeat(2, minmax(180px, 1fr));
+  }
+}
+
+@media (max-width: 980px) {
+  .dashboard-analytics-grid,
+  .dashboard-detail-grid,
+  .dashboard-operations-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .theme-toggle-mobile {
+    display: grid;
+    margin-left: auto;
+  }
+
+  .dashboard-topbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .dashboard-controls {
+    justify-items: stretch;
+  }
+
+  .dashboard-controls > small {
+    text-align: right;
+  }
+}
+
+@media (max-width: 540px) {
+  .dashboard-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-controls > small {
+    grid-column: 1;
+    text-align: left;
+  }
+
+  .period-switcher button {
+    flex: 1;
+  }
+
+  .pipeline-stage-chart {
+    height: 235px;
+  }
+
+  .stage-bars {
+    gap: 5px;
+  }
+
+  .chart-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .chart-summary > span {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .chart-legend {
+    grid-template-columns: 1fr;
+  }
+
+  .team-performance-list > div {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .team-performance-list em {
+    display: none;
+  }
+
+  .operational-stat-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

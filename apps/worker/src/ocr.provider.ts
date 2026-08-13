@@ -14,31 +14,81 @@ export class MockOcrProvider implements OcrProvider {
   async process(
     input: ProcessDocumentInput,
   ): Promise<DocumentExtractionResult> {
-    const type = input.documentType?.toLocaleLowerCase('pt-BR') ?? '';
-    const fields =
-      type.includes('endereço') || type.includes('endereco')
-        ? {
-            documentType: 'COMPROVANTE_ENDERECO',
-            street: null,
-            number: null,
-            city: null,
-            state: null,
-            postalCode: null,
-            requiresHumanReview: true,
-          }
-        : {
-            documentType: type.includes('cnh') ? 'CNH' : 'RG_OU_CNH',
-            fullName: null,
-            cpf: null,
-            documentNumber: null,
-            birthDate: null,
-            requiresHumanReview: true,
-          };
+    const type = this.normalizedType(input.documentType);
+    const fields = this.reviewFields(type, input.documentType);
     return {
       provider: this.name,
-      text: 'Provider local: preencha ou corrija os campos durante a revisão.',
+      text: 'Provider local: confira e preencha os campos durante a revisão.',
       fields,
       confidence: 0,
+    };
+  }
+
+  private normalizedType(documentType?: string) {
+    return (documentType ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase('pt-BR');
+  }
+
+  private reviewFields(type: string, configuredType?: string) {
+    const review = { requiresHumanReview: true };
+    if (type.includes('endereco')) {
+      return {
+        documentType: 'COMPROVANTE_ENDERECO',
+        street: null,
+        number: null,
+        city: null,
+        state: null,
+        postalCode: null,
+        ...review,
+      };
+    }
+    if (
+      ['contrato social', 'cnpj', 'societario', 'societaria'].some((term) =>
+        type.includes(term),
+      )
+    ) {
+      return {
+        documentType: 'DOCUMENTO_SOCIETARIO',
+        corporateName: null,
+        cnpj: null,
+        partners: [],
+        ...review,
+      };
+    }
+    if (
+      ['nota fiscal', 'das', 'darf', 'imposto', 'balanco', 'extrato'].some(
+        (term) => type.includes(term),
+      )
+    ) {
+      return {
+        documentType: 'DOCUMENTO_FISCAL_FINANCEIRO',
+        issuer: null,
+        cnpj: null,
+        issueDate: null,
+        totalAmount: null,
+        ...review,
+      };
+    }
+    if (
+      ['cnh', 'rg', 'identidade', 'documento pessoal', 'cpf'].some((term) =>
+        type.includes(term),
+      )
+    ) {
+      return {
+        documentType: type.includes('cnh') ? 'CNH' : 'RG_OU_CNH',
+        fullName: null,
+        cpf: null,
+        documentNumber: null,
+        birthDate: null,
+        ...review,
+      };
+    }
+    return {
+      documentType: 'DOCUMENTO_GENERICO',
+      configuredType: configuredType ?? null,
+      ...review,
     };
   }
 }

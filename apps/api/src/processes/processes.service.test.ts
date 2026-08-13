@@ -4,6 +4,7 @@ import { describe, expect, mock, test } from 'bun:test';
 import {
   isValidProcessTransition,
   ProcessesService,
+  statusAfterDocumentCollection,
 } from './processes.service.js';
 
 describe('business process transitions', () => {
@@ -24,6 +25,13 @@ describe('business process transitions', () => {
     expect(isValidProcessTransition('CANCELED', 'DOCUMENTS_PENDING')).toBe(
       false,
     );
+  });
+
+  test('uses opening-only status only for company opening services', () => {
+    expect(statusAfterDocumentCollection('ABERTURA_DE_EMPRESA')).toBe(
+      'READY_FOR_OPENING',
+    );
+    expect(statusAfterDocumentCollection('GENERAL')).toBe('IN_PROGRESS');
   });
 });
 

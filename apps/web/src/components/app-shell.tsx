@@ -40,12 +40,38 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState('');
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   useEffect(() => {
     api<User>('/auth/me')
       .then(setUser)
       .catch(() => router.replace('/login'));
   }, [router]);
+
+  useEffect(() => {
+    setTheme(
+      document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+    );
+    setSidebarCollapsed(localStorage.getItem('pacec-sidebar') === 'collapsed');
+  }, []);
+
+  function toggleTheme() {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = nextTheme;
+    document.documentElement.style.colorScheme = nextTheme;
+    localStorage.setItem('pacec-theme', nextTheme);
+    setTheme(nextTheme);
+  }
+
+  function toggleSidebar() {
+    const nextCollapsed = !sidebarCollapsed;
+    localStorage.setItem(
+      'pacec-sidebar',
+      nextCollapsed ? 'collapsed' : 'expanded',
+    );
+    setSidebarCollapsed(nextCollapsed);
+  }
 
   async function logout() {
     setError('');
@@ -69,7 +95,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isAdmin = ['OWNER', 'ADMIN'].includes(user.role);
   return (
     <CurrentUserContext.Provider value={user}>
-      <div className="app-shell">
+      <div
+        className={
+          sidebarCollapsed ? 'app-shell sidebar-collapsed' : 'app-shell'
+        }
+      >
         <aside className="sidebar">
           <div className="brand">
             <span className="brand-mark">P</span>
@@ -77,14 +107,37 @@ export function AppShell({ children }: { children: ReactNode }) {
               <strong>PACEC</strong>
               <small>Automação comercial</small>
             </div>
+            <button
+              aria-label={
+                theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'
+              }
+              aria-pressed={theme === 'dark'}
+              className="theme-toggle"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
+              type="button"
+            >
+              <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+            </button>
           </div>
-          <div className="organization-card">
-            <span className="avatar">{(user.organizationName ?? 'O')[0]}</span>
-            <div>
-              <strong>{user.organizationName ?? 'Minha organização'}</strong>
-              <small>{user.role}</small>
-            </div>
-          </div>
+          <button
+            aria-label={
+              sidebarCollapsed
+                ? 'Expandir menu lateral'
+                : 'Recolher menu lateral'
+            }
+            aria-pressed={sidebarCollapsed}
+            className="sidebar-collapse-toggle"
+            onClick={toggleSidebar}
+            title={
+              sidebarCollapsed
+                ? 'Expandir menu lateral'
+                : 'Recolher menu lateral'
+            }
+            type="button"
+          >
+            {sidebarCollapsed ? '›' : '‹'}
+          </button>
           <nav>
             {navigation
               .filter((item) => !item.admin || isAdmin)
@@ -99,12 +152,23 @@ export function AppShell({ children }: { children: ReactNode }) {
                   }
                   href={item.href}
                   key={item.href}
+                  title={sidebarCollapsed ? item.label : undefined}
                 >
                   <span>{item.icon}</span>
                   {item.label}
                 </Link>
               ))}
           </nav>
+          <button
+            aria-label={
+              theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'
+            }
+            className="theme-toggle theme-toggle-mobile"
+            onClick={toggleTheme}
+            type="button"
+          >
+            <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+          </button>
           <div className="profile-card">
             <span className="avatar">{user.name[0]?.toUpperCase()}</span>
             <div>

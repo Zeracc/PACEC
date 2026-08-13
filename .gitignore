@@ -5,6 +5,8 @@ dist
 packages/database/generated
 coverage
 .data/
+.runtime/
+.secrets/
 .env
 .env.*
 !.env.example

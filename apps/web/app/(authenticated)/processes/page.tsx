@@ -4,6 +4,11 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../../src/lib/api';
+import {
+  businessProcessStatuses,
+  businessProcessStatusLabels,
+  getUnassociatedDocumentReasonLabel,
+} from '../../../src/lib/process-labels';
 import type { BusinessProcess } from '../../../src/lib/types';
 
 export default function ProcessesPage() {
@@ -58,20 +63,9 @@ export default function ProcessesPage() {
           value={status}
         >
           <option value="">Todos os status</option>
-          {[
-            'AWAITING_DOCUMENTS',
-            'DOCUMENTS_UNDER_REVIEW',
-            'DOCUMENTS_PENDING',
-            'READY_FOR_OPENING',
-            'IN_OPENING',
-            'IN_PROGRESS',
-            'WAITING_CLIENT',
-            'WAITING_GOVERNMENT',
-            'COMPLETED',
-            'CANCELED',
-          ].map((value) => (
+          {businessProcessStatuses.map((value) => (
             <option key={value} value={value}>
-              {value.replaceAll('_', ' ')}
+              {businessProcessStatusLabels[value]}
             </option>
           ))}
         </select>
@@ -99,7 +93,9 @@ export default function ProcessesPage() {
                   </td>
                   <td>{process.service.name}</td>
                   <td>
-                    <span className="badge">{process.status}</span>
+                    <span className="badge">
+                      {businessProcessStatusLabels[process.status]}
+                    </span>
                   </td>
                   <td>
                     {
@@ -161,7 +157,9 @@ export default function ProcessesPage() {
                       document.messageMedia?.mimeType ??
                       'Arquivo'}
                   </td>
-                  <td>{document.reviewNotes ?? 'Revisão necessária'}</td>
+                  <td>
+                    {getUnassociatedDocumentReasonLabel(document.reviewNotes)}
+                  </td>
                   <td>
                     {new Date(document.createdAt).toLocaleString('pt-BR')}
                   </td>

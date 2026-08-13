@@ -1,7 +1,12 @@
-# Produção: teste local, infraestrutura e ativação
+# Produção: infraestrutura e ativação
 
-Este é o guia canônico para testar a configuração de produção localmente e,
-somente depois da homologação comercial, colocá-la em uma máquina 24/7.
+Este guia descreve a arquitetura e a preparação de produção para uma máquina
+24/7, depois da homologação comercial.
+
+> Este documento descreve arquitetura, contratação e primeira implantação na
+> VM. A ordem executável de subida, atualização, backup, validação e parada é o
+> [runbook operacional canônico](operations-runbook.md). Não use o overlay de
+> produção para testar o piloto no Windows.
 
 ## Resposta direta: preciso pagar uma VM agora?
 
@@ -17,22 +22,20 @@ onde o Docker roda; ela não muda o aplicativo nem substitui R2, Uazapi ou DNS.
 | Objetivo                               | Onde o Docker roda | URL pública     | Custo de VM |
 | -------------------------------------- | ------------------ | --------------- | ----------- |
 | Desenvolvimento sem integração externa | computador local   | `localhost`     | zero        |
-| Teste real da configuração de produção | computador local   | Tunnel gratuito | zero        |
+| Piloto com integração externa          | computador local   | Tunnel gratuito | zero        |
 | Clientes e disponibilidade 24/7        | VPS/VM x86-64      | Tunnel nomeado  | pago        |
 
 Cloudflare Tunnel não é uma VM, hospedagem ou banco de dados. É o conector que
 roda na VM e abre uma conexão de saída até a Cloudflare. A Cloudflare recebe o
-HTTPS público e encaminha pelo túnel para `http://127.0.0.1:8080`, sem publicar
-as portas 80, 443 ou 8080 da VM.
+HTTPS público e encaminha pelo túnel para duas entradas em loopback, sem
+publicar as portas 80, 443, 8080 ou 8081 da VM.
 
 ```text
-Usuário -> https://app.seu-dominio.com ----\
-                                            Cloudflare Tunnel
-Uazapi  -> https://hooks.seu-dominio.com --/        |
-                                                     v
-                                            127.0.0.1:8080
-                                                     |
-                                      Nginx -> painel/API -> banco/worker
+Usuário -> https://app.seu-dominio.com   -> Tunnel -> 127.0.0.1:8080
+                                                     -> painel e API
+
+Uazapi  -> https://hooks.seu-dominio.com -> Tunnel -> 127.0.0.1:8081
+                                                     -> somente webhook
 ```
 
 O endereço `https://sua-instancia.uazapi.com` é o servidor WhatsApp da Uazapi. Ele não
@@ -46,7 +49,7 @@ Ter um produto Cloudflare configurado não configura automaticamente os outros:
 | ----------- | ------------------------------------------------------- | --------------------- |
 | DNS/domínio | associa `teste.seudominio.com` a uma entrada Cloudflare | não                   |
 | R2          | guarda documentos como objetos                          | não                   |
-| Tunnel      | transporta HTTPS da Internet até `localhost:8080`       | não                   |
+| Tunnel      | transporta HTTPS até entradas locais controladas        | não                   |
 | Access      | adiciona uma barreira de identidade/MFA antes do painel | não                   |
 | WAF         | filtra requisições maliciosas na borda                  | não                   |
 
@@ -58,62 +61,21 @@ O domínio sozinho apenas cria um nome. Sem Tunnel, reverse proxy público ou
 porta aberta no roteador, esse nome não tem caminho até o Docker no computador.
 O Tunnel é esse caminho e evita abrir portas residenciais.
 
-## Teste local da configuração de produção, sem VM
+## Teste local sem VM
 
-### Opção recomendada: seu domínio e um Tunnel nomeado
+Não use `deploy/docker-compose.production.yml`, `PRODUCTION_ORIGIN` ou os
+comandos Linux desta página no computador do piloto. Há dois fluxos suportados
+no Windows:
 
-Se o domínio usa os nameservers da Cloudflare, configure no Zero Trust um
-Tunnel chamado `pacec-local-test`. Adicione uma **Published application**:
+- sem domínio: Quick Tunnel aleatório que publica temporariamente a aplicação
+  completa e atualiza o webhook automaticamente;
+- com domínio: Tunnel nomeado que publica somente a entrada webhook-only.
 
-```text
-Hostname: teste.seudominio.com
-Service:  http://localhost:8080
-```
-
-Execute no Windows o comando com token mostrado pelo painel. Para um teste
-interativo, não é necessário instalar o conector como serviço; mantenha o
-terminal aberto. Configure antes da construção do painel:
-
-```dotenv
-PRODUCTION_ORIGIN=https://teste.seudominio.com
-PRODUCTION_HTTP_PORT=8080
-```
-
-Use a mesma origem para o webhook durante o teste:
-
-```text
-https://teste.seudominio.com/api/webhooks/whatsapp/uazapi/demo-instance/<UAZAPI_WEBHOOK_SECRET>
-```
-
-Não ative Cloudflare Access nesse hostname enquanto a Uazapi precisar chamá-lo,
-pois a tela de autenticação da Cloudflare bloquearia o webhook. Use apenas dados
-fictícios nesse período.
-
-### Alternativa descartável: Quick Tunnel
-
-```powershell
-cloudflared tunnel --url http://localhost:8080
-```
-
-O Quick Tunnel cria uma URL aleatória `trycloudflare.com`, sem configurar DNS.
-Ele serve para um teste curto. Ao reiniciar o comando, a URL muda; então é
-necessário atualizar `PRODUCTION_ORIGIN`, reconstruir o painel e alterar o
-webhook da Uazapi. Quem já possui domínio na Cloudflare deve preferir o Tunnel
-nomeado para evitar esse retrabalho.
-
-### Subida local exata
-
-1. Mantenha o conector `cloudflared` em execução.
-2. Preencha `.env`, inclusive `PRODUCTION_ORIGIN`, segredos, R2, Uazapi e OCR.
-3. Execute a validação e os comandos da seção **Validação e primeira subida**.
-4. Verifique `http://127.0.0.1:8080/api/ready` e a mesma rota pelo HTTPS público.
-5. Configure somente o webhook da instância Uazapi e envie uma mensagem real.
-6. Envie um documento de teste e confirme OCR, registro no PostgreSQL e objeto
-   no bucket R2.
-
-Desligar o computador, Docker Desktop ou `cloudflared` derruba esse ambiente.
-Isso é aceitável para homologação e é o motivo de uma VM ser necessária
-somente quando o sistema precisar permanecer disponível para clientes.
+Pré-requisitos, primeira execução com `-Initialize`, DNS autoritativo, portas
+configuráveis, comandos diários e diagnóstico estão no
+[runbook operacional](operations-runbook.md). Um token de Tunnel sozinho não
+fornece hostname: a URL fixa depende de domínio ativo na Cloudflare e Published
+application.
 
 ## O que contratar ou possuir
 
@@ -140,21 +102,20 @@ componentes de segurança/OCR e deixaria de representar a produção validada.
 
 Crie dois hostnames no mesmo Tunnel:
 
-| Hostname                | Finalidade                     | Cloudflare Access        |
-| ----------------------- | ------------------------------ | ------------------------ |
-| `app.seu-dominio.com`   | painel, API e páginas públicas | MFA com exceções de rota |
-| `hooks.seu-dominio.com` | recebimento do webhook Uazapi  | desabilitado             |
+| Hostname                | Serviço local           | Finalidade                     | Cloudflare Access        |
+| ----------------------- | ----------------------- | ------------------------------ | ------------------------ |
+| `app.seu-dominio.com`   | `http://localhost:8080` | painel, API e páginas públicas | MFA com exceções de rota |
+| `hooks.seu-dominio.com` | `http://localhost:8081` | somente webhook Uazapi         | desabilitado             |
 
-Os dois apontam para o mesmo serviço local:
+Os hostnames não podem apontar para o mesmo serviço. A entrada `8080` contém a
+aplicação completa; a entrada `8081` aceita somente `POST` em
+`/api/webhooks/whatsapp/uazapi/...` e responde `404` para painel, login,
+readiness e demais APIs. Essa separação impede que desabilitar Access em
+`hooks` publique também a tela de login.
 
-```text
-http://127.0.0.1:8080
-```
-
-Separar os hostnames evita que o Access bloqueie a chamada automática da
-Uazapi. O hostname `hooks` continua protegido pelo segredo longo na URL, rate
-limit, WAF e ausência de logs de acesso nessa rota. Não aplique uma política
-Access geral ao hostname de webhook.
+O hostname `hooks` continua protegido pelo segredo longo na URL, rate limit,
+WAF e ausência de logs de acesso nessa rota. Não aplique uma política Access
+geral ao hostname de webhook, mas também nunca o aponte para `8080`.
 
 O hostname `app` também contém páginas públicas de proposta. Ao ativar Access,
 crie exceções **Bypass** estreitas somente para `/`, `/solucoes/*`,
@@ -167,14 +128,17 @@ use a autenticação do PACEC; ative-o antes de convidar usuários reais.
 
 Instale na VM:
 
-- Docker Engine e o plugin Docker Compose;
+- Docker Engine e o plugin Docker Compose `2.24.4` ou superior, necessário
+  para os overlays com `!override`;
 - Git;
 - `cloudflared` como serviço do sistema;
-- OpenSSL e AWS CLI para backup criptografado no R2.
+- OpenSSL e AWS CLI para backup criptografado no R2;
+- cliente PostgreSQL compatível com a versão 17 (`psql` e `pg_restore`) para o
+  teste obrigatório de restauração.
 
 Mantenha somente SSH restrito ao IP administrativo como entrada da VM. Não
-abra 80, 443 ou 8080. O Tunnel usa conexões de saída; se a política de egress
-for restrita, libere TCP/UDP 7844 para a Cloudflare.
+abra 80, 443, 8080 ou 8081. O Tunnel usa conexões de saída; se a política de
+egress for restrita, libere TCP/UDP 7844 para a Cloudflare.
 
 Use um diretório dedicado e restrinja o arquivo de ambiente:
 
@@ -189,6 +153,18 @@ chmod 600 .env
 
 ## Cloudflare Tunnel, sem abstração
 
+Antes de criar rotas, o domínio deve estar em uma zona Cloudflare **Active**.
+Configure no registrador exatamente os nameservers atribuídos e confirme por um
+resolvedor externo:
+
+```bash
+dig NS seu-dominio.com @1.1.1.1
+```
+
+Os servidores retornados precisam corresponder aos exibidos pela Cloudflare. O
+token do Tunnel apenas autoriza o conector; ele não substitui domínio, DNS nem
+Published application.
+
 No painel Cloudflare Zero Trust:
 
 1. Abra **Networks > Tunnels** e crie um túnel gerenciado remotamente chamado
@@ -197,15 +173,19 @@ No painel Cloudflare Zero Trust:
    própria Cloudflare. O token desse comando é secreto.
 3. Em **Routes > Add route > Published application**, cadastre
    `app.seu-dominio.com` com serviço `http://localhost:8080`.
-4. Cadastre também `hooks.seu-dominio.com` apontando para o mesmo serviço.
+4. Cadastre `hooks.seu-dominio.com` com serviço
+   `http://localhost:8081`. Não reutilize a porta `8080`.
 5. Em Access, proteja `app.seu-dominio.com` com MFA e a lista de usuários
    autorizados, preservando apenas as exceções públicas listadas acima.
-6. Confirme que `hooks.seu-dominio.com/api/health` chega à aplicação sem uma
-   tela de login do Access.
+6. Confirme que `hooks.seu-dominio.com/`, `/login`, `/api/auth/login` e
+   `/api/ready` retornam `404`, com o cabeçalho
+   `X-PACEC-Edge: webhook-only`.
+7. Confirme que `GET` na rota de webhook retorna `403`; somente `POST` é
+   permitido nessa entrada.
 
 O Tunnel cria os registros DNS e mantém uma conexão de saída persistente. Um
-Quick Tunnel `trycloudflare.com` serve apenas para desenvolvimento e não deve
-ser usado em produção.
+Quick Tunnel `trycloudflare.com` serve apenas para teste temporário do piloto e
+não deve ser usado em produção.
 
 Referências oficiais:
 
@@ -229,6 +209,7 @@ Preencha no mínimo:
 ```dotenv
 PRODUCTION_ORIGIN=https://app.seu-dominio.com
 PRODUCTION_HTTP_PORT=8080
+PRODUCTION_WEBHOOK_HTTP_PORT=8081
 PRODUCTION_POSTGRES_PASSWORD=<segredo-novo>
 
 JWT_SECRET=<segredo-novo-com-32-ou-mais-caracteres>
@@ -278,10 +259,24 @@ PILOT_UAZAPI_TOKEN=<o-mesmo-instance-token>
 Os nomes `PILOT_*` são históricos; esse é o provisionador idempotente disponível
 para criar a organização, usuário, funil, serviço e instância no banco novo.
 
-Se `UAZAPI_INSTANCE_ID` ou `PILOT_UAZAPI_TOKEN` mudar, execute o provisionador
-novamente antes de testar o webhook. O PACEC precisa ter uma linha ativa para o
-mesmo `externalInstanceId` enviado pela Uazapi; caso contrário, a entrega chega
-ao endpoint, mas termina em `404 WhatsApp instance not found`.
+Se `UAZAPI_INSTANCE_ID` ou o token mudar, não execute novamente o provisionador
+completo, pois ele também redefine o proprietário. Faça backup, recoloque
+temporariamente `PILOT_UAZAPI_INSTANCE_ID` e `PILOT_UAZAPI_TOKEN` no `.env` e
+execute a rotação controlada pelo projeto de produção:
+
+```bash
+docker compose --env-file .env -p pacec-production \
+  -f docker-compose.yml \
+  -f deploy/docker-compose.production.yml \
+  --profile full --profile ocr run --rm \
+  -e ALLOW_PILOT_UAZAPI_ROTATION=true api \
+  bun run --filter @pacec/database pilot:rotate-uazapi
+```
+
+Remova novamente o token temporário depois do sucesso. O PACEC precisa ter uma
+linha ativa para o mesmo `externalInstanceId` enviado pela Uazapi; caso
+contrário, a entrega chega ao endpoint, mas termina em
+`404 WhatsApp instance not found`.
 
 ## R2
 
@@ -302,6 +297,25 @@ BACKUP_SECRET_ACCESS_KEY=<segredo-da-credencial>
 
 Configure retenção no bucket e teste a restauração mensalmente em um banco cujo
 nome termine com `_restore_test`. Volume Docker não é backup.
+
+O backup operacional é criado e relido no R2 por:
+
+```bash
+sh ./scripts/backup-production-postgres.sh
+```
+
+Depois de baixar um `.dump.enc` para uma máquina de restauração isolada, teste
+com uma URL de banco cujo nome contenha `_restore_test`:
+
+```bash
+export BACKUP_ENCRYPTION_PASSWORD='<segredo-do-backup>'
+sh ./scripts/restore-postgres.sh \
+  ./pacec-production-<timestamp>.dump.enc \
+  'postgresql://usuario:senha@host:5432/pacec_restore_test'
+```
+
+O script recusa por projeto qualquer destino cujo nome não contenha
+`_restore_test`. Nunca aponte esse teste para o banco de produção.
 
 ## Uazapi e webhook
 
@@ -331,8 +345,13 @@ Na VM, valide o `.env` sem imprimir os valores:
 sh ./scripts/validate-production.sh
 ```
 
-No Windows, o equivalente é
+O validador PowerShell equivalente pode conferir um arquivo de produção no
+Windows:
 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\validate-production.ps1`.
+Os comandos de implantação abaixo, porém, são exclusivos da VM Linux. Para
+executar o piloto no Windows, use o
+[runbook operacional](operations-runbook.md), sem converter as continuações de
+linha Bash para PowerShell.
 
 Suba primeiro o banco, aplique as migrações e depois a stack:
 
@@ -356,8 +375,12 @@ docker compose --env-file .env -p pacec-production \
 docker compose --env-file .env -p pacec-production \
   -f docker-compose.yml \
   -f deploy/docker-compose.production.yml \
-  --profile full --profile ocr up -d --build
+  --profile full --profile ocr up -d --build --wait
 ```
+
+> Esta seção é exclusiva de produção. Para a rotina local do piloto, não adapte
+> estes comandos e não use o overlay de produção. Siga o
+> [runbook operacional de piloto versus produção](operations-runbook.md).
 
 Depois do provisionamento, apague do `.env` os valores de
 `PILOT_OWNER_PASSWORD` e `PILOT_UAZAPI_TOKEN`. Não execute `pilot:configure` em
@@ -375,6 +398,22 @@ docker compose --env-file .env -p pacec-production \
 curl --fail http://127.0.0.1:8080/api/ready
 curl --fail https://app.seu-dominio.com/api/ready
 ```
+
+Valide obrigatoriamente que o hostname sem Access não expõe o painel:
+
+```bash
+curl -i https://hooks.seu-dominio.com/
+curl -i https://hooks.seu-dominio.com/login
+curl -i -X POST https://hooks.seu-dominio.com/api/auth/login
+curl -i https://hooks.seu-dominio.com/api/ready
+curl -i https://hooks.seu-dominio.com/api/webhooks/whatsapp/uazapi/test/test
+```
+
+As quatro primeiras requisições devem retornar `404`. A última deve retornar
+`403`, pois usa `GET` em uma entrada que aceita somente `POST`. Todas devem
+incluir `X-PACEC-Edge: webhook-only`. Qualquer `200`, redirecionamento para o
+painel ou resposta da API é bloqueante e indica que `hooks` foi apontado
+incorretamente para `8080`.
 
 Antes de toda atualização posterior, inicie somente o PostgreSQL e confirme um
 backup externo antes de aplicar migrações:
@@ -400,11 +439,11 @@ vez no painel.
 - não permita que outro DNS aponte diretamente para a VM;
 - configure alertas de indisponibilidade para `/api/ready`;
 - mantenha o hostname `hooks` fora do Access, mas restrito às rotas necessárias
-  por WAF quando possível.
+  por WAF e sempre apontado para a entrada webhook-only `8081`.
 
-O Nginx de produção fica publicado apenas em `127.0.0.1:8080` e confia em
-`CF-Connecting-IP` por esse motivo. Não altere o bind para `0.0.0.0` sem rever
-todo o modelo de confiança.
+O Nginx de produção fica publicado apenas em `127.0.0.1:8080` e
+`127.0.0.1:8081` e confia em `CF-Connecting-IP` por esse motivo. Não altere os
+binds para `0.0.0.0` sem rever todo o modelo de confiança.
 
 ## Antes de usar dados de cliente
 

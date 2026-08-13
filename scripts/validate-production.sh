@@ -8,6 +8,20 @@ if [ ! -f "$env_file" ]; then
   exit 1
 fi
 
+if ! command -v docker >/dev/null 2>&1; then
+  echo 'docker was not found in PATH.' >&2
+  exit 1
+fi
+compose_version="$(docker compose version --short 2>/dev/null || true)"
+compose_version="${compose_version#v}"
+compose_version="${compose_version%%-*}"
+minimum_compose_version='2.24.4'
+oldest_compose_version="$(printf '%s\n%s\n' "$minimum_compose_version" "$compose_version" | sort -V | head -n 1)"
+if [ "$oldest_compose_version" != "$minimum_compose_version" ]; then
+  echo "Docker Compose 2.24.4 or newer is required; found ${compose_version:-unknown}." >&2
+  exit 1
+fi
+
 read_value() {
   awk -F= -v key="$1" '
     $1 == key {
@@ -49,6 +63,11 @@ do
   require_secret "$name"
 done
 
+if [ -n "$(read_value PACEC_SECRETS_DIRECTORY)" ]; then
+  echo 'Docker Secrets deployment is experimental and not supported by the canonical production validator. Keep PACEC_SECRETS_DIRECTORY unset and use the protected .env flow.' >&2
+  exit 1
+fi
+
 require_secret JWT_SECRET 32
 require_secret UAZAPI_WEBHOOK_SECRET 32
 require_secret PADDLEOCR_API_TOKEN 24
@@ -79,10 +98,12 @@ if [ "$decoded_length" -ne 32 ]; then
   exit 1
 fi
 
-if ! grep -Eq '^\.env$' .dockerignore; then
-  echo '.dockerignore must exclude .env from Docker build contexts.' >&2
-  exit 1
-fi
+for ignored_pattern in '.env' '.env.*' '.runtime' '.secrets' 'backups' '*.dump' '*.dump.enc'; do
+  if ! grep -Fqx "$ignored_pattern" .dockerignore; then
+    echo ".dockerignore must exclude $ignored_pattern from Docker build contexts." >&2
+    exit 1
+  fi
+done
 
 docker compose \
   --env-file "$env_file" \

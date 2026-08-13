@@ -231,11 +231,15 @@ export class QualificationEngine {
       (this.requestsReschedule(normalized) ||
         this.requestsAppointmentCancellation(normalized) ||
         this.isPostAppointmentQuestion(text, normalized));
+    const isMeetingServiceMenuRequest =
+      conversation.automationState === 'AWAITING_MEETING_SLOT' &&
+      this.requestsServices(normalized);
     if (
       ['MEETING_SCHEDULED', 'MEETING_CANCELED'].includes(
         conversation.automationState,
       ) ||
-      isActiveRescheduleInteraction
+      isActiveRescheduleInteraction ||
+      isMeetingServiceMenuRequest
     ) {
       return this.handlePostAppointmentMessage(
         repositories,
@@ -262,38 +266,13 @@ export class QualificationEngine {
     }
 
     if (conversation.automationState === 'NEW') {
-      const services = await repositories.services.listActive(scope);
-      if (!services.length) {
-        return this.transferToHuman(repositories, input, 'NO_ACTIVE_SERVICE');
-      }
-      await repositories.conversations.transitionAutomation(
-        scope,
+      return this.offerServices(
+        repositories,
+        input,
         conversation.id,
-        'AWAITING_SERVICE',
-        { reason: 'FLOW_STARTED', resetFailureCount: true },
+        'FLOW_STARTED',
+        'welcome',
       );
-      await this.enqueueReply(repositories, input, {
-        kind: 'choice',
-        body: await this.templates.render(
-          input.organizationId,
-          'welcome',
-          {
-            services: services
-              .map((service, index) => `${index + 1}. ${service.name}`)
-              .join('\n'),
-          },
-          repositories,
-        ),
-        options: services.map((service) => ({
-          id: `service:${service.id}`,
-          title: service.name,
-          description: service.description ?? undefined,
-        })),
-        presentation: 'auto',
-        footer: 'Você também pode responder com o número ou nome do serviço.',
-        listButton: 'Ver serviços',
-      });
-      return;
     }
 
     if (conversation.automationState === 'AWAITING_SERVICE') {
@@ -745,6 +724,47 @@ export class QualificationEngine {
       presentation: 'list',
       footer: 'Você também pode responder com o número da opção.',
       listButton: 'Ver horários',
+    });
+  }
+
+  private async offerServices(
+    repositories: Repositories,
+    input: InboundQualificationInput,
+    conversationId: string,
+    reason = 'SERVICE_MENU_REQUESTED',
+    templateCode = 'service_menu',
+  ) {
+    const scope = { organizationId: input.organizationId };
+    const services = await repositories.services.listActive(scope);
+    if (!services.length) {
+      return this.transferToHuman(repositories, input, 'NO_ACTIVE_SERVICE');
+    }
+    await repositories.conversations.transitionAutomation(
+      scope,
+      conversationId,
+      'AWAITING_SERVICE',
+      { reason, resetFailureCount: true },
+    );
+    return this.enqueueReply(repositories, input, {
+      kind: 'choice',
+      body: await this.templates.render(
+        input.organizationId,
+        templateCode,
+        {
+          services: services
+            .map((service, index) => `${index + 1}. ${service.name}`)
+            .join('\n'),
+        },
+        repositories,
+      ),
+      options: services.map((service) => ({
+        id: `service:${service.id}`,
+        title: service.name,
+        description: service.description ?? undefined,
+      })),
+      presentation: 'auto',
+      footer: 'Você também pode responder com o número ou nome do serviço.',
+      listButton: 'Ver serviços',
     });
   }
 
@@ -1639,6 +1659,31 @@ export class QualificationEngine {
       });
     }
 
+    if (this.requestsServices(normalized)) {
+      if (appointment) {
+        return this.enqueueReply(
+          repositories,
+          input,
+          await this.templates.render(
+            input.organizationId,
+            'service_menu_active_appointment',
+            {},
+            repositories,
+          ),
+        );
+      }
+      const context = this.contextObject(conversation.automationContext);
+      delete context.appointmentId;
+      delete context.reschedulingAppointmentId;
+      delete context.offeredMeetingSlots;
+      await repositories.conversations.setAutomationContext(
+        scope,
+        conversation.id,
+        context as Prisma.InputJsonObject,
+      );
+      return this.offerServices(repositories, input, conversation.id);
+    }
+
     if (this.requestsReschedule(normalized)) {
       if (!lead?.service) {
         return this.transferToHuman(
@@ -2361,6 +2406,10 @@ export class QualificationEngine {
         value,
       )
     );
+  }
+
+  private requestsServices(value: string) {
+    return /^(?:servico|servicos|menu|inicio)[.!]?$/u.test(value);
   }
 
   private requestsReschedule(value: string) {

@@ -29,6 +29,28 @@ describe('local OCR provider', () => {
     expect(result.fields.documentType).toBe('COMPROVANTE_ENDERECO');
   });
 
+  test('uses review schemas for other configured document types', async () => {
+    const cases = [
+      ['Contrato social', 'DOCUMENTO_SOCIETARIO'],
+      ['Cartão CNPJ', 'DOCUMENTO_SOCIETARIO'],
+      ['Nota fiscal de serviço', 'DOCUMENTO_FISCAL_FINANCEIRO'],
+      ['Guia DAS', 'DOCUMENTO_FISCAL_FINANCEIRO'],
+      ['Procuração', 'DOCUMENTO_GENERICO'],
+    ] as const;
+
+    for (const [documentType, expectedSchema] of cases) {
+      const result = await new MockOcrProvider().process({
+        organizationId: 'organization',
+        documentId: `document-${expectedSchema}`,
+        documentType,
+        mimeType: 'application/pdf',
+      });
+      expect(result.fields.documentType).toBe(expectedSchema);
+      expect(result.fields.requiresHumanReview).toBe(true);
+      expect(result.confidence).toBe(0);
+    }
+  });
+
   test('sends private bytes to the self-hosted PaddleOCR service', async () => {
     const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
@@ -67,5 +89,52 @@ describe('local OCR provider', () => {
         requiresHumanReview: true,
       },
     });
+  });
+
+  test('accepts every OCR media format and preserves the configured type', async () => {
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
+      (async () =>
+        new Response(
+          JSON.stringify({
+            provider: 'paddleocr',
+            text: 'ACME LTDA\n12.345.678/0001-90',
+            confidence: 0.88,
+            fields: { cnpjCandidates: ['12.345.678/0001-90'] },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )) as unknown as typeof fetch,
+    );
+    const provider = new PaddleOcrProvider({
+      apiUrl: 'http://ocr:8088',
+      apiToken: 'a-secure-service-token-with-24-chars',
+      timeoutMs: 10_000,
+    });
+    const formats = [
+      ['image/jpeg', 'contrato-social.jpg'],
+      ['image/png', 'cartao-cnpj.png'],
+      ['image/webp', 'nota-fiscal.webp'],
+      ['application/pdf', 'guia-das.pdf'],
+    ] as const;
+
+    for (const [mimeType, originalFileName] of formats) {
+      const result = await provider.process({
+        organizationId: 'organization',
+        documentId: `document-${mimeType}`,
+        documentType: 'Contrato social',
+        mimeType,
+        originalFileName,
+        content: new TextEncoder().encode(`private-${mimeType}`),
+      });
+      expect(result).toMatchObject({
+        provider: 'paddleocr',
+        confidence: 0.88,
+        fields: {
+          documentType: 'Contrato social',
+          cnpjCandidates: ['12.345.678/0001-90'],
+          requiresHumanReview: true,
+        },
+      });
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(formats.length);
   });
 });

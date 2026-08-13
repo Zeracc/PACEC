@@ -100,6 +100,7 @@ async function configurePilot() {
       organizationId: organization.id,
       name: 'Abertura de empresa',
       description: 'Constituição e regularização inicial de empresas.',
+      processType: 'ABERTURA_DE_EMPRESA',
       qualificationFields: [
         'name',
         'cityState',
@@ -112,6 +113,7 @@ async function configurePilot() {
       meetingLeadTimeHours: 2,
     },
     update: {
+      processType: 'ABERTURA_DE_EMPRESA',
       qualificationFields: [
         'name',
         'cityState',
@@ -182,8 +184,9 @@ async function configurePilot() {
     [7, 'Aguardando pagamento', false],
     [8, 'Documentos pendentes', false],
     [9, 'Em abertura', false],
-    [10, 'Concluído', true],
-    [11, 'Perdido', true],
+    [10, 'Em andamento', false],
+    [11, 'Concluído', true],
+    [12, 'Perdido', true],
   ] as const) {
     await prisma.pipelineStage.upsert({
       where: { pipelineId_position: { pipelineId: pipeline.id, position } },

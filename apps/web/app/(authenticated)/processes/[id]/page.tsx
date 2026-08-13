@@ -6,6 +6,14 @@ import { type FormEvent, useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../../src/components/app-shell';
 import { api, apiBaseUrl, jsonBody } from '../../../../src/lib/api';
+import {
+  businessProcessStatuses,
+  businessProcessStatusLabels,
+  checklistItemStatusLabels,
+  getProcessHistoryActionLabel,
+  leadDocumentStatusLabels,
+  ocrStatusLabels,
+} from '../../../../src/lib/process-labels';
 import type { BusinessProcess, LeadDocument } from '../../../../src/lib/types';
 
 export default function ProcessDetailsPage() {
@@ -133,7 +141,8 @@ export default function ProcessDetailsPage() {
           </Link>
           <h1>{process.lead.contact.name ?? process.lead.contact.phone}</h1>
           <p>
-            {process.service.name} · {process.status.replaceAll('_', ' ')}
+            {process.service.name} ·{' '}
+            {businessProcessStatusLabels[process.status]}
           </p>
         </div>
         {canWrite && (
@@ -174,22 +183,17 @@ export default function ProcessDetailsPage() {
                 disabled={!canWrite}
                 name="status"
               >
-                {[
-                  'AWAITING_DOCUMENTS',
-                  'DOCUMENTS_UNDER_REVIEW',
-                  'DOCUMENTS_PENDING',
-                  'READY_FOR_OPENING',
-                  'IN_OPENING',
-                  'IN_PROGRESS',
-                  'WAITING_CLIENT',
-                  'WAITING_GOVERNMENT',
-                  'COMPLETED',
-                  'CANCELED',
-                ].map((value) => (
-                  <option key={value} value={value}>
-                    {value.replaceAll('_', ' ')}
-                  </option>
-                ))}
+                {businessProcessStatuses
+                  .filter(
+                    (value) =>
+                      process.type === 'ABERTURA_DE_EMPRESA' ||
+                      !['READY_FOR_OPENING', 'IN_OPENING'].includes(value),
+                  )
+                  .map((value) => (
+                    <option key={value} value={value}>
+                      {businessProcessStatusLabels[value]}
+                    </option>
+                  ))}
               </select>
             </label>
             <label>
@@ -202,7 +206,9 @@ export default function ProcessDetailsPage() {
               />
             </label>
             <label>
-              Dados societários (JSON)
+              {process.type === 'ABERTURA_DE_EMPRESA'
+                ? 'Dados societários (JSON)'
+                : 'Dados do processo (JSON)'}
               <textarea
                 defaultValue={JSON.stringify(
                   process.corporateData ?? {},
@@ -254,12 +260,15 @@ export default function ProcessDetailsPage() {
                 <div>
                   <strong>{item.name}</strong>
                   <small>
-                    {item.status.replaceAll('_', ' ')}
+                    {checklistItemStatusLabels[item.status]}
                     {item.ocrEnabled ? ' · OCR' : ''}
                     {item.dueAt
                       ? ` · prazo ${new Date(item.dueAt).toLocaleDateString('pt-BR')}`
                       : ''}
                   </small>
+                  {item.description && (
+                    <small className="muted">{item.description}</small>
+                  )}
                 </div>
                 {canWrite &&
                   !item.isRequired &&
@@ -338,8 +347,8 @@ export default function ProcessDetailsPage() {
                     <div>
                       <h3>{document.documentType}</h3>
                       <p className="muted">
-                        OCR {document.ocrStatus.replaceAll('_', ' ')} ·
-                        Documento {document.status}
+                        OCR: {ocrStatusLabels[document.ocrStatus]} · Documento:{' '}
+                        {leadDocumentStatusLabels[document.status]}
                         {document.confidence != null
                           ? ` · confiança ${(document.confidence * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
                           : ''}
@@ -354,7 +363,7 @@ export default function ProcessDetailsPage() {
                             : 'badge'
                       }
                     >
-                      {document.status}
+                      {leadDocumentStatusLabels[document.status]}
                     </span>
                   </div>
 
@@ -463,7 +472,7 @@ export default function ProcessDetailsPage() {
               <div key={event.id}>
                 <i />
                 <span>
-                  <strong>{event.action.replaceAll('_', ' ')}</strong>
+                  <strong>{getProcessHistoryActionLabel(event.action)}</strong>
                   <small>
                     {new Date(event.createdAt).toLocaleString('pt-BR')} ·{' '}
                     {event.user?.name ?? 'Automação'}

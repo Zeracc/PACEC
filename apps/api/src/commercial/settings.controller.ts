@@ -46,6 +46,7 @@ export class CommercialSettingsController {
     input: {
       name?: string;
       description?: string;
+      processType?: string;
       isActive?: boolean;
       qualificationFields?: string[];
       requiresMeeting?: boolean;
@@ -121,6 +122,7 @@ export class CommercialSettingsController {
     input: {
       name?: string;
       description?: string;
+      processType?: string;
       isActive?: boolean;
       qualificationFields?: string[];
       requiresMeeting?: boolean;

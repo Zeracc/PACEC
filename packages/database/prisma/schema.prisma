@@ -364,6 +364,7 @@ model Service {
   organizationId         String                       @db.Uuid
   name                   String
   description            String?
+  processType            String                       @default("GENERAL")
   qualificationFields    Json?
   requiresMeeting        Boolean                      @default(false)
   meetingDurationMinutes Int                          @default(60)
@@ -674,7 +675,7 @@ model BusinessProcess {
   saleId         String?                  @unique @db.Uuid
   serviceId      String                   @db.Uuid
   responsibleId  String?                  @db.Uuid
-  type           String                   @default("ABERTURA_DE_EMPRESA")
+  type           String                   @default("GENERAL")
   status         BusinessProcessStatus    @default(AWAITING_DOCUMENTS)
   deadlineAt     DateTime?                @db.Timestamptz(3)
   notes          String?

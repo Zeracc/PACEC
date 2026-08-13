@@ -1,0 +1,499 @@
+# Runbook operacional canônico
+
+Este é o único roteiro executável para iniciar, atualizar, diagnosticar e parar
+o PACEC. Os demais documentos explicam arquitetura ou requisitos e devem apontar
+para este arquivo, sem manter sequências alternativas de comandos.
+
+Piloto e produção usam projetos Compose, bancos e formas de exposição
+diferentes. Nunca adapte um comando de um ambiente para o outro.
+
+## Escolha o modo antes de executar
+
+| Objetivo                    | Projeto Compose    | Entrada pública                                        | Comando de rotina                   |
+| --------------------------- | ------------------ | ------------------------------------------------------ | ----------------------------------- |
+| Piloto somente local        | `pacec-pilot`      | nenhuma                                                | `start-pilot.ps1`                   |
+| Piloto gratuito sem domínio | `pacec-pilot`      | Quick Tunnel aleatório para a aplicação completa       | `start-pilot-quick-tunnel.ps1`      |
+| Piloto com domínio          | `pacec-pilot`      | Tunnel nomeado somente para webhook                    | `start-pilot.ps1 -WithTunnel`       |
+| Produção                    | `pacec-production` | Tunnel nomeado: painel e webhook em entradas separadas | comandos Linux da seção de produção |
+
+Não use `start-pilot.ps1 -WithTunnel` apenas porque possui um token. Um token
+de Tunnel autentica o conector, mas não cria uma URL pública. Um hostname fixo
+exige também:
+
+1. domínio registrado e adicionado a uma zona Cloudflare;
+2. nameservers do domínio apontando para os servidores autoritativos atribuídos
+   pela Cloudflare e zona com status **Active**;
+3. Tunnel nomeado;
+4. **Published application** associando um hostname desse domínio ao serviço
+   local.
+
+Sem domínio, use o Quick Tunnel. Ele não usa o token do Tunnel nomeado e gera
+outro hostname `trycloudflare.com` sempre que precisa criar um Tunnel novo.
+
+## Portas e rotas sem ambiguidade
+
+Os números abaixo são padrões, não valores fixos. Se alterar uma variável no
+`.env`, os scripts, testes e a configuração da Cloudflare devem usar o mesmo
+valor.
+
+| Variável                       | Padrão | Finalidade                                    |
+| ------------------------------ | -----: | --------------------------------------------- |
+| `PILOT_HTTP_PORT`              | `8080` | painel, login, API e webhook do piloto        |
+| `PILOT_WEBHOOK_HTTP_PORT`      | `8081` | entrada local que aceita somente o webhook    |
+| `PILOT_POSTGRES_PORT`          | `5442` | acesso local opcional ao PostgreSQL do piloto |
+| `PRODUCTION_HTTP_PORT`         | `8080` | aplicação completa de produção, em loopback   |
+| `PRODUCTION_WEBHOOK_HTTP_PORT` | `8081` | webhook-only de produção, em loopback         |
+
+O caminho muda apenas ao atravessar o Nginx:
+
+| Ponto de acesso                               | Rota                                                |
+| --------------------------------------------- | --------------------------------------------------- |
+| URL pública ou porta do Nginx                 | `/api/webhooks/whatsapp/uazapi/:instanceId/:secret` |
+| API chamada diretamente dentro da rede Docker | `/webhooks/whatsapp/uazapi/:instanceId/:secret`     |
+| Readiness pela aplicação completa             | `/api/ready`                                        |
+| API direta na porta interna `3001`            | `/ready`                                            |
+
+A entrada webhook-only não publica `/api/ready`, `/login`, `/api/auth/login`,
+painel ou qualquer outra API. Receber `404` nessas rotas é o resultado seguro
+esperado, não uma falha de readiness.
+
+## Pré-requisitos do piloto no Windows
+
+- Windows PowerShell 5.1 ou PowerShell 7;
+- Docker Desktop iniciado e Docker Engine respondendo;
+- Docker Compose `2.24.4` ou superior, pois os overlays usam `!override`;
+- `cloudflared` disponível no `PATH` para qualquer modo com Tunnel;
+- `curl.exe` e `Resolve-DnsName` disponíveis para o Quick Tunnel;
+- portas configuradas em `PILOT_HTTP_PORT`, `PILOT_WEBHOOK_HTTP_PORT` e
+  `PILOT_POSTGRES_PORT` livres ou já pertencentes ao projeto `pacec-pilot`;
+- arquivo `.env` na raiz do repositório.
+
+Valide a instalação sem exibir segredos:
+
+```powershell
+docker info
+docker compose version --short
+cloudflared --version
+Get-Command curl.exe
+Get-Command Resolve-DnsName
+```
+
+`docker compose version --short` deve informar `2.24.4` ou versão posterior. O
+próprio `start-pilot.ps1` interrompe antes de alterar a stack quando Docker não
+está pronto ou a versão do Compose é incompatível.
+
+Para verificar conflitos antes da primeira subida, substitua os valores pelos
+configurados no `.env`:
+
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 8080,8081,5442 -ErrorAction SilentlyContinue
+```
+
+## Configuração mínima do `.env` do piloto
+
+Parta de `.env.example`. Não copie os placeholders literalmente. Para subir a
+API do piloto, configure ao menos:
+
+```dotenv
+PILOT_POSTGRES_PASSWORD=<senha-forte>
+PILOT_POSTGRES_PORT=5442
+PILOT_HTTP_PORT=8080
+PILOT_WEBHOOK_HTTP_PORT=8081
+
+JWT_SECRET=<segredo-aleatorio-com-32-ou-mais-caracteres>
+ENCRYPTION_KEY=<base64-de-exatamente-32-bytes>
+
+UAZAPI_BASE_URL=https://sua-instancia.uazapi.com
+UAZAPI_TOKEN=<token-da-instancia>
+UAZAPI_INSTANCE_ID=<id-externo-da-instancia>
+UAZAPI_WEBHOOK_SECRET=<segredo-url-safe-com-16-ou-mais-caracteres>
+UAZAPI_WEBHOOK_HMAC_SECRET=
+
+PILOT_ORIGIN=http://localhost:8080
+PILOT_PUBLIC_APP_URL=http://localhost:8080
+PILOT_COOKIE_SECURE=false
+PILOT_CSRF_ORIGIN_CHECK=false
+PILOT_WORKER_WHATSAPP_PROVIDER=mock
+```
+
+Se `PILOT_HTTP_PORT` não for `8080`, altere também as duas origens locais para
+essa porta. O Quick Tunnel aplica sua origem HTTPS dinamicamente à API; não
+grave uma URL `trycloudflare.com` antiga no `.env`.
+
+`PILOT_WORKER_WHATSAPP_PROVIDER=mock` permite receber e persistir webhooks sem
+enviar respostas reais. Mude para `uazapi` somente depois de validar a
+instância, consentimento, janela de atendimento e autorização de envio. O
+Tunnel funciona nos dois modos.
+
+Para o provisionamento inicial, preencha temporariamente:
+
+```dotenv
+ALLOW_PILOT_CONFIGURATION=true
+PILOT_ORGANIZATION_NAME=<nome>
+PILOT_ORGANIZATION_SLUG=<slug>
+PILOT_OWNER_NAME=<nome>
+PILOT_OWNER_EMAIL=<email>
+PILOT_OWNER_PASSWORD=<senha-inicial-forte>
+PILOT_TIMEZONE=America/Sao_Paulo
+PILOT_UAZAPI_INSTANCE_ID=<mesmo-id-de-UAZAPI_INSTANCE_ID>
+PILOT_UAZAPI_TOKEN=<mesmo-token-de-UAZAPI_TOKEN>
+```
+
+Não envie `.env`, token ou segredo em mensagens e não os versione.
+
+## Primeira subida do piloto
+
+Na raiz do repositório, execute uma única vez:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1 -Initialize
+```
+
+O script valida Docker e Compose, valida o overlay, inicia PostgreSQL e Redis,
+constrói as imagens atuais, cria e verifica um backup, para os serviços de
+aplicação, aplica migrações idempotentes, provisiona a organização no banco
+`pacec-pilot`, sobe toda a stack e aguarda os health checks.
+
+Esse comando conclui somente a primeira subida local. Depois que ele retornar
+sucesso, execute no mesmo dia o comando público correspondente: Quick Tunnel
+sem domínio ou `-WithTunnel` depois de configurar domínio e Published
+application. Não combine `-Initialize` e `-WithTunnel`; mantenha
+provisionamento e exposição como duas etapas verificáveis.
+
+Não execute `bun run pilot:configure` diretamente no host: isso pode usar o
+`DATABASE_URL` do ambiente de desenvolvimento e provisionar o banco errado.
+
+Depois do sucesso:
+
+1. altere `ALLOW_PILOT_CONFIGURATION=false`;
+2. remova `PILOT_OWNER_PASSWORD` e `PILOT_UAZAPI_TOKEN` do `.env` e mantenha-os
+   em um gerenciador de segredos;
+3. preserve `UAZAPI_TOKEN`, pois a API e o worker ainda podem precisar dele;
+4. não volte a usar `-Initialize` em uma subida rotineira, pois o provisionador
+   redefine deliberadamente a senha e a configuração inicial.
+
+Para tornar essa primeira execução pública sem domínio, execute depois o
+comando diário do Quick Tunnel. Para hostname fixo, conclua primeiro a
+configuração do Tunnel nomeado.
+
+## Rotina diária sem domínio: Quick Tunnel
+
+Execute:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot-quick-tunnel.ps1
+```
+
+Essa é a sequência automatizada:
+
+1. consulta a Uazapi antes de alterar Tunnel ou webhook;
+2. executa a rotina completa do Docker, inclusive build, backup e migrações;
+3. preserva o Quick Tunnel anterior enquanto prepara o novo;
+4. descobre os servidores DNS autoritativos de `trycloudflare.com`;
+5. cria o Tunnel e aguarda URL e conexão registrada;
+6. consulta o hostname diretamente nos DNS autoritativos, evitando que o cache
+   DNS negativo do Windows transforme propagação normal em falha permanente;
+7. valida HTTPS com o endereço autoritativo antes de depender do DNS local;
+8. aplica a origem pública dinâmica a CORS, cookies e links da API;
+9. valida novamente por resolução normal, como navegador e Uazapi usarão;
+10. atualiza `POST /webhook` e confirma por `GET /webhook` que a Uazapi gravou
+    exatamente a nova URL;
+11. somente após sucesso encerra o processo anterior pertencente ao PACEC.
+
+O resultado válido contém `PACEC pilot is publicly ready`, a URL do painel,
+`/api/ready (HTTP 200 verified)`, confirmação do webhook e o PID do Tunnel.
+
+A origem atual fica em `.runtime/pilot-public-origin.txt`. PID, caminhos dos
+logs e estado da confirmação ficam em
+`.runtime/cloudflared-quick-state.json` depois de sucesso. Se a URL foi mantida
+para diagnóstico, o estado fica em
+`.runtime/cloudflared-quick-pending-state.json`. Os logs têm um identificador
+único por tentativa; use os caminhos registrados nesses arquivos, em vez de
+procurar um nome de log fixo. Esses arquivos registram a origem, mas não o
+segredo da rota do webhook.
+
+Limites deste modo:
+
+- não exige domínio, zona DNS ou token de Tunnel nomeado;
+- a URL é aleatória e pode mudar após reinício;
+- não possui garantia de disponibilidade ou SLA da Cloudflare;
+- publica temporariamente toda a porta da aplicação, incluindo painel, login e
+  APIs, e não somente o webhook;
+- deve ser usado apenas em teste controlado, com credenciais fortes e dados
+  fictícios ou expressamente autorizados;
+- precisa ser executado novamente após reiniciar Windows, Docker ou
+  `cloudflared`.
+
+## Tunnel nomeado do piloto: configuração única
+
+Use este modo somente depois de possuir um domínio na Cloudflare.
+
+### 1. Confirmar DNS autoritativo
+
+No registrador do domínio, configure exatamente os nameservers atribuídos pela
+Cloudflare. Aguarde a zona aparecer como **Active** e confirme por um resolvedor
+externo:
+
+```powershell
+Resolve-DnsName seudominio.com -Type NS -Server 1.1.1.1 -DnsOnly
+```
+
+O resultado precisa corresponder aos nameservers exibidos na zona Cloudflare.
+Criar Tunnel ou token antes disso não torna o hostname público.
+
+### 2. Criar Tunnel e Published application
+
+No Cloudflare Zero Trust:
+
+1. crie um Tunnel gerenciado remotamente para o piloto;
+2. crie a Published application `hooks.seudominio.com`;
+3. aponte o serviço para a porta webhook-only, usando o valor real do `.env`:
+
+   ```text
+   http://localhost:8081
+   ```
+
+4. não aponte esse hostname para a porta da aplicação completa `8080`;
+5. não proteja o hostname de webhook com Access, pois a Uazapi não realiza o
+   login interativo;
+6. salve somente o token em
+   `.secrets/pilot-cloudflare-tunnel.token`. Não copie o comando inteiro.
+
+Referências oficiais: [Published applications](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/)
+e [Tunnel tokens](https://developers.cloudflare.com/tunnel/advanced/tunnel-tokens/).
+
+Configure:
+
+```dotenv
+PILOT_WEBHOOK_ORIGIN=https://hooks.seudominio.com
+PILOT_CLOUDFLARE_TUNNEL_TOKEN_FILE=.secrets/pilot-cloudflare-tunnel.token
+```
+
+O painel continua local em `PILOT_ORIGIN`; o hostname `hooks` publica somente o
+webhook. Cadastre uma vez na Uazapi:
+
+```text
+https://hooks.seudominio.com/api/webhooks/whatsapp/uazapi/<INSTANCE_ID>/<UAZAPI_WEBHOOK_SECRET>
+```
+
+### 3. Subida diária com domínio
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1 -WithTunnel
+```
+
+O script valida primeiro a aplicação local e a entrada webhook-only. Depois
+inicia o conector e só termina com sucesso quando o hostname público responde
+`404` com o marcador `X-PACEC-Edge: webhook-only`. Não espere `200` em
+`/api/ready` pelo hostname `hooks`: readiness não é publicada nessa entrada.
+
+Valide as negativas sem usar o segredo real:
+
+```powershell
+$origin = 'https://hooks.seudominio.com'
+curl.exe -i "$origin/"
+curl.exe -i "$origin/login"
+curl.exe -i -X POST "$origin/api/auth/login"
+curl.exe -i "$origin/api/ready"
+curl.exe -i "$origin/api/webhooks/whatsapp/uazapi/test/test"
+```
+
+As quatro primeiras devem responder `404`; a última usa método `GET` e deve ser
+bloqueada com `403`. A resposta deve incluir
+`X-PACEC-Edge: webhook-only`. O teste positivo é uma entrega `POST` válida da
+Uazapi, que deve receber `202` e aparecer uma única vez no PACEC.
+
+## Subida somente local
+
+Sem webhook público:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1
+```
+
+Abra a porta informada pelo script. Com o padrão, é
+<http://localhost:8080>. A porta `3000` é interna ao Docker.
+
+## Depois de atualizar o código
+
+Após `git pull` ou alteração de código, execute o mesmo comando correspondente
+ao modo escolhido. Por padrão, os scripts:
+
+1. reutilizam o cache Docker, mas recompilam as imagens atuais;
+2. criam e validam backup antes da migração;
+3. aplicam migrações com `migrate deploy`;
+4. recriam ou atualizam os serviços e aguardam health checks;
+5. no modo Quick, criam e confirmam a nova URL antes de retirar a anterior.
+
+Não use `-SkipBuild` depois de mudar código. `-SkipBackup` só é aceitável para
+um banco comprovadamente descartável e com decisão consciente; ele não é a
+rotina operacional.
+
+## Backup do piloto
+
+Toda execução normal cria antes das migrações:
+
+```text
+backups/pacec-pilot-<timestamp-UTC>.dump
+```
+
+O script executa `pg_restore --list`, confirma que o arquivo não está vazio e
+imprime seu SHA-256. Para criar outro backup manual:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\backup-pilot-postgres.ps1
+```
+
+Esse dump local não é criptografado. Para qualquer dado pessoal ou credencial
+real, copie-o imediatamente para armazenamento criptografado fora do computador
+e aplique retenção aprovada. Volume Docker e hash não substituem uma cópia
+externa. Teste restauração em um banco descartável separado antes de confiar no
+backup.
+
+## Parada segura do piloto
+
+Execute o comando canônico:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\stop-pilot.ps1
+```
+
+O script aceita encerrar somente processos `cloudflared` comprovadamente
+pertencentes ao PACEC: ele cruza o arquivo de estado, PID file, tipo de Tunnel,
+projeto e linha de comando. Quick Tunnels pendentes e o Tunnel nomeado também
+são tratados. Processos sem essa prova não são tocados. Em seguida, o script
+executa `docker compose stop` no projeto exato `pacec-pilot`.
+
+Não use `down --volumes`, `docker volume prune`, `docker system prune --volumes`
+ou `db:reset`. Containers, volumes, banco e backups permanecem preservados. A
+URL Quick cadastrada na Uazapi ficará offline até a próxima execução, quando
+será substituída automaticamente.
+
+## Diagnóstico em camadas
+
+Leia a primeira camada que falhar; não recrie banco quando a falha é pública.
+
+### 1. Docker e aplicação local
+
+Leia as portas efetivas do `.env` e consulte a stack correta:
+
+```powershell
+function Read-EnvOrDefault([string]$name, [string]$default) {
+  $line = Get-Content .env | Where-Object { $_ -match "^$([regex]::Escape($name))=" } | Select-Object -Last 1
+  if (-not $line) { return $default }
+  return ($line -split '=', 2)[1].Trim().Trim('"').Trim("'")
+}
+$panelPort = Read-EnvOrDefault 'PILOT_HTTP_PORT' '8080'
+$webhookPort = Read-EnvOrDefault 'PILOT_WEBHOOK_HTTP_PORT' '8081'
+
+docker compose --env-file .env -p pacec-pilot `
+  -f docker-compose.yml `
+  -f docker-compose.pilot.yml `
+  --profile full --profile ocr ps
+
+curl.exe --fail "http://127.0.0.1:$panelPort/api/ready"
+curl.exe -i "http://127.0.0.1:$webhookPort/"
+```
+
+O primeiro comando HTTP deve retornar `status: ready`. A raiz webhook-only deve
+retornar `404` com `X-PACEC-Edge: webhook-only`. Se falhar aqui, inspecione:
+
+```powershell
+docker compose --env-file .env -p pacec-pilot `
+  -f docker-compose.yml `
+  -f docker-compose.pilot.yml `
+  --profile full --profile ocr logs --tail 200 postgres redis api worker web proxy
+```
+
+### 2. Quick Tunnel
+
+Leia o estado da última tentativa:
+
+```powershell
+Get-Content .runtime/cloudflared-quick-state.json -Raw
+if (Test-Path .runtime/cloudflared-quick-pending-state.json) {
+  Get-Content .runtime/cloudflared-quick-pending-state.json -Raw
+}
+Get-Content .runtime/pilot-public-origin.txt
+```
+
+Use os caminhos `stderrLog` e `stdoutLog` dos JSON. A ordem esperada é: URL
+criada, conexão registrada, hostname publicado pelo DNS autoritativo, HTTPS
+direto válido, HTTPS por DNS normal válido e webhook confirmado. Interpretação:
+
+- sem URL: falha na criação do Quick Tunnel;
+- URL sem `Registered tunnel connection`: conector não alcançou a Cloudflare;
+- conexão registrada sem DNS autoritativo: publicação do hostname atrasou;
+- HTTPS direto funciona, mas acesso normal não: cache ou resolvedor DNS local;
+- URL pública funciona, mas webhook não confirma: credencial ou contrato Uazapi;
+- o script tenta até três Tunnels e preserva o anterior enquanto prepara o
+  substituto; não copie manualmente uma URL de tentativa que foi encerrada.
+
+### 3. Tunnel nomeado
+
+Confirme, nesta ordem:
+
+1. `Resolve-DnsName hooks.seudominio.com -Server 1.1.1.1` resolve;
+2. o Tunnel aparece conectado no painel Cloudflare;
+3. a Published application aponta para
+   `http://localhost:<PILOT_WEBHOOK_HTTP_PORT>`;
+4. `curl.exe -i https://hooks.seudominio.com/` retorna `404` e o marcador de
+   webhook-only;
+5. painel e login também retornam `404` nesse hostname;
+6. a URL cadastrada na Uazapi começa com `/api/webhooks/`.
+
+Os logs ficam em `.runtime/cloudflared-named.err.log` e
+`.runtime/cloudflared-named.out.log`.
+
+## Produção: sequência separada
+
+Produção roda em uma VM Linux, usa `pacec-production` e nunca usa Quick Tunnel,
+`docker-compose.pilot.yml` ou scripts PowerShell do piloto. O `cloudflared` deve
+ser um serviço do sistema. O painel e o webhook têm origens locais diferentes:
+
+```text
+app.seudominio.com   -> http://localhost:8080 -> aplicação completa + Access/MFA
+hooks.seudominio.com -> http://localhost:8081 -> somente POST do webhook
+```
+
+Antes de uma atualização:
+
+```bash
+sudo systemctl is-active cloudflared
+sh ./scripts/validate-production.sh
+
+docker compose --env-file .env -p pacec-production \
+  -f docker-compose.yml \
+  -f deploy/docker-compose.production.yml \
+  --profile full --profile ocr up -d postgres
+
+sh ./scripts/backup-production-postgres.sh
+
+docker compose --env-file .env -p pacec-production \
+  -f docker-compose.yml \
+  -f deploy/docker-compose.production.yml \
+  --profile full --profile ocr run --rm api bun run db:deploy
+
+docker compose --env-file .env -p pacec-production \
+  -f docker-compose.yml \
+  -f deploy/docker-compose.production.yml \
+  --profile full --profile ocr up -d --build --wait
+```
+
+Valide a aplicação e as negativas do hostname de webhook:
+
+```bash
+curl --fail http://127.0.0.1:8080/api/ready
+curl --fail https://app.seudominio.com/api/ready
+curl -i https://hooks.seudominio.com/
+curl -i https://hooks.seudominio.com/login
+curl -i -X POST https://hooks.seudominio.com/api/auth/login
+curl -i https://hooks.seudominio.com/api/ready
+curl -i https://hooks.seudominio.com/api/webhooks/whatsapp/uazapi/test/test
+```
+
+No hostname `hooks`, as quatro rotas não-webhook devem retornar `404`, o `GET`
+na rota de webhook deve retornar `403`, e todas devem carregar
+`X-PACEC-Edge: webhook-only`. A primeira implantação, secrets, restauração e
+hardening estão detalhados no [guia de produção](production.md), sem substituir
+esta ordem operacional.

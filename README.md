@@ -6,15 +6,41 @@
 
 ## Testar o piloto agora
 
-Para desenvolvimento local, use o comando abaixo. Para uma implantação real,
-use o guia canônico de [produção](docs/production.md).
+O roteiro operacional único é o
+[runbook de execução](docs/operations-runbook.md). Escolha o comando pela forma
+de acesso, sem misturar piloto e produção:
+
+| Situação                                                | Comando                                                                                          |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Primeira subida do banco piloto                         | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1 -Initialize`  |
+| Piloto sem domínio, com URL pública temporária          | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot-quick-tunnel.ps1` |
+| Piloto somente local                                    | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1`              |
+| Piloto com domínio e Published application webhook-only | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1 -WithTunnel`  |
+
+Na primeira execução, preencha as variáveis `PILOT_*` indicadas no runbook e
+use `-Initialize` uma única vez. Nas execuções seguintes, não use essa opção.
+
+Enquanto não houver domínio, o comando correto é
+`start-pilot-quick-tunnel.ps1`. Ele sobe e valida o Docker, cria backup, aplica
+migrações, abre um Quick Tunnel, espera a publicação no DNS autoritativo e só
+então atualiza e relê o webhook da Uazapi. A URL muda quando um Tunnel novo é
+criado e não possui garantia de disponibilidade.
+
+O Quick Tunnel publica temporariamente a aplicação completa, inclusive painel,
+login e APIs. Use apenas em teste controlado. Um token de Tunnel nomeado não
+gera uma URL fixa sozinho: também são necessários um domínio com DNS
+autoritativo na Cloudflare e uma Published application. Nesse modo futuro, o
+hostname do webhook deve apontar para a entrada isolada `8081`, não para o
+painel em `8080`.
+
+Para acesso somente local, execute:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1
 ```
 
-Depois, abra **<http://localhost:8080>**. Na stack Docker do piloto, a porta
-`3000` é interna e não deve ser acessada diretamente.
+Depois, abra a porta informada pelo script (`PILOT_HTTP_PORT`, padrão
+<http://localhost:8080>). Na stack Docker, a porta `3000` é interna.
 
 > Para o piloto Uazapi, não execute `docker compose` sem `-p pacec-pilot` e sem
 > `docker-compose.pilot.yml`: o Compose base usa outro banco e provider mock.
@@ -199,6 +225,7 @@ substitua esse fluxo por `docker compose up` manual em um ambiente real.
 
 ## Documentação
 
+- [Runbook operacional canônico: piloto e produção](docs/operations-runbook.md)
 - [Produção: VM, domínio, Cloudflare, secrets e ativação](docs/production.md)
 - [Integração com Uazapi](docs/uazapi.md)
 - [Roteiro de homologação](docs/pilot-homologation.md)
