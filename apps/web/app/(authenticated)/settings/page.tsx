@@ -178,13 +178,16 @@ export default function SettingsPage() {
     const form = event.currentTarget;
     const data = new FormData(form);
     const serviceId = String(data.get('serviceId'));
+    const isTextField = data.get('inputMode') === 'TEXT';
     await mutate(`/services/${serviceId}/document-requirements`, {
       code: data.get('code'),
       name: data.get('name'),
       description: data.get('description'),
       isRequired: data.get('isRequired') === 'on',
-      ocrEnabled: data.get('ocrEnabled') === 'on',
-      acceptedMimeTypes: data.getAll('acceptedMimeTypes').map(String),
+      ocrEnabled: !isTextField && data.get('ocrEnabled') === 'on',
+      acceptedMimeTypes: isTextField
+        ? []
+        : data.getAll('acceptedMimeTypes').map(String),
       position: Number(data.get('position')),
     });
     form.reset();
@@ -644,15 +647,15 @@ export default function SettingsPage() {
         <article className="panel full-span">
           <h2>Checklists documentais</h2>
           <p className="muted">
-            Defina os documentos esperados no onboarding de cada serviço e
-            marque os itens elegíveis para OCR.
+            Defina as cópias de documentos e os dados em texto esperados no
+            onboarding de cada serviço. Habilite OCR somente nos documentos.
           </p>
           <div className="document-requirement-grid section-gap">
             {services.map((service) => (
               <section className="requirement-group" key={service.id}>
                 <h3>{service.name}</h3>
                 {!service.documentRequirements?.length ? (
-                  <p className="muted">Nenhum documento configurado.</p>
+                  <p className="muted">Nenhum item configurado.</p>
                 ) : (
                   service.documentRequirements.map((requirement) => (
                     <div className="requirement-row" key={requirement.id}>
@@ -660,11 +663,9 @@ export default function SettingsPage() {
                         <strong>{requirement.name}</strong>
                         <small>
                           {requirement.isRequired ? 'Obrigatório' : 'Opcional'}
-                          {requirement.ocrEnabled
-                            ? ' · OCR habilitado'
-                            : ''} ·{' '}
-                          {requirement.acceptedMimeTypes?.join(', ') ??
-                            'formatos padrão'}
+                          {requirement.acceptedMimeTypes?.length === 0
+                            ? ' · Resposta em texto'
+                            : `${requirement.ocrEnabled ? ' · OCR habilitado' : ''} · ${requirement.acceptedMimeTypes?.join(', ') ?? 'formatos padrão'}`}
                         </small>
                       </span>
                       <button
@@ -718,6 +719,13 @@ export default function SettingsPage() {
               Instruções para o cliente
               <textarea name="description" rows={2} />
             </label>
+            <label>
+              Tipo de item
+              <select defaultValue="DOCUMENT" name="inputMode">
+                <option value="DOCUMENT">Cópia de documento</option>
+                <option value="TEXT">Resposta em texto</option>
+              </select>
+            </label>
             <fieldset className="requirement-formats">
               <legend>Formatos aceitos</legend>
               <div className="checkbox-grid">
@@ -741,7 +749,7 @@ export default function SettingsPage() {
             </fieldset>
             <label className="checkbox-row">
               <input defaultChecked name="isRequired" type="checkbox" />
-              Documento obrigatório
+              Item obrigatório
             </label>
             <label className="checkbox-row">
               <input name="ocrEnabled" type="checkbox" />

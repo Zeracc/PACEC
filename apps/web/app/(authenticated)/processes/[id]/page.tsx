@@ -152,7 +152,7 @@ export default function ProcessDetailsPage() {
               void mutate(`/processes/${id}/request-next-document`, 'POST')
             }
           >
-            Solicitar próximo documento
+            Solicitar itens pendentes
           </button>
         )}
       </header>
@@ -237,7 +237,7 @@ export default function ProcessDetailsPage() {
           </form>
         </article>
         <article className="panel full-span">
-          <h2>Checklist documental</h2>
+          <h2>Checklist de documentos e dados</h2>
           <div className="checklist-summary">
             <span>
               <strong>{progress}% concluído</strong>
@@ -269,6 +269,7 @@ export default function ProcessDetailsPage() {
                   {item.description && (
                     <small className="muted">{item.description}</small>
                   )}
+                  {item.notes && <small className="muted">{item.notes}</small>}
                 </div>
                 {canWrite &&
                   !item.isRequired &&

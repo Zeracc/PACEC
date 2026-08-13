@@ -73,10 +73,16 @@ export function isValidProcessTransition(
 }
 
 const defaultChecklist = [
-  ['documento_pessoal', 'Documento pessoal (RG ou CNH)', true, true],
+  [
+    'documento_pessoal',
+    'Cópia do RG (frente e verso) ou da CNH completa',
+    true,
+    true,
+  ],
   ['cpf', 'CPF, quando necessário', false, false],
-  ['comprovante_endereco', 'Comprovante de endereço', true, true],
-  ['estado_civil_profissao', 'Estado civil e profissão', true, false],
+  ['comprovante_endereco', 'Cópia do comprovante de endereço', true, true],
+  ['estado_civil', 'Estado civil', true, false],
+  ['profissao', 'Profissão', true, false],
   ['dados_socios', 'Dados dos sócios', true, false],
   ['endereco_empresarial', 'Endereço empresarial', true, false],
   ['atividade_cnae', 'Atividade/CNAE pretendido', true, false],
@@ -88,6 +94,54 @@ const defaultChecklist = [
     false,
   ],
 ] as const;
+
+const textRequirementCodes = new Set([
+  'cpf',
+  'estado_civil',
+  'estado_civil_profissao',
+  'profissao',
+  'dados_socios',
+  'endereco_empresarial',
+  'atividade_cnae',
+  'capital_social',
+  'capital_participacao',
+  'participacao_socios',
+]);
+
+export function isTextRequirement(code: string) {
+  return textRequirementCodes.has(code);
+}
+
+function isTextChecklistItem(item: {
+  code: string;
+  acceptedMimeTypes?: Prisma.JsonValue | null;
+}) {
+  return (
+    isTextRequirement(item.code) ||
+    (Array.isArray(item.acceptedMimeTypes) &&
+      item.acceptedMimeTypes.length === 0)
+  );
+}
+
+const textAliases: Record<string, string[]> = {
+  cpf: ['cpf'],
+  estado_civil: ['estado civil'],
+  estado_civil_profissao: ['estado civil e profissao'],
+  profissao: ['profissao', 'ocupacao'],
+  dados_socios: ['dados dos socios', 'socios'],
+  endereco_empresarial: ['endereco empresarial', 'endereco da empresa'],
+  atividade_cnae: ['atividade cnae', 'atividade', 'cnae'],
+  capital_social: ['capital social'],
+  capital_participacao: [
+    'capital e participacao',
+    'capital social e participacao societaria',
+  ],
+  participacao_socios: [
+    'participacao dos socios',
+    'participacao societaria',
+    'percentual dos socios',
+  ],
+};
 
 const companyOpeningProcessType = 'ABERTURA_DE_EMPRESA';
 
@@ -439,14 +493,6 @@ export class ProcessesService {
         action: 'CHECKLIST_ITEM_NOT_APPLICABLE',
         after: { checklistItemId: itemId },
       });
-      for (const conversation of process.lead.conversations) {
-        await repositories.followUps.cancelPendingForConversation(
-          scope,
-          conversation.id,
-          'CHECKLIST_ITEM_NOT_APPLICABLE',
-          followUpRules.documentPending.purpose,
-        );
-      }
       const next = await this.requestNextWithRepositories(
         repositories,
         user.organizationId,
@@ -454,6 +500,14 @@ export class ProcessesService {
         user.id,
       );
       if (!next) {
+        for (const conversation of process.lead.conversations) {
+          await repositories.followUps.cancelPendingForConversation(
+            scope,
+            conversation.id,
+            'CHECKLIST_ITEM_NOT_APPLICABLE',
+            followUpRules.documentPending.purpose,
+          );
+        }
         await this.finishDocumentCollection(
           repositories,
           scope,
@@ -511,6 +565,8 @@ export class ProcessesService {
       leadId: string;
       messageMediaId: string;
       mimeType: string;
+      fileName?: string;
+      caption?: string;
     },
   ) {
     const scope = { organizationId: input.organizationId };
@@ -519,14 +575,19 @@ export class ProcessesService {
         scope,
         input.leadId,
       );
-    if (requested.length !== 1) {
+    const documentItems = requested.filter(
+      (candidate) => !isTextChecklistItem(candidate),
+    );
+    const item = this.selectDocumentItem(documentItems, input);
+    if (!item) {
       return this.registerUnassociatedDocument(
         repositories,
         input,
-        'NO_SINGLE_REQUESTED_ITEM',
+        documentItems.length
+          ? 'DOCUMENT_LABEL_REQUIRED'
+          : 'NO_DOCUMENT_REQUESTED',
       );
     }
-    const item = requested[0]!;
     const accepted = Array.isArray(item.acceptedMimeTypes)
       ? item.acceptedMimeTypes.filter(
           (value): value is string => typeof value === 'string',
@@ -602,7 +663,170 @@ export class ProcessesService {
         },
       });
     }
-    return { ...document, associated: true as const };
+    return {
+      ...document,
+      associated: true as const,
+      collectionSubmissionComplete:
+        process !== null &&
+        !process.checklist.some(
+          (candidate) =>
+            candidate.isRequired &&
+            ['PENDING', 'REQUESTED', 'REJECTED'].includes(candidate.status),
+        ),
+    };
+  }
+
+  async associateInboundText(
+    repositories: Repositories,
+    input: { organizationId: string; leadId: string; text?: string },
+  ) {
+    const text = input.text?.trim();
+    if (!text) return { handled: false as const, accepted: 0 };
+    const scope = { organizationId: input.organizationId };
+    const requested =
+      await repositories.businessProcesses.findRequestedItemForLead(
+        scope,
+        input.leadId,
+      );
+    const textItems = requested.filter((item) => isTextChecklistItem(item));
+    if (!textItems.length) return { handled: false as const, accepted: 0 };
+
+    const answers = this.parseTextAnswers(text, textItems);
+    if (!answers.length) {
+      return {
+        handled: true as const,
+        accepted: 0,
+        guidance:
+          'Não consegui identificar esse dado. Responda usando o formato “nome do campo: valor”, por exemplo: “Estado civil: solteiro”.',
+      };
+    }
+    for (const { item, value } of answers) {
+      await repositories.businessProcesses.updateItemStatus(
+        scope,
+        item.id,
+        'APPROVED',
+        { notes: `Informado pelo cliente via WhatsApp: ${value}` },
+      );
+      await repositories.businessProcesses.recordHistory(
+        scope,
+        item.processId,
+        {
+          action: 'CHECKLIST_TEXT_RECEIVED',
+          after: { checklistItemId: item.id, code: item.code },
+        },
+      );
+      await repositories.businessProcesses.touch(scope, item.processId);
+    }
+    const processId = answers[0]!.item.processId;
+    const process = await repositories.businessProcesses.findById(
+      scope,
+      processId,
+    );
+    const collectionCompleted =
+      process !== null &&
+      !process.checklist.some(
+        (item) =>
+          item.isRequired &&
+          !['APPROVED', 'NOT_APPLICABLE'].includes(item.status),
+      );
+    const collectionSubmissionComplete =
+      process !== null &&
+      !process.checklist.some(
+        (item) =>
+          item.isRequired &&
+          ['PENDING', 'REQUESTED', 'REJECTED'].includes(item.status),
+      );
+    if (collectionCompleted) {
+      await this.finishDocumentCollection(
+        repositories,
+        scope,
+        processId,
+        process.leadId,
+        process.type,
+      );
+    }
+    return {
+      handled: true as const,
+      accepted: answers.length,
+      itemNames: answers.map(({ item }) => item.name),
+      collectionCompleted,
+      collectionSubmissionComplete,
+    };
+  }
+
+  private selectDocumentItem<T extends { code: string; name: string }>(
+    items: T[],
+    input: { fileName?: string; caption?: string },
+  ) {
+    if (items.length === 1) return items[0];
+    const hint = this.normalizeText(
+      `${input.caption ?? ''} ${input.fileName ?? ''}`,
+    );
+    if (!hint) return undefined;
+    const aliases: Record<string, string[]> = {
+      documento_pessoal: ['cnh', 'rg', 'identidade', 'documento pessoal'],
+      comprovante_endereco: [
+        'comprovante de endereco',
+        'comprovante endereco',
+        'residencia',
+      ],
+    };
+    const matches = items.filter((item) =>
+      [...(aliases[item.code] ?? []), item.code.replaceAll('_', ' '), item.name]
+        .map((value) => this.normalizeText(value))
+        .some((value) => value && hint.includes(value)),
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  private parseTextAnswers<
+    T extends { id: string; code: string; name: string; processId: string },
+  >(text: string, items: T[]) {
+    const answers = new Map<string, { item: T; value: string }>();
+    for (const rawLine of text.split(/\r?\n/)) {
+      const line = rawLine.replace(/^[-*•]\s*/, '').trim();
+      if (!line) continue;
+      const separator = line.indexOf(':');
+      if (separator > 0) {
+        const label = this.normalizeText(line.slice(0, separator));
+        const value = line.slice(separator + 1).trim();
+        const item = items.find((candidate) =>
+          [...(textAliases[candidate.code] ?? []), candidate.name]
+            .map((alias) => this.normalizeText(alias))
+            .includes(label),
+        );
+        if (item && value) answers.set(item.id, { item, value });
+      }
+    }
+    const compactCpf = text.replace(/\D/g, '');
+    const cpfItem = items.find((item) => item.code === 'cpf');
+    if (cpfItem && compactCpf.length === 11) {
+      answers.set(cpfItem.id, { item: cpfItem, value: compactCpf });
+    }
+    const civilItem = items.find((item) =>
+      ['estado_civil', 'estado_civil_profissao'].includes(item.code),
+    );
+    if (
+      civilItem &&
+      /^(solteir[oa]|casad[oa]|divorciad[oa]|vi[uú]v[oa]|uni[aã]o est[aá]vel)$/i.test(
+        text,
+      )
+    ) {
+      answers.set(civilItem.id, { item: civilItem, value: text });
+    }
+    if (!answers.size && items.length === 1 && text.length <= 2_000) {
+      answers.set(items[0]!.id, { item: items[0]!, value: text });
+    }
+    return [...answers.values()];
+  }
+
+  private normalizeText(value: string) {
+    return value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
   }
 
   private async registerUnassociatedDocument(
@@ -890,11 +1114,13 @@ export class ProcessesService {
               description: null,
               isRequired,
               ocrEnabled,
-              acceptedMimeTypes: [
-                'image/jpeg',
-                'image/png',
-                'application/pdf',
-              ] as Prisma.JsonValue,
+              acceptedMimeTypes: (isTextRequirement(code)
+                ? []
+                : [
+                    'image/jpeg',
+                    'image/png',
+                    'application/pdf',
+                  ]) as Prisma.JsonValue,
               position: position + 1,
             }),
           )
@@ -938,15 +1164,18 @@ export class ProcessesService {
     if (!activeStatuses.includes(process.status)) {
       throw new ConflictException('Closed process cannot request documents.');
     }
-    const alreadyRequested = process.checklist.find(
-      (item) => item.status === 'REQUESTED',
+    const pendingItems = process.checklist.filter(
+      (item) => item.status === 'PENDING',
     );
-    if (alreadyRequested) return alreadyRequested;
-    const item = await repositories.businessProcesses.findNextPendingItem(
-      scope,
-      processId,
-    );
-    if (!item) return null;
+    if (!pendingItems.length) {
+      return (
+        process.checklist.find(
+          (item) =>
+            item.isRequired &&
+            !['APPROVED', 'NOT_APPLICABLE'].includes(item.status),
+        ) ?? null
+      );
+    }
     const conversation = process.lead.conversations.find(
       (candidate) =>
         candidate.status !== 'CLOSED' && candidate.whatsappInstance,
@@ -968,19 +1197,45 @@ export class ProcessesService {
         followUpRules.documentPending.delayMinutes,
       ),
     );
-    const requested = await repositories.businessProcesses.requestItem(
+    const requested = await repositories.businessProcesses.requestPendingItems(
       scope,
-      item.id,
+      processId,
       dueAt,
     );
-    if (!requested.count) return item;
+    if (!requested.count) return pendingItems[0];
     const isFirstRequest = process.checklist.every((candidate) =>
       ['PENDING', 'REQUESTED'].includes(candidate.status),
     );
     const isCompanyOpening = process.type === companyOpeningProcessType;
-    const text = isFirstRequest
-      ? `Seu processo de ${isCompanyOpening ? 'abertura' : process.service.name} foi iniciado. Vamos organizar os documentos necessários. Envie, por favor: ${item.name}. Envie somente este item nesta etapa.`
-      : `Para continuar o serviço de ${isCompanyOpening ? 'abertura da empresa' : process.service.name}, envie agora: ${item.name}. Envie somente este item nesta etapa.`;
+    const documentItems = pendingItems.filter(
+      (item) => !isTextChecklistItem(item),
+    );
+    const textItems = pendingItems.filter((item) => isTextChecklistItem(item));
+    const sections = [
+      documentItems.length
+        ? `*CÓPIAS LEGÍVEIS DOS DOCUMENTOS*
+${documentItems
+  .map((item) => `- ${item.name}${item.isRequired ? '' : ' (se aplicável)'}`)
+  .join('\n')}
+
+Envie um arquivo por mensagem e escreva na legenda qual documento é, por exemplo: *CNH*, *RG* ou *COMPROVANTE DE ENDEREÇO*.`
+        : '',
+      textItems.length
+        ? `*DADOS QUE PODEM SER RESPONDIDOS EM TEXTO*
+${textItems
+  .map((item) => `- ${item.name}${item.isRequired ? '' : ' (se aplicável)'}`)
+  .join('\n')}
+
+Responda um ou vários dados usando *campo: valor*. Exemplos:
+- CPF: 000.000.000-00
+- Estado civil: solteiro
+- Profissão: contador`
+        : '',
+    ].filter(Boolean);
+    const intro = isFirstRequest
+      ? `Seu processo de ${isCompanyOpening ? 'abertura' : process.service.name} foi iniciado. Para avançarmos, envie os itens abaixo. Você pode responder em qualquer ordem.`
+      : `Ainda precisamos dos itens abaixo para continuar o serviço de ${isCompanyOpening ? 'abertura da empresa' : process.service.name}.`;
+    const text = `${intro}\n\n${sections.join('\n\n')}`;
     const message = await repositories.messages.create(scope, {
       conversationId: conversation.id,
       whatsappInstanceId: conversation.whatsappInstance.id,
@@ -1010,9 +1265,10 @@ export class ProcessesService {
         conversationId: conversation.id,
         assignedUserId: process.responsibleId ?? undefined,
         purpose: followUpRules.documentPending.purpose,
-        deduplicationKey: `process:${processId}:item:${item.id}:pending`,
+        deduplicationKey: `process:${processId}:collection:pending`,
         scheduledAt: dueAt,
-        content: followUpRules.documentPending.content(item.name),
+        content:
+          'Ainda aguardamos os documentos e dados listados para continuar seu processo.',
       });
     }
     await repositories.businessProcesses.update(scope, processId, {
@@ -1020,10 +1276,13 @@ export class ProcessesService {
     });
     await repositories.businessProcesses.recordHistory(scope, processId, {
       userId,
-      action: 'DOCUMENT_REQUESTED',
-      after: { checklistItemId: item.id, dueAt: dueAt.toISOString() },
+      action: 'CHECKLIST_REQUESTED',
+      after: {
+        checklistItemIds: pendingItems.map((item) => item.id),
+        dueAt: dueAt.toISOString(),
+      },
     });
-    return item;
+    return pendingItems[0];
   }
 
   private async validateResponsible(

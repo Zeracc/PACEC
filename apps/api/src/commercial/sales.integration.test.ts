@@ -65,6 +65,14 @@ beforeAll(async () => {
     },
   );
   requirementId = requirement.id;
+  await settings.createDocumentRequirement(user, serviceId, {
+    code: 'estado_civil',
+    name: 'Estado civil',
+    isRequired: true,
+    ocrEnabled: false,
+    acceptedMimeTypes: [],
+    position: 2,
+  });
   const pipeline = await prisma.pipeline.create({
     data: {
       organizationId: organization.id,
@@ -227,16 +235,25 @@ describe('proposal, first sale and OCR-ready document flow', () => {
       await getPrismaClient().processChecklistItem.count({
         where: { processId: process.id, status: 'REQUESTED' },
       }),
-    ).toBe(1);
-    expect(
-      await getPrismaClient().outboxMessage.findFirst({
-        where: {
-          organizationId: user.organizationId,
-          type: 'WHATSAPP_SEND',
-          payload: { path: ['content', 'text'], string_contains: 'Envie' },
+    ).toBe(2);
+    const checklistRequest = await getPrismaClient().outboxMessage.findFirst({
+      where: {
+        organizationId: user.organizationId,
+        type: 'WHATSAPP_SEND',
+        payload: {
+          path: ['content', 'text'],
+          string_contains: 'CÓPIAS LEGÍVEIS DOS DOCUMENTOS',
         },
-      }),
-    ).not.toBeNull();
+      },
+    });
+    expect(checklistRequest).not.toBeNull();
+    expect(checklistRequest?.payload).toMatchObject({
+      content: {
+        text: expect.stringContaining(
+          'DADOS QUE PODEM SER RESPONDIDOS EM TEXTO',
+        ),
+      },
+    });
   }, 30_000);
 
   test('classifies a WhatsApp attachment and preserves the OCR boundary', async () => {
