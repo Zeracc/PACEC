@@ -20,10 +20,14 @@ jobs:
       - name: Validate required deployment configuration
         env:
           STAGING_HOST: ${{ secrets.STAGING_HOST }}
+          STAGING_USER: ${{ secrets.STAGING_USER }}
           STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          STAGING_HOST_KEY: ${{ secrets.STAGING_HOST_KEY }}
         run: |
           test -n "$STAGING_HOST"
+          test -n "$STAGING_USER"
           test -n "$STAGING_SSH_KEY"
+          test -n "$STAGING_HOST_KEY"
       - name: Configure SSH
         env:
           STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
@@ -39,5 +43,17 @@ jobs:
           STAGING_USER: ${{ secrets.STAGING_USER }}
           IMAGE_TAG: ${{ inputs.image_tag }}
         run: |
+          case "$IMAGE_TAG" in
+            *[!0-9a-f]*|'') echo 'image_tag must be a lowercase hexadecimal commit SHA' >&2; exit 1 ;;
+          esac
+          test "${#IMAGE_TAG}" -eq 40
+          tar -czf /tmp/pacec-staging-deploy.tgz \
+            docker-compose.yml \
+            deploy/docker-compose.staging.yml \
+            deploy/nginx.conf \
+            scripts/deploy-staging.sh \
+            scripts/backup-staging-postgres.sh
+          scp /tmp/pacec-staging-deploy.tgz \
+            "$STAGING_USER@$STAGING_HOST:/tmp/pacec-staging-deploy.tgz"
           ssh "$STAGING_USER@$STAGING_HOST" \
-            "cd /opt/pacec && IMAGE_TAG='$IMAGE_TAG' sh ./scripts/deploy-staging.sh"
+            "tar -xzf /tmp/pacec-staging-deploy.tgz -C /opt/pacec && rm /tmp/pacec-staging-deploy.tgz && cd /opt/pacec && IMAGE_TAG='$IMAGE_TAG' sh ./scripts/deploy-staging.sh"

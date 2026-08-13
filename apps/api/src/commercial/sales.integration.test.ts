@@ -237,7 +237,16 @@ describe('proposal, first sale and OCR-ready document flow', () => {
       await getPrismaClient().processChecklistItem.count({
         where: { processId: process.id, status: 'REQUESTED' },
       }),
-    ).toBe(0);
+    ).toBe(1);
+    expect(
+      await getPrismaClient().outboxMessage.findFirst({
+        where: {
+          organizationId: user.organizationId,
+          type: 'WHATSAPP_SEND',
+          payload: { path: ['content', 'text'], string_contains: 'Envie' },
+        },
+      }),
+    ).not.toBeNull();
   });
 
   test('classifies a WhatsApp attachment and preserves the OCR boundary', async () => {

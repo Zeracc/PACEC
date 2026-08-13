@@ -21,7 +21,9 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY}
       COOKIE_SECURE: 'true'
       CORS_ORIGINS: ${STAGING_ORIGIN:?Set STAGING_ORIGIN}
+      PUBLIC_APP_URL: ${STAGING_ORIGIN:?Set STAGING_ORIGIN}
       TRUST_PROXY: 'true'
+      CSRF_ORIGIN_CHECK: 'true'
       WHATSAPP_PROVIDER: uazapi
       UAZAPI_BASE_URL: ${UAZAPI_BASE_URL:?Set UAZAPI_BASE_URL}
       UAZAPI_TOKEN: ${UAZAPI_TOKEN:?Set UAZAPI_TOKEN}
@@ -42,16 +44,30 @@ services:
       WHATSAPP_PROVIDER: uazapi
       UAZAPI_BASE_URL: ${UAZAPI_BASE_URL}
       UAZAPI_TOKEN: ${UAZAPI_TOKEN}
+      OCR_PROVIDER: paddleocr
+      PADDLEOCR_API_URL: http://ocr:8088
+      PADDLEOCR_API_TOKEN: ${PADDLEOCR_API_TOKEN:?Set PADDLEOCR_API_TOKEN}
+      STORAGE_PROVIDER: r2
+      R2_ENDPOINT: ${R2_ENDPOINT:?Set R2_ENDPOINT}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?Set R2_ACCESS_KEY_ID}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?Set R2_SECRET_ACCESS_KEY}
+      R2_BUCKET: ${R2_BUCKET_STAGING:?Set R2_BUCKET_STAGING}
+    volumes: !override []
 
   web:
     image: ghcr.io/${IMAGE_REPOSITORY}/web:${IMAGE_TAG}
     environment:
-      NODE_ENV: staging
+      NODE_ENV: production
       NEXT_PUBLIC_API_URL: /api
 
+  ocr:
+    image: ghcr.io/${IMAGE_REPOSITORY}/ocr:${IMAGE_TAG}
+    environment:
+      PADDLEOCR_API_TOKEN: ${PADDLEOCR_API_TOKEN:?Set PADDLEOCR_API_TOKEN}
+
   proxy:
-    ports:
-      - '8080:8080'
+    ports: !override
+      - '127.0.0.1:${STAGING_HTTP_PORT:-8080}:8080'
 
 volumes:
   pacec_staging_postgres_data:

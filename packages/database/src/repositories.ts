@@ -450,6 +450,7 @@ export class ServiceRepository {
     data: {
       name: string;
       description?: string;
+      processType?: string;
       isActive?: boolean;
       qualificationFields?: Prisma.InputJsonValue;
       requiresMeeting?: boolean;
@@ -468,6 +469,7 @@ export class ServiceRepository {
     data: {
       name?: string;
       description?: string | null;
+      processType?: string;
       isActive?: boolean;
       qualificationFields?: Prisma.InputJsonValue;
       requiresMeeting?: boolean;
@@ -1170,6 +1172,7 @@ export class BusinessProcessRepository {
       serviceId: string;
       responsibleId?: string;
       type?: string;
+      status?: BusinessProcessStatus;
       deadlineAt?: Date;
       requirements: Array<{
         id?: string;
@@ -1190,7 +1193,8 @@ export class BusinessProcessRepository {
         saleId: data.saleId,
         serviceId: data.serviceId,
         responsibleId: data.responsibleId,
-        type: data.type ?? 'ABERTURA_DE_EMPRESA',
+        type: data.type ?? 'GENERAL',
+        status: data.status,
         deadlineAt: data.deadlineAt,
         checklist: {
           create: data.requirements.map((requirement) => ({

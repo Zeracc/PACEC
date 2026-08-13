@@ -791,6 +791,7 @@ describe('commercial qualification flow', () => {
     expect(rescheduled.startsAt.toISOString()).toBe(
       rescheduleContext.offeredMeetingSlots[1],
     );
+    expect(rescheduled.startsAt.getTime()).toBeGreaterThan(Date.now());
     await appointmentService.complete(
       authenticatedManager,
       appointments[0]!.id,
@@ -827,6 +828,29 @@ describe('commercial qualification flow', () => {
       contactId: secondContact.id,
       conversationId: secondConversation.id,
       whatsappInstanceId: instance.id,
+      text: 'serviços',
+    });
+    const [activeMeetingConversation, activeMeetingReply] = await Promise.all([
+      prisma.conversation.findUniqueOrThrow({
+        where: { id: secondConversation.id },
+      }),
+      prisma.message.findFirstOrThrow({
+        where: {
+          organizationId: organization.id,
+          conversationId: secondConversation.id,
+          direction: 'OUTBOUND',
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+    expect(activeMeetingConversation.automationState).toBe('MEETING_SCHEDULED');
+    expect(activeMeetingReply.content).toContain('reunião ativa');
+
+    await engine.handleInbound({
+      organizationId: organization.id,
+      contactId: secondContact.id,
+      conversationId: secondConversation.id,
+      whatsappInstanceId: instance.id,
       text: 'cancelar',
     });
     expect(
@@ -839,6 +863,50 @@ describe('commercial qualification flow', () => {
         where: { id: secondConversation.id },
       }),
     ).toMatchObject({ automationState: 'MEETING_CANCELED' });
+    const canceledReply = await prisma.message.findFirstOrThrow({
+      where: {
+        organizationId: organization.id,
+        conversationId: secondConversation.id,
+        direction: 'OUTBOUND',
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(canceledReply.content).toContain('REMARCAR');
+    expect(canceledReply.content).toContain('SERVIÇOS');
+    expect(canceledReply.content).toContain('ATENDENTE');
+
+    await engine.handleInbound({
+      organizationId: organization.id,
+      contactId: secondContact.id,
+      conversationId: secondConversation.id,
+      whatsappInstanceId: instance.id,
+      text: 'SERVIÇOS',
+    });
+    const [serviceMenuConversation, serviceMenuReply] = await Promise.all([
+      prisma.conversation.findUniqueOrThrow({
+        where: { id: secondConversation.id },
+      }),
+      prisma.message.findFirstOrThrow({
+        where: {
+          organizationId: organization.id,
+          conversationId: secondConversation.id,
+          direction: 'OUTBOUND',
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+    expect(serviceMenuConversation.automationState).toBe('AWAITING_SERVICE');
+    expect(serviceMenuConversation.automationContext).not.toMatchObject({
+      appointmentId: expect.anything(),
+      reschedulingAppointmentId: expect.anything(),
+      offeredMeetingSlots: expect.anything(),
+    });
+    expect(serviceMenuReply.type).toBe('INTERACTIVE');
+    expect(serviceMenuReply.content).toContain(service.name);
+    await prisma.conversation.update({
+      where: { id: secondConversation.id },
+      data: { automationState: 'MEETING_CANCELED' },
+    });
 
     const lostAppointment = await withTransaction((repositories) =>
       new AppointmentSchedulingService().book(repositories, {

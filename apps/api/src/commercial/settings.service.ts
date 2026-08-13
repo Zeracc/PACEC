@@ -26,6 +26,7 @@ const supportedQualificationFields = [
 type ServiceSettingsInput = {
   name?: string;
   description?: string;
+  processType?: string;
   isActive?: boolean;
   qualificationFields?: string[];
   requiresMeeting?: boolean;
@@ -54,6 +55,8 @@ const supportedDocumentMimeTypes = [
   'image/webp',
 ] as const;
 
+const supportedProcessTypes = ['GENERAL', 'ABERTURA_DE_EMPRESA'] as const;
+
 @Injectable()
 export class CommercialSettingsService {
   private repositories() {
@@ -75,6 +78,7 @@ export class CommercialSettingsService {
       const service = await repositories.services.create(scope, {
         name,
         description: input.description?.trim(),
+        processType: this.processType(input.processType, true),
         isActive: input.isActive,
         ...configuration,
       });
@@ -259,6 +263,7 @@ export class CommercialSettingsService {
       const result = await repositories.services.update(scope, id, {
         name: input.name?.trim(),
         description: input.description?.trim(),
+        processType: this.processType(input.processType, false),
         isActive: input.isActive,
         ...configuration,
       });
@@ -270,6 +275,7 @@ export class CommercialSettingsService {
         before: {
           name: existing.name,
           description: existing.description,
+          processType: existing.processType,
           isActive: existing.isActive,
           qualificationFields: existing.qualificationFields,
           requiresMeeting: existing.requiresMeeting,
@@ -279,6 +285,7 @@ export class CommercialSettingsService {
         after: {
           name: input.name?.trim(),
           description: input.description?.trim(),
+          processType: input.processType,
           isActive: input.isActive,
           ...configuration,
         },
@@ -488,6 +495,19 @@ export class CommercialSettingsService {
       meetingDurationMinutes: duration,
       meetingLeadTimeHours: leadTime,
     };
+  }
+
+  private processType(value: string | undefined, useDefault: boolean) {
+    const processType = value ?? (useDefault ? 'GENERAL' : undefined);
+    if (
+      processType &&
+      !supportedProcessTypes.includes(
+        processType as (typeof supportedProcessTypes)[number],
+      )
+    ) {
+      throw new BadRequestException('Invalid service process type.');
+    }
+    return processType;
   }
 
   private priceConfiguration(input: {

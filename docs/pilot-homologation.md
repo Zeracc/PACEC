@@ -2,18 +2,33 @@
 
 ## Preparação controlada
 
+Este documento define os cenários de aceite. A sequência executável de Docker,
+migração, backup e Tunnel está exclusivamente no
+[runbook operacional](operations-runbook.md).
+
 O provisionamento é idempotente e bloqueado por padrão. Após aprovação para
 usar as credenciais reais, preencha as variáveis `PILOT_*`, defina
-`ALLOW_PILOT_CONFIGURATION=true` e execute:
+`ALLOW_PILOT_CONFIGURATION=true` e faça a primeira subida pelo projeto Compose
+isolado:
 
-```bash
-bun run pilot:configure
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-pilot.ps1 -Initialize
 ```
 
 O comando cria a organização, proprietário, serviço de abertura de empresa,
 funil, templates, sequência e registro criptografado da instância. Ele não
 configura webhook, conecta o número nem envia mensagens; essas ações externas
 exigem autorização separada.
+
+Não execute `bun run pilot:configure` diretamente no host, pois o
+`DATABASE_URL` local pode apontar para o banco de desenvolvimento. Depois do
+sucesso, retorne `ALLOW_PILOT_CONFIGURATION=false`, remova do `.env` a senha
+inicial e `PILOT_UAZAPI_TOKEN` e não volte a usar `-Initialize` na rotina.
+
+Sem domínio, inicie os testes públicos com
+`start-pilot-quick-tunnel.ps1`. Com domínio ativo na Cloudflare, use o Tunnel
+nomeado webhook-only descrito no runbook. Um token sem domínio e Published
+application não gera URL fixa.
 
 Antes do teste, confirme:
 
@@ -22,7 +37,10 @@ Antes do teste, confirme:
 - bucket R2 exclusivo;
 - templates revisados pelo escritório;
 - horários e fuso horário revisados;
-- backup recente e readiness verde;
+- backup `backups/pacec-pilot-*.dump` validado pelo script e copiado para local
+  criptografado fora do computador quando houver dados reais;
+- readiness local verde e, no Quick Tunnel, `/api/ready` público validado;
+- no Tunnel nomeado, painel e login retornando `404` no hostname `hooks`;
 - participante de teste com consentimento para receber mensagens.
 
 ## Roteiro

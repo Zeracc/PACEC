@@ -8,6 +8,9 @@ import {
 const fallbackTemplates: Record<string, string> = {
   welcome:
     'Olá! Sou o assistente virtual. Qual serviço você procura?\n{{services}}',
+  service_menu: 'Certo. Escolha o serviço que deseja conhecer:\n{{services}}',
+  service_menu_active_appointment:
+    'Você possui uma reunião ativa. Responda CANCELAR antes de escolher outro serviço ou ATENDENTE para receber ajuda.',
   ask_name: 'Para começar, qual é o seu nome completo?',
   ask_activity: 'Qual será a atividade principal da empresa?',
   ask_city:
@@ -43,9 +46,9 @@ const fallbackTemplates: Record<string, string> = {
   meeting_question_pending:
     'Sua dúvida foi registrada para o especialista. No momento não há uma reunião ativa. Para escolher um novo horário, responda REMARCAR.',
   meeting_canceled:
-    'Sua reunião foi cancelada. Se quiser escolher um novo horário, responda REMARCAR. Se precisar de atendimento manual, responda ATENDENTE.',
+    'Sua reunião foi cancelada. Se quiser escolher um novo horário, responda REMARCAR. Para conhecer outro serviço, responda SERVIÇOS. Se precisar de atendimento humano, responda ATENDENTE.',
   meeting_canceled_status:
-    'No momento não há uma reunião ativa. Para escolher um novo horário, responda REMARCAR. Se precisar de atendimento manual, responda ATENDENTE.',
+    'No momento não há uma reunião ativa. Para escolher um novo horário deste serviço, responda REMARCAR. Para conhecer outro serviço, responda SERVIÇOS. Se precisar de atendimento humano, responda ATENDENTE.',
   professional_question:
     'Registrei sua dúvida para que nosso especialista a avalie antes de avançarmos. Não vou antecipar uma orientação contábil, jurídica ou tributária sem análise. Vamos alinhar isso na reunião; continue a qualificação ou escolha abaixo o melhor horário.',
   invalid: 'Não consegui entender. {{guidance}}',

@@ -11,10 +11,31 @@ fi
 encrypted_dump="$1"
 target_database_url="$2"
 
-case "$target_database_url" in
-  *_restore_test* ) ;;
-  * )
-    echo "Refusing restore: target database must contain _restore_test." >&2
+for required_command in mktemp openssl pg_restore psql; do
+  if ! command -v "$required_command" >/dev/null 2>&1; then
+    echo "Required command was not found: $required_command" >&2
+    exit 3
+  fi
+done
+
+if [ ! -f "$encrypted_dump" ] || [ ! -r "$encrypted_dump" ] || [ ! -s "$encrypted_dump" ]; then
+  echo "Encrypted dump must be a readable, non-empty file: $encrypted_dump" >&2
+  exit 3
+fi
+
+if ! actual_database_name="$(
+  psql "$target_database_url" \
+    -v ON_ERROR_STOP=1 \
+    -Atqc 'SELECT current_database()' 2>/dev/null
+)"; then
+  echo 'Refusing restore: could not connect to and identify the target database.' >&2
+  exit 3
+fi
+actual_database_name="$(printf %s "$actual_database_name" | tr -d '\r\n')"
+case "$actual_database_name" in
+  ?*_restore_test) ;;
+  *)
+    echo 'Refusing restore: the connected database name must end with _restore_test.' >&2
     exit 3
     ;;
 esac
@@ -27,6 +48,8 @@ openssl enc -d -aes-256-cbc -pbkdf2 \
   -in "$encrypted_dump" \
   -out "$dump_path" \
   -pass env:BACKUP_ENCRYPTION_PASSWORD
+
+pg_restore --list "$dump_path" >/dev/null
 
 pg_restore --exit-on-error --no-owner --no-acl \
   --clean --if-exists \

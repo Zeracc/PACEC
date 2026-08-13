@@ -88,6 +88,14 @@ const defaultChecklist = [
   ],
 ] as const;
 
+const companyOpeningProcessType = 'ABERTURA_DE_EMPRESA';
+
+export function statusAfterDocumentCollection(processType: string) {
+  return processType === companyOpeningProcessType
+    ? ('READY_FOR_OPENING' as const)
+    : ('IN_PROGRESS' as const);
+}
+
 type SaleProcessInput = {
   id: string;
   leadId: string;
@@ -193,6 +201,12 @@ export class ProcessesService {
           reason: manualAuthorizationReason,
         },
       });
+      await this.requestNextWithRepositories(
+        repositories,
+        user.organizationId,
+        process.id,
+        user.id,
+      );
       return process;
     });
   }
@@ -233,6 +247,15 @@ export class ProcessesService {
       const scope = { organizationId: user.organizationId };
       const process = await repositories.businessProcesses.findById(scope, id);
       if (!process) throw new NotFoundException('Process not found.');
+      if (
+        process.type !== companyOpeningProcessType &&
+        input.status &&
+        ['READY_FOR_OPENING', 'IN_OPENING'].includes(input.status)
+      ) {
+        throw new BadRequestException(
+          'Opening-only status is not available for this service.',
+        );
+      }
       if (
         input.status &&
         input.status !== process.status &&
@@ -302,13 +325,17 @@ export class ProcessesService {
           corporateData: input.corporateData,
         } as Prisma.InputJsonValue,
       });
+      const executionStage =
+        process.type === companyOpeningProcessType
+          ? 'Em abertura'
+          : 'Em andamento';
       const stageName =
         input.status === 'COMPLETED'
           ? 'Concluído'
           : input.status === 'IN_OPENING' ||
               input.status === 'IN_PROGRESS' ||
               input.status === 'WAITING_GOVERNMENT'
-            ? 'Em abertura'
+            ? executionStage
             : input.status === 'AWAITING_DOCUMENTS' ||
                 input.status === 'DOCUMENTS_UNDER_REVIEW' ||
                 input.status === 'DOCUMENTS_PENDING' ||
@@ -394,19 +421,12 @@ export class ProcessesService {
         user.id,
       );
       if (!next) {
-        await repositories.businessProcesses.update(scope, processId, {
-          status: 'READY_FOR_OPENING',
-        });
-        await this.movePipelineStage(
-          repositories,
-          user.organizationId,
-          process.leadId,
-          'Em abertura',
-        );
-        await this.notifyReadyWithoutResponsible(
+        await this.finishDocumentCollection(
           repositories,
           scope,
           processId,
+          process.leadId,
+          process.type,
         );
       }
       return { updated: true };
@@ -681,21 +701,12 @@ export class ProcessesService {
           user.id,
         );
         if (!next) {
-          await repositories.businessProcesses.update(
+          await this.finishDocumentCollection(
+            repositories,
             scope,
             document.processId,
-            { status: 'READY_FOR_OPENING' },
-          );
-          await this.movePipelineStage(
-            repositories,
-            user.organizationId,
             document.leadId,
-            'Em abertura',
-          );
-          await this.notifyReadyWithoutResponsible(
-            repositories,
-            scope,
-            document.processId,
+            currentProcess?.type ?? 'GENERAL',
           );
         }
       }
@@ -744,6 +755,9 @@ export class ProcessesService {
       deadlineAt?: Date;
     },
   ) {
+    const service = await repositories.services.findById(scope, data.serviceId);
+    if (!service) throw new NotFoundException('Service not found.');
+    const isCompanyOpening = service.processType === companyOpeningProcessType;
     const configured =
       await repositories.serviceDocumentRequirements.listActiveForService(
         scope,
@@ -751,24 +765,32 @@ export class ProcessesService {
       );
     const requirements = configured.length
       ? configured
-      : defaultChecklist.map(
-          ([code, name, isRequired, ocrEnabled], position) => ({
-            code,
-            name,
-            description: null,
-            isRequired,
-            ocrEnabled,
-            acceptedMimeTypes: [
-              'image/jpeg',
-              'image/png',
-              'application/pdf',
-            ] as Prisma.JsonValue,
-            position: position + 1,
-          }),
-        );
+      : isCompanyOpening
+        ? defaultChecklist.map(
+            ([code, name, isRequired, ocrEnabled], position) => ({
+              code,
+              name,
+              description: null,
+              isRequired,
+              ocrEnabled,
+              acceptedMimeTypes: [
+                'image/jpeg',
+                'image/png',
+                'application/pdf',
+              ] as Prisma.JsonValue,
+              position: position + 1,
+            }),
+          )
+        : [];
+    const status = requirements.length ? 'AWAITING_DOCUMENTS' : 'IN_PROGRESS';
     const process = await repositories.businessProcesses.createWithChecklist(
       scope,
-      { ...data, requirements },
+      {
+        ...data,
+        type: service.processType,
+        status,
+        requirements,
+      },
     );
     await repositories.leads.recordHistory(scope, data.leadId, {
       action: 'BUSINESS_PROCESS_CREATED',
@@ -778,7 +800,7 @@ export class ProcessesService {
       repositories,
       scope.organizationId,
       data.leadId,
-      'Documentos pendentes',
+      requirements.length ? 'Documentos pendentes' : 'Em andamento',
     );
     return process;
   }
@@ -837,9 +859,10 @@ export class ProcessesService {
     const isFirstRequest = process.checklist.every((candidate) =>
       ['PENDING', 'REQUESTED'].includes(candidate.status),
     );
+    const isCompanyOpening = process.type === companyOpeningProcessType;
     const text = isFirstRequest
-      ? `Seu processo de abertura foi iniciado. Vamos organizar os documentos necessários. Envie, por favor: ${item.name}. Envie somente este item nesta etapa.`
-      : `Para continuar a abertura da empresa, envie agora: ${item.name}. Envie somente este item nesta etapa.`;
+      ? `Seu processo de ${isCompanyOpening ? 'abertura' : process.service.name} foi iniciado. Vamos organizar os documentos necessários. Envie, por favor: ${item.name}. Envie somente este item nesta etapa.`
+      : `Para continuar o serviço de ${isCompanyOpening ? 'abertura da empresa' : process.service.name}, envie agora: ${item.name}. Envie somente este item nesta etapa.`;
     const message = await repositories.messages.create(scope, {
       conversationId: conversation.id,
       whatsappInstanceId: conversation.whatsappInstance.id,
@@ -916,11 +939,32 @@ export class ProcessesService {
       type: followUpRules.readyWithoutResponsible.purpose,
       entityType: 'BusinessProcess',
       entityId: processId,
-      title: 'Processo pronto para abertura sem responsável.',
+      title:
+        process.type === companyOpeningProcessType
+          ? 'Processo pronto para abertura sem responsável.'
+          : 'Processo pronto para execução sem responsável.',
     });
     await repositories.businessProcesses.recordHistory(scope, processId, {
       action: 'READY_WITHOUT_RESPONSIBLE_NOTIFIED',
     });
+  }
+
+  private async finishDocumentCollection(
+    repositories: Repositories,
+    scope: { organizationId: string },
+    processId: string,
+    leadId: string,
+    processType: string,
+  ) {
+    const status = statusAfterDocumentCollection(processType);
+    await repositories.businessProcesses.update(scope, processId, { status });
+    await this.movePipelineStage(
+      repositories,
+      scope.organizationId,
+      leadId,
+      status === 'READY_FOR_OPENING' ? 'Em abertura' : 'Em andamento',
+    );
+    await this.notifyReadyWithoutResponsible(repositories, scope, processId);
   }
 
   private async movePipelineStage(

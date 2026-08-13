@@ -1,0 +1,315 @@
+/* Drawer lateral e ajuste de escala do dashboard */
+.app-shell {
+  transition: grid-template-columns 220ms ease;
+}
+
+.sidebar {
+  overflow: visible;
+  transition:
+    width 220ms ease,
+    padding 220ms ease;
+}
+
+.sidebar-collapse-toggle {
+  position: absolute;
+  z-index: 20;
+  top: 92px;
+  right: -14px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid rgba(209, 232, 221, 0.2);
+  border-radius: 50%;
+  color: #d7eee4;
+  background: #174a3b;
+  box-shadow: 0 6px 15px rgba(1, 20, 14, 0.26);
+  cursor: pointer;
+  font-size: 21px;
+  line-height: 1;
+  transition:
+    transform 150ms ease,
+    background 150ms ease;
+}
+
+.sidebar-collapse-toggle:hover {
+  background: #23654f;
+  transform: scale(1.08);
+}
+
+.app-shell.sidebar-collapsed {
+  grid-template-columns: 84px minmax(0, 1fr);
+}
+
+.sidebar-collapsed .sidebar {
+  padding-right: 12px;
+  padding-left: 12px;
+}
+
+.sidebar-collapsed .brand {
+  justify-content: center;
+  padding: 0 0 20px;
+}
+
+.sidebar-collapsed .brand > div,
+.sidebar-collapsed .organization-card > div,
+.sidebar-collapsed .profile-card > div {
+  display: none;
+}
+
+.sidebar-collapsed .brand .theme-toggle {
+  width: 28px;
+  height: 28px;
+  margin-left: 0;
+  font-size: 14px;
+}
+
+.sidebar-collapsed .organization-card,
+.sidebar-collapsed .profile-card {
+  justify-content: center;
+  padding: 10px;
+}
+
+.sidebar-collapsed .organization-card .avatar,
+.sidebar-collapsed .profile-card .avatar {
+  width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+}
+
+.sidebar-collapsed .sidebar nav {
+  gap: 7px;
+}
+
+.sidebar-collapsed .nav-item {
+  justify-content: center;
+  padding: 8px;
+  font-size: 0;
+}
+
+.sidebar-collapsed .nav-item > span {
+  width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+  font-size: 14px;
+}
+
+.sidebar-collapsed .profile-card .icon-button {
+  position: absolute;
+  right: -6px;
+  bottom: 4px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 50%;
+  color: #d7eee4;
+  background: #174a3b;
+}
+
+.sidebar-collapsed .profile-card {
+  position: relative;
+}
+
+.dashboard-topbar h1 {
+  font-size: clamp(34px, 3.8vw, 52px);
+}
+
+.dashboard-topbar > div:first-child > p:last-child {
+  font-size: 15px;
+}
+
+.dashboard-kpi {
+  min-height: 174px;
+  padding: 20px;
+}
+
+.dashboard-kpi small {
+  font-size: 12px;
+}
+
+.dashboard-kpi strong {
+  font-size: 36px;
+}
+
+.dashboard-kpi em,
+.dashboard-kpi > i {
+  font-size: 10px;
+}
+
+.analytics-card-header h2 {
+  font-size: 17px;
+}
+
+.analytics-card-header p {
+  font-size: 10px;
+}
+
+.chart-summary strong {
+  font-size: 17px;
+}
+
+/* O conteúdo do serviço tem sua própria coluna, evitando sobreposição com preço. */
+.service-setting-service {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 0.9fr);
+  align-items: start !important;
+  gap: 18px;
+}
+
+.service-setting-service .service-setting-copy {
+  min-width: 0;
+  padding: 3px 0;
+}
+
+.service-setting-service .service-setting-copy strong,
+.service-setting-service .service-setting-copy small {
+  display: block;
+}
+
+.service-setting-service .service-setting-copy small {
+  max-width: none;
+  overflow: visible;
+  line-height: 1.5;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.service-setting-service .service-price-actions {
+  width: 100%;
+  min-width: 0;
+}
+
+.service-setting-service .compact-price-form {
+  width: 100%;
+  grid-template-columns:
+    minmax(68px, 1fr) minmax(82px, 1fr) minmax(74px, 0.8fr)
+    auto;
+}
+
+@media (max-width: 900px) {
+  .service-setting-service {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .sidebar-collapse-toggle {
+    display: none;
+  }
+
+  .app-shell.sidebar-collapsed {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar-collapsed .brand,
+  .sidebar-collapsed .organization-card,
+  .sidebar-collapsed .profile-card {
+    display: none;
+  }
+
+  .sidebar-collapsed .nav-item {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  .sidebar-collapsed .nav-item > span {
+    display: none;
+  }
+}
+
+/* Controles finais de tipografia do dashboard: estes valores têm precedência. */
+.dashboard-page {
+  --dashboard-hero-size: clamp(48px, 5vw, 68px);
+  --dashboard-subtitle-size: 19px;
+  --dashboard-kpi-label-size: 16px;
+  --dashboard-kpi-value-size: 50px;
+  --dashboard-kpi-support-size: 13px;
+  --dashboard-card-title-size: 23px;
+  --dashboard-card-description-size: 14px;
+  --dashboard-chart-label-size: 12px;
+  --dashboard-body-label-size: 13px;
+  --dashboard-body-value-size: 15px;
+}
+
+.dashboard-topbar h1 {
+  font-size: var(--dashboard-hero-size);
+}
+
+.dashboard-topbar > div:first-child > p:last-child {
+  font-size: var(--dashboard-subtitle-size);
+}
+
+.dashboard-kpi small {
+  font-size: var(--dashboard-kpi-label-size);
+}
+
+.dashboard-kpi strong {
+  font-size: var(--dashboard-kpi-value-size);
+}
+
+.dashboard-kpi em,
+.dashboard-kpi > i {
+  font-size: var(--dashboard-kpi-support-size);
+}
+
+.analytics-card-header h2 {
+  font-size: var(--dashboard-card-title-size);
+}
+
+.analytics-card-header p,
+.analytics-card-header > a {
+  font-size: var(--dashboard-card-description-size);
+}
+
+.chart-scale,
+.stage-bar-column > span,
+.chart-summary small,
+.chart-legend > div,
+.chart-legend strong,
+.chart-legend small,
+.status-donut small {
+  font-size: var(--dashboard-chart-label-size);
+}
+
+.stage-bar-value,
+.chart-summary strong,
+.status-donut strong {
+  font-size: calc(var(--dashboard-body-value-size) + 6px);
+}
+
+.attention-list strong,
+.team-performance-list strong,
+.team-performance-list b,
+.operations-chart-row > strong {
+  font-size: var(--dashboard-body-value-size);
+}
+
+.attention-list small,
+.attention-list em,
+.team-performance-list small,
+.team-performance-list em,
+.operations-chart-row > span,
+.operational-stat-grid small,
+.operational-link,
+.target-pill {
+  font-size: var(--dashboard-body-label-size);
+}
+
+.attention-list b {
+  font-size: var(--dashboard-body-value-size);
+}
+
+.operational-stat-grid strong {
+  font-size: calc(var(--dashboard-kpi-value-size) - 20px);
+}
+
+@media (max-width: 720px) {
+  .dashboard-page {
+    --dashboard-hero-size: clamp(38px, 11vw, 52px);
+    --dashboard-subtitle-size: 16px;
+    --dashboard-kpi-label-size: 14px;
+    --dashboard-kpi-value-size: 42px;
+    --dashboard-card-title-size: 19px;
+  }
+}

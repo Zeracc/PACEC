@@ -42,7 +42,7 @@ export class ProcessesController {
   }
 
   @Post('leads/:leadId/processes')
-  @RequirePermissions('leads:write')
+  @RequirePermissions('leads:write', 'conversations:write')
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Param('leadId') leadId: string,

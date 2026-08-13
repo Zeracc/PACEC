@@ -4,10 +4,15 @@ Este documento descreve o comportamento implementado na branch
 `feat/whatsapp-reliability-automation`. Ele serve como referência operacional e
 como contexto para outros agentes.
 
+Ele descreve regras da automação, não a sequência de infraestrutura. Para
+subir, atualizar, diagnosticar ou parar Docker e Tunnel, use somente o
+[runbook operacional canônico](operations-runbook.md).
+
 ## Arquitetura atual
 
 ```text
-Uazapi webhook
+Uazapi webhook público /api/webhooks/whatsapp/uazapi/:instanceId/:secret
+  -> Nginx encaminha à rota interna /webhooks/whatsapp/uazapi/:instanceId/:secret
   -> API valida e normaliza
   -> ProcessedWebhookEvent (fila durável)
   -> processador ordenado por instância + contato
@@ -127,7 +132,8 @@ aplicáveis.
 
 ## Bancos e migrações
 
-Docker continua sendo a opção local para os bancos de desenvolvimento e teste:
+Docker continua sendo a opção local para os bancos de desenvolvimento e teste
+do Compose base, sem piloto Uazapi:
 
 ```bash
 bun run db:up
@@ -148,6 +154,12 @@ As migrações novas são:
 Em staging/produção, aplique `prisma migrate deploy` por meio de
 `bun run db:deploy`; não execute `migrate dev` nem hospede o banco de produção no
 Compose local.
+
+Esses comandos não iniciam o banco isolado `pacec-pilot`. No piloto, não rode
+`bun run db:deploy` ou `pilot:configure` no host: `start-pilot.ps1` aplica a
+migração pelo container correto e `-Initialize` provisiona a primeira execução.
+O Quick Tunnel e o Tunnel nomeado também devem ser iniciados pelos comandos do
+runbook.
 
 ## Variáveis relevantes
 
