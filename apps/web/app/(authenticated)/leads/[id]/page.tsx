@@ -587,17 +587,11 @@ export default function LeadDetailsPage() {
                   {sale.paymentStatus}
                 </small>
               </span>
-              {sale.payments?.[0]?.checkoutUrl &&
-                sale.payments[0].status !== 'PAID' && (
-                  <a
-                    className="secondary-button"
-                    href={sale.payments[0].checkoutUrl}
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    Abrir checkout mock
-                  </a>
-                )}
+              {sale.payments?.[0]?.status === 'PENDING' && (
+                <small className="muted">
+                  A confirmação é feita somente no checkout enviado ao cliente.
+                </small>
+              )}
             </div>
           ))}
         </article>
