@@ -14,6 +14,7 @@ import {
   type Repositories,
   withTransaction,
 } from '@pacec/database';
+import { logger } from '@pacec/logger';
 
 import type { AuthenticatedUser } from '../auth/types.js';
 import {
@@ -96,6 +97,12 @@ export function statusAfterDocumentCollection(processType: string) {
     : ('IN_PROGRESS' as const);
 }
 
+export function isProcessPaymentReleased(process: {
+  sale?: { paymentStatus: string } | null;
+}) {
+  return process.sale?.paymentStatus === 'PAID';
+}
+
 type SaleProcessInput = {
   id: string;
   leadId: string;
@@ -139,7 +146,6 @@ export class ProcessesService {
     input: {
       responsibleId?: string;
       deadlineAt?: string;
-      manualAuthorizationReason?: string;
     },
   ) {
     return withTransaction(async (repositories) => {
@@ -148,65 +154,33 @@ export class ProcessesService {
       if (!lead?.serviceId) {
         throw new BadRequestException('Lead and service are required.');
       }
-      if (
-        await repositories.businessProcesses.findActiveForLead(scope, leadId)
-      ) {
-        throw new ConflictException('Lead already has an active process.');
-      }
-      const paidSale = lead.sales.find(
-        (sale) =>
-          sale.paymentStatus === 'PAID' ||
-          sale.payments.some((payment) => payment.status === 'PAID'),
+      const paidSales = lead.sales.filter(
+        (sale) => sale.paymentStatus === 'PAID',
       );
-      const manualAuthorizationReason = input.manualAuthorizationReason?.trim();
-      if (!paidSale && !manualAuthorizationReason) {
+      if (!paidSales.length) {
         throw new ConflictException(
-          'Payment confirmation or manual authorization reason is required.',
+          'Process is locked until payment confirmation.',
         );
       }
-      if (manualAuthorizationReason && manualAuthorizationReason.length > 500) {
-        throw new BadRequestException(
-          'Manual authorization reason is too long.',
+      if (paidSales.length > 1) {
+        throw new ConflictException(
+          'Multiple paid sales require an explicit process association.',
         );
       }
+      const paidSale = paidSales[0]!;
       await this.validateResponsible(repositories, scope, input.responsibleId);
-      const process = await this.createWithChecklist(repositories, scope, {
-        leadId,
-        saleId: paidSale?.id,
-        serviceId: lead.serviceId,
-        responsibleId: input.responsibleId ?? lead.ownerId ?? undefined,
-        deadlineAt: input.deadlineAt ? this.date(input.deadlineAt) : undefined,
-      });
-      await repositories.businessProcesses.recordHistory(scope, process.id, {
-        userId: user.id,
-        action: paidSale
-          ? 'PROCESS_CREATED_AFTER_PAYMENT'
-          : 'PROCESS_MANUALLY_RELEASED',
-        after: {
-          leadId,
-          saleId: paidSale?.id,
-          reason: manualAuthorizationReason,
-        },
-      });
-      await repositories.auditLogs.record(scope, {
-        userId: user.id,
-        entityType: 'BusinessProcess',
-        entityId: process.id,
-        action: paidSale
-          ? 'PROCESS_CREATED_AFTER_PAYMENT'
-          : 'PROCESS_MANUALLY_RELEASED',
-        after: {
-          leadId,
-          saleId: paidSale?.id,
-          reason: manualAuthorizationReason,
-        },
-      });
-      await this.requestNextWithRepositories(
+      const process = await this.createForSale(
         repositories,
         user.organizationId,
-        process.id,
+        paidSale,
+        input.responsibleId ?? lead.ownerId ?? undefined,
         user.id,
       );
+      if (input.deadlineAt) {
+        await repositories.businessProcesses.update(scope, process.id, {
+          deadlineAt: this.date(input.deadlineAt),
+        });
+      }
       return process;
     });
   }
@@ -216,19 +190,76 @@ export class ProcessesService {
     organizationId: string,
     sale: SaleProcessInput,
     responsibleId?: string,
+    userId?: string,
   ) {
     const scope = { organizationId };
+    const paidSale = await repositories.sales.findById(scope, sale.id);
+    if (!paidSale || paidSale.paymentStatus !== 'PAID') {
+      throw new ConflictException(
+        'Process is locked until payment confirmation.',
+      );
+    }
     const existing = await repositories.businessProcesses.findBySale(
       scope,
       sale.id,
     );
-    if (existing) return existing;
-    const process = await this.createWithChecklist(repositories, scope, {
-      leadId: sale.leadId,
-      saleId: sale.id,
-      serviceId: sale.serviceId,
-      responsibleId,
+    if (existing) {
+      await this.requestNextWithRepositories(
+        repositories,
+        organizationId,
+        existing.id,
+        userId,
+      );
+      return existing;
+    }
+    const active = await repositories.businessProcesses.findActiveForLead(
+      scope,
+      sale.leadId,
+    );
+    let process;
+    let action = 'PROCESS_CREATED_AFTER_PAYMENT';
+    if (active) {
+      if (active.saleId && active.saleId !== sale.id) {
+        throw new ConflictException(
+          'Lead already has an active process for another sale.',
+        );
+      }
+      const linked = await repositories.businessProcesses.linkPaidSale(
+        scope,
+        active.id,
+        sale.id,
+      );
+      if (!linked.count) {
+        throw new ConflictException('Process was changed concurrently.');
+      }
+      process = { ...active, saleId: sale.id };
+      action = 'PROCESS_LINKED_AFTER_PAYMENT';
+    } else {
+      process = await this.createWithChecklist(repositories, scope, {
+        leadId: sale.leadId,
+        saleId: sale.id,
+        serviceId: sale.serviceId,
+        responsibleId,
+      });
+    }
+    await repositories.businessProcesses.recordHistory(scope, process.id, {
+      userId,
+      action,
+      after: { leadId: sale.leadId, saleId: sale.id },
     });
+    await repositories.auditLogs.record(scope, {
+      userId,
+      entityType: 'BusinessProcess',
+      entityId: process.id,
+      action,
+      after: { leadId: sale.leadId, saleId: sale.id },
+    });
+    await this.requestNextWithRepositories(
+      repositories,
+      organizationId,
+      process.id,
+      userId,
+    );
     return process;
   }
 
@@ -247,6 +278,7 @@ export class ProcessesService {
       const scope = { organizationId: user.organizationId };
       const process = await repositories.businessProcesses.findById(scope, id);
       if (!process) throw new NotFoundException('Process not found.');
+      this.assertPaymentReleased(process);
       if (
         process.type !== companyOpeningProcessType &&
         input.status &&
@@ -389,6 +421,7 @@ export class ProcessesService {
         processId,
       );
       if (!process) throw new NotFoundException('Process not found.');
+      this.assertPaymentReleased(process);
       const item = process.checklist.find(
         (candidate) => candidate.id === itemId,
       );
@@ -441,6 +474,7 @@ export class ProcessesService {
         processId,
       );
       if (!process) throw new NotFoundException('Process not found.');
+      this.assertPaymentReleased(process);
       const item = process.checklist.find(
         (candidate) => candidate.id === itemId,
       );
@@ -582,27 +616,37 @@ export class ProcessesService {
     reason: string,
   ) {
     const scope = { organizationId: input.organizationId };
-    const process = await repositories.businessProcesses.findActiveForLead(
-      scope,
-      input.leadId,
-    );
+    const activeProcess =
+      await repositories.businessProcesses.findActiveForLead(
+        scope,
+        input.leadId,
+      );
+    const process = activeProcess
+      ? await repositories.businessProcesses.findById(scope, activeProcess.id)
+      : null;
+    const releasedProcess =
+      process?.sale?.paymentStatus === 'PAID' ? process : null;
     const document = await repositories.leadDocuments.create(scope, {
       leadId: input.leadId,
       messageMediaId: input.messageMediaId,
-      processId: process?.id,
+      processId: releasedProcess?.id,
       documentType: 'Documento não associado',
       reviewNotes: reason,
       ocrStatus: 'NOT_REQUESTED',
     });
-    if (process) {
-      await repositories.businessProcesses.recordHistory(scope, process.id, {
-        action: 'UNASSOCIATED_DOCUMENT_RECEIVED',
-        after: {
-          documentId: document.id,
-          mimeType: input.mimeType,
-          reason,
+    if (releasedProcess) {
+      await repositories.businessProcesses.recordHistory(
+        scope,
+        releasedProcess.id,
+        {
+          action: 'UNASSOCIATED_DOCUMENT_RECEIVED',
+          after: {
+            documentId: document.id,
+            mimeType: input.mimeType,
+            reason,
+          },
         },
-      });
+      );
     }
     return { ...document, associated: false as const };
   }
@@ -635,6 +679,8 @@ export class ProcessesService {
         scope,
         document.processId,
       );
+      if (!currentProcess) throw new NotFoundException('Process not found.');
+      this.assertPaymentReleased(currentProcess);
       for (const conversation of currentProcess?.lead.conversations ?? []) {
         await repositories.followUps.cancelPendingForConversation(
           scope,
@@ -754,6 +800,12 @@ export class ProcessesService {
       if (!document?.processId || !document.checklistItem?.ocrEnabled) {
         throw new NotFoundException('OCR process document not found.');
       }
+      const process = await repositories.businessProcesses.findById(
+        scope,
+        document.processId,
+      );
+      if (!process) throw new NotFoundException('Process not found.');
+      this.assertPaymentReleased(process);
       if (document.status !== 'RECEIVED' || document.ocrStatus !== 'FAILED') {
         throw new ConflictException(
           'Only a failed, unreviewed OCR document can be reprocessed.',
@@ -882,6 +934,7 @@ export class ProcessesService {
       processId,
     );
     if (!process) throw new NotFoundException('Process not found.');
+    this.assertPaymentReleased(process);
     if (!activeStatuses.includes(process.status)) {
       throw new ConflictException('Closed process cannot request documents.');
     }
@@ -983,6 +1036,24 @@ export class ProcessesService {
       !(await repositories.users.findActiveById(scope, responsibleId))
     ) {
       throw new BadRequestException('Responsible user must be active.');
+    }
+  }
+
+  private assertPaymentReleased(process: {
+    id?: string;
+    saleId?: string | null;
+    sale?: { paymentStatus: string } | null;
+  }) {
+    if (!isProcessPaymentReleased(process)) {
+      logger.info('process.action.blocked', {
+        processId: process.id,
+        saleId: process.saleId,
+        paymentStatus: process.sale?.paymentStatus ?? 'MISSING',
+        reason: 'PAYMENT_NOT_CONFIRMED',
+      });
+      throw new ConflictException(
+        'Process is locked until payment confirmation.',
+      );
     }
   }
 

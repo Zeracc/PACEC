@@ -65,10 +65,35 @@ beforeAll(async () => {
       status: 'WON',
     },
   });
+  const proposal = await prisma.proposal.create({
+    data: {
+      organizationId: organization.id,
+      leadId: lead.id,
+      serviceId: service.id,
+      status: 'PAID',
+      amountInCents: 10_000,
+      firstChargeAmountInCents: 10_000,
+      billingCycle: 'ONE_TIME',
+    },
+  });
+  const sale = await prisma.sale.create({
+    data: {
+      organizationId: organization.id,
+      proposalId: proposal.id,
+      leadId: lead.id,
+      serviceId: service.id,
+      paymentStatus: 'PAID',
+      firstChargeAmountInCents: 10_000,
+      recurringAmountInCents: 0,
+      billingCycle: 'ONE_TIME',
+      paidAt: new Date(),
+    },
+  });
   const process = await prisma.businessProcess.create({
     data: {
       organizationId: organization.id,
       leadId: lead.id,
+      saleId: sale.id,
       serviceId: service.id,
       status: 'DOCUMENTS_UNDER_REVIEW',
     },

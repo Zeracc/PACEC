@@ -16,8 +16,9 @@ reunião realizada -> proposta enviada -> aceite -> cobrança
 -> revisão humana -> pronto para abertura
 ```
 
-O processo não é criado pelo simples aceite. Ele só é liberado por pagamento
-confirmado no backend ou por uma ação interna explicitamente auditada.
+O processo não é criado pelo simples aceite. Ele nasce exclusivamente após um
+pagamento confirmado no backend; não existe liberação manual que contorne essa
+regra.
 
 ## Inventário anterior e reaproveitamento
 
@@ -125,13 +126,23 @@ O provider mock gera uma referência estável a partir da chave de idempotência
 `PaymentWebhookEvent` possui unicidade por provider/evento. Uma confirmação
 repetida não cria outro processo, mensagem ou cobrança.
 
-Para demonstração há duas entradas:
+Para demonstração e integração há duas entradas, ambas convergindo para a mesma
+orquestração idempotente:
 
-- `POST /payments/:id/mock-confirm`, autenticada e auditável;
+- `POST /public/payments/mock/:reference/confirm`, acionada somente pela página
+  do checkout mock para simular o evento do gateway;
 - `POST /webhooks/payments/mock`, que exige `x-payment-signature`.
 
 Um gateway real deve implementar `PaymentProvider`, validar assinatura nativa e
-ser selecionado por configuração. O frontend nunca grava `PAID` diretamente.
+ser selecionado por configuração. O painel interno não possui ação para gravar
+`PAID` diretamente.
+
+A confirmação cria ou recupera o processo de forma idempotente e solicita o
+primeiro documento. Sem venda `PAID`, criação, avanço, revisão e reprocessamento
+de OCR ficam bloqueados. Em caso de estorno, a venda passa a `REFUNDED` e as
+ações do processo voltam a ser bloqueadas. Processos legados sem `saleId` só
+podem ser associados depois de uma confirmação de pagamento válida e quando
+existe uma única venda paga para o lead; casos ambíguos são recusados.
 
 ### Processo e checklist
 
@@ -179,14 +190,18 @@ rejeição exige motivo e pode ser solicitada novamente pelo painel.
 
 Eventos estruturados esperados nos logs:
 
-| Componente | Evento                    | Campos diagnósticos principais                   |
-| ---------- | ------------------------- | ------------------------------------------------ |
-| OCR        | `ocr.request.received`    | request, MIME, bytes, fila e execuções ativas    |
-| OCR        | `ocr.request.completed`   | duração, páginas, confiança e deduplicação       |
-| OCR        | `ocr.request.failed`      | duração e tipo interno da exceção                |
-| Worker     | `ocr.document.processing` | documento, tentativa, timeout, MIME e tamanho    |
-| Worker     | `ocr.document.extracted`  | duração, páginas, confiança e tamanho do texto   |
-| Worker     | `ocr.document.failed`     | código, tentativa, terminalidade e próximo retry |
+| Componente | Evento                      | Campos diagnósticos principais                    |
+| ---------- | --------------------------- | ------------------------------------------------- |
+| OCR        | `ocr.request.received`      | request, MIME, bytes, fila e execuções ativas     |
+| OCR        | `ocr.request.completed`     | duração, páginas, confiança e deduplicação        |
+| OCR        | `ocr.request.failed`        | duração e tipo interno da exceção                 |
+| Worker     | `ocr.document.processing`   | documento, tentativa, timeout, MIME e tamanho     |
+| Worker     | `ocr.document.extracted`    | duração, páginas, confiança e tamanho do texto    |
+| Worker     | `ocr.document.failed`       | código, tentativa, terminalidade e próximo retry  |
+| API        | `payment.process.activated` | pagamento, venda, processo e primeira confirmação |
+| API        | `payment.event.duplicate`   | pagamento, status e evento idempotente            |
+| API        | `payment.process.locked`    | pagamento, venda e motivo do bloqueio             |
+| API        | `process.action.blocked`    | processo, venda e estado do pagamento             |
 
 Os logs nunca incluem bytes, nome do arquivo, texto extraído, CPF ou CNPJ.
 Principais códigos operacionais:
@@ -239,7 +254,7 @@ POST  /proposals/:id/send
 POST  /proposals/:id/accept
 GET   /public/proposals/:token
 POST  /public/proposals/:token/accept
-POST  /payments/:id/mock-confirm
+POST  /public/payments/mock/:reference/confirm
 POST  /webhooks/payments/:provider
 
 GET   /processes
@@ -273,7 +288,8 @@ GET   /media/:id
    seguro recebido.
 5. Aceite pelo link ou painel. Confirme que existe cobrança pendente, mas ainda
    não existe processo.
-6. Clique **Confirmar pagamento mock**. Confirme que a proposta ficou paga, o
+6. Abra o checkout da cobrança e clique **Confirmar pagamento mock**. Confirme
+   que a proposta ficou paga, o
    processo foi criado uma única vez e o WhatsApp recebeu confirmação seguida
    da primeira solicitação documental.
 7. Entregue uma imagem/PDF pelo webhook mock/Uazapi com um único item solicitado.
