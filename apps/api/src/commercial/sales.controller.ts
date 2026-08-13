@@ -77,17 +77,6 @@ export class SalesController {
     return this.sales.rejectPublicProposal(token, input.reason);
   }
 
-  @Patch('sales/:id/payment')
-  @RequirePermissions('leads:write')
-  updatePayment(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-    @Body()
-    input: { paymentStatus?: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED' },
-  ) {
-    return this.sales.updatePayment(user, id, input.paymentStatus);
-  }
-
   @Post('leads/:leadId/documents')
   @RequirePermissions('leads:write')
   attachDocument(

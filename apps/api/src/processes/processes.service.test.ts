@@ -2,12 +2,26 @@ import type { Repositories } from '@pacec/database';
 import { describe, expect, mock, test } from 'bun:test';
 
 import {
+  isProcessPaymentReleased,
   isValidProcessTransition,
   ProcessesService,
   statusAfterDocumentCollection,
 } from './processes.service.js';
 
 describe('business process transitions', () => {
+  test('keeps processes locked without a paid sale', () => {
+    expect(isProcessPaymentReleased({ sale: null })).toBe(false);
+    expect(
+      isProcessPaymentReleased({ sale: { paymentStatus: 'PENDING' } }),
+    ).toBe(false);
+    expect(
+      isProcessPaymentReleased({ sale: { paymentStatus: 'REFUNDED' } }),
+    ).toBe(false);
+    expect(isProcessPaymentReleased({ sale: { paymentStatus: 'PAID' } })).toBe(
+      true,
+    );
+  });
+
   test('allows the expected operational progression', () => {
     expect(isValidProcessTransition('DOCUMENTS_PENDING', 'IN_PROGRESS')).toBe(
       true,
@@ -97,6 +111,10 @@ describe('inbound document association', () => {
       businessProcesses: {
         findRequestedItemForLead: async () => [{ id: 'one' }, { id: 'two' }],
         findActiveForLead: async () => ({ id: 'process-id' }),
+        findById: async () => ({
+          id: 'process-id',
+          sale: { paymentStatus: 'PAID' },
+        }),
         recordHistory: mock(async () => ({ id: 'history-id' })),
       },
       leadDocuments: { create },
@@ -114,5 +132,44 @@ describe('inbound document association', () => {
 
     expect(document).toMatchObject({ id: 'document-id', associated: false });
     expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith(
+      { organizationId: 'organization-id' },
+      expect.objectContaining({ processId: 'process-id' }),
+    );
+  });
+
+  test('does not attach ambiguous media to an unpaid legacy process', async () => {
+    const create = mock(
+      async (_scope: unknown, data: Record<string, unknown>) => ({
+        id: 'document-id',
+        ...data,
+      }),
+    );
+    const repositories = {
+      businessProcesses: {
+        findRequestedItemForLead: async () => [],
+        findActiveForLead: async () => ({ id: 'legacy-process-id' }),
+        findById: async () => ({ id: 'legacy-process-id', sale: null }),
+        recordHistory: mock(async () => ({ id: 'history-id' })),
+      },
+      leadDocuments: { create },
+    } as unknown as Repositories;
+
+    const document = await new ProcessesService().associateInboundMedia(
+      repositories,
+      {
+        organizationId: 'organization-id',
+        leadId: 'lead-id',
+        messageMediaId: 'media-id',
+        mimeType: 'image/jpeg',
+      },
+    );
+
+    expect(document).toMatchObject({ associated: false });
+    expect(create).toHaveBeenCalledWith(
+      { organizationId: 'organization-id' },
+      expect.objectContaining({ processId: undefined }),
+    );
+    expect(repositories.businessProcesses.recordHistory).not.toHaveBeenCalled();
   });
 });

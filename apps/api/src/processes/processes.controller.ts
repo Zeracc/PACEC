@@ -50,7 +50,6 @@ export class ProcessesController {
     input: {
       responsibleId?: string;
       deadlineAt?: string;
-      manualAuthorizationReason?: string;
     },
   ) {
     return this.processes.createForLead(user, leadId, input);

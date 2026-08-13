@@ -159,26 +159,11 @@ export default function LeadDetailsPage() {
   }
 
   async function startOpeningProcess() {
-    const hasPaidSale = lead?.sales?.some(
-      (sale) =>
-        sale.paymentStatus === 'PAID' ||
-        sale.payments?.some((payment) => payment.status === 'PAID'),
-    );
-    const manualAuthorizationReason = hasPaidSale
-      ? undefined
-      : window.prompt('Informe o motivo da liberação manual autorizada:');
-    if (!hasPaidSale && !manualAuthorizationReason?.trim()) return;
-    await mutate(`/leads/${id}/processes`, 'POST', {
-      manualAuthorizationReason,
-    });
+    await mutate(`/leads/${id}/processes`, 'POST');
   }
 
   async function requestNextDocument(processId: string) {
     await mutate(`/processes/${processId}/request-next-document`, 'POST');
-  }
-
-  async function markPaymentPaid(paymentId: string) {
-    await mutate(`/payments/${paymentId}/mock-confirm`, 'POST');
   }
 
   async function attachDocument(event: FormEvent<HTMLFormElement>) {
@@ -265,14 +250,7 @@ export default function LeadDetailsPage() {
   const activeProcess = lead.businessProcesses?.find(
     (process) => !['COMPLETED', 'CANCELED'].includes(process.status),
   );
-  const hasPaidSale = lead.sales?.some(
-    (sale) =>
-      sale.paymentStatus === 'PAID' ||
-      sale.payments?.some((payment) => payment.status === 'PAID'),
-  );
-  const canStartOpening =
-    hasPaidSale ||
-    ['Documentos pendentes', 'Em abertura'].includes(lead.pipelineStage.name);
+  const hasPaidSale = lead.sales?.some((sale) => sale.paymentStatus === 'PAID');
   const meetingCompleted =
     lead.pipelineStage.name === 'Reunião realizada' ||
     lead.appointments?.some(
@@ -391,18 +369,20 @@ export default function LeadDetailsPage() {
                 </button>
               </>
             )}
-            {canWrite && canStartOpening && !activeProcess && (
-              <button
-                className="secondary-button"
-                onClick={() => void startOpeningProcess()}
-                type="button"
-              >
-                {hasPaidSale
-                  ? 'Criar processo e solicitar documentos'
-                  : 'Iniciar processo manualmente'}
-              </button>
-            )}
-            {canWrite && canStartOpening && activeProcess && (
+            {canWrite &&
+              hasPaidSale &&
+              (!activeProcess || !activeProcess.saleId) && (
+                <button
+                  className="secondary-button"
+                  onClick={() => void startOpeningProcess()}
+                  type="button"
+                >
+                  {activeProcess
+                    ? 'Associar pagamento ao processo'
+                    : 'Recuperar processo pago'}
+                </button>
+              )}
+            {canWrite && activeProcess?.saleId && (
               <button
                 className="secondary-button"
                 onClick={() => void requestNextDocument(activeProcess.id)}
@@ -414,8 +394,8 @@ export default function LeadDetailsPage() {
           </div>
           <p className="muted section-gap">
             Após concluir a reunião, crie e envie a proposta abaixo. O aceite
-            gera uma cobrança; o processo é liberado após confirmação do
-            pagamento ou por liberação manual auditada.
+            gera uma cobrança; somente a confirmação do pagamento cria o
+            processo e solicita o primeiro documento automaticamente.
           </p>
         </article>
         <article className="panel">
@@ -607,16 +587,16 @@ export default function LeadDetailsPage() {
                   {sale.paymentStatus}
                 </small>
               </span>
-              {canWrite &&
-                sale.payments?.[0] &&
+              {sale.payments?.[0]?.checkoutUrl &&
                 sale.payments[0].status !== 'PAID' && (
-                  <button
-                    className="primary-button"
-                    onClick={() => void markPaymentPaid(sale.payments![0]!.id)}
-                    type="button"
+                  <a
+                    className="secondary-button"
+                    href={sale.payments[0].checkoutUrl}
+                    rel="noreferrer"
+                    target="_blank"
                   >
-                    Confirmar pagamento mock
-                  </button>
+                    Abrir checkout mock
+                  </a>
                 )}
             </div>
           ))}

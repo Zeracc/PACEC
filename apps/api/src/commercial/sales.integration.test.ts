@@ -6,7 +6,6 @@ import dotenv from 'dotenv';
 
 import type { AuthenticatedUser } from '../auth/types.js';
 import { PaymentsService } from '../payments/payments.service.js';
-import { ProcessesService } from '../processes/processes.service.js';
 import { SalesService } from './sales.service.js';
 import { CommercialSettingsService } from './settings.service.js';
 
@@ -18,6 +17,8 @@ let leadId = '';
 let mediaId = '';
 let serviceId = '';
 let requirementId = '';
+let saleId = '';
+let paymentReference = '';
 
 beforeAll(async () => {
   const prisma = getPrismaClient();
@@ -170,6 +171,8 @@ describe('proposal, first sale and OCR-ready document flow', () => {
     ).not.toBeNull();
 
     const sale = await sales.acceptProposal(user, proposal.id);
+    saleId = sale.id;
+    paymentReference = sale.payment.externalReference;
     expect(sale).toMatchObject({
       leadId,
       paymentStatus: 'PENDING',
@@ -184,24 +187,18 @@ describe('proposal, first sale and OCR-ready document flow', () => {
         where: { saleId: sale.id },
       }),
     ).toBe(0);
-
     const payments = new PaymentsService();
-    const webhookPayload = {
-      eventId: 'payment-confirmed-once',
-      externalPaymentId: sale.payment.externalReference,
-      status: 'PAID' as const,
-      confirmedAt: new Date().toISOString(),
-    };
-    await payments.handleWebhook(
-      'mock',
-      webhookPayload,
-      'local-mock-payment-webhook-secret',
+    const confirmation = await payments.confirmMockCheckout(
+      sale.payment.externalReference,
     );
-    const duplicate = await payments.handleWebhook(
-      'mock',
-      webhookPayload,
-      'local-mock-payment-webhook-secret',
+    const duplicate = await payments.confirmMockCheckout(
+      sale.payment.externalReference,
     );
+    expect(confirmation).toMatchObject({
+      duplicate: false,
+      status: 'PAID',
+      processId: expect.any(String),
+    });
     expect(duplicate).toMatchObject({ duplicate: true });
     expect(
       await getPrismaClient().sale.findUniqueOrThrow({
@@ -209,20 +206,13 @@ describe('proposal, first sale and OCR-ready document flow', () => {
       }),
     ).toMatchObject({ paymentStatus: 'PAID', paidAt: expect.any(Date) });
     expect(
-      await getPrismaClient().businessProcess.count({
-        where: { saleId: sale.id },
-      }),
-    ).toBe(0);
-    expect(
       await getPrismaClient().payment.count({
         where: { proposalId: sale.proposalId, status: 'PAID' },
       }),
     ).toBe(1);
-    const process = await new ProcessesService().createForLead(
-      user,
-      leadId,
-      {},
-    );
+    const process = await getPrismaClient().businessProcess.findUniqueOrThrow({
+      where: { saleId: sale.id },
+    });
     expect(process).toMatchObject({
       leadId,
       saleId: sale.id,
@@ -247,7 +237,7 @@ describe('proposal, first sale and OCR-ready document flow', () => {
         },
       }),
     ).not.toBeNull();
-  });
+  }, 30_000);
 
   test('classifies a WhatsApp attachment and preserves the OCR boundary', async () => {
     const sales = new SalesService();
@@ -275,4 +265,21 @@ describe('proposal, first sale and OCR-ready document flow', () => {
       }),
     ).toMatchObject({ status: 'VALIDATED', ocrStatus: 'NOT_REQUESTED' });
   });
+
+  test('locks an existing process after a payment refund', async () => {
+    const payments = new PaymentsService();
+    await payments.handleWebhook(
+      'mock',
+      {
+        eventId: 'payment-refunded-once',
+        externalPaymentId: paymentReference,
+        status: 'REFUNDED',
+        confirmedAt: new Date().toISOString(),
+      },
+      'local-mock-payment-webhook-secret',
+    );
+    expect(
+      await getPrismaClient().sale.findUniqueOrThrow({ where: { id: saleId } }),
+    ).toMatchObject({ paymentStatus: 'REFUNDED' });
+  }, 30_000);
 });

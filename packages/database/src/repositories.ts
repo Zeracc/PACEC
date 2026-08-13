@@ -1178,6 +1178,13 @@ export class BusinessProcessRepository {
     });
   }
 
+  linkPaidSale(scope: OrganizationScope, id: string, saleId: string) {
+    return this.client.businessProcess.updateMany({
+      where: { id, organizationId: scope.organizationId, saleId: null },
+      data: { saleId, lastActivityAt: new Date() },
+    });
+  }
+
   createWithChecklist(
     scope: OrganizationScope,
     data: {
@@ -1260,6 +1267,7 @@ export class BusinessProcessRepository {
         process: {
           leadId,
           status: { notIn: ['COMPLETED', 'CANCELED'] },
+          sale: { paymentStatus: 'PAID' },
         },
       },
       include: { process: true, requirement: true },
@@ -1847,6 +1855,7 @@ export class LeadRepository {
         },
         businessProcesses: {
           include: {
+            sale: true,
             responsible: { select: { id: true, name: true, email: true } },
             checklist: { orderBy: { position: 'asc' } },
           },

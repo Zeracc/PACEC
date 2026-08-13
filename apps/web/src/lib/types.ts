@@ -246,6 +246,7 @@ export type LeadDocument = {
 export type BusinessProcess = {
   id: string;
   leadId: string;
+  saleId?: string | null;
   type: string;
   status:
     | 'DOCUMENTS_PENDING'

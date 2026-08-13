@@ -62,7 +62,8 @@ const processHistoryActionLabels: Record<string, string> = {
   BUSINESS_PROCESS_CREATED: 'Processo operacional criado',
   PROCESS_CREATED_AFTER_PAYMENT:
     'Processo criado após a confirmação do pagamento',
-  PROCESS_MANUALLY_RELEASED: 'Processo liberado manualmente',
+  PROCESS_LINKED_AFTER_PAYMENT:
+    'Pagamento confirmado e associado ao processo legado',
   PROCESS_UPDATED: 'Processo atualizado',
   DOCUMENT_REQUESTED: 'Documento solicitado',
   DOCUMENT_REQUESTED_AGAIN: 'Documento solicitado novamente',
