@@ -165,8 +165,43 @@ rejeição exige motivo e pode ser solicitada novamente pelo painel.
 - Nenhuma mídia real é versionada; `.data/` está no `.gitignore`.
 - OCR roda pela outbox. O mock sugere schemas para RG/CNH e comprovante de
   endereço com confiança zero e `requiresHumanReview=true`.
+- O PaddleOCR executa uma inferência por vez fora do event loop. Requisições
+  simultâneas do mesmo documento compartilham a execução em andamento, e
+  `/health` continua respondendo com os contadores `active` e `queued`.
+- O timeout padrão do worker é de dez minutos para comportar PDFs de até dez
+  páginas em CPU. Falhas recuperáveis usam backoff específico do OCR, iniciado
+  em 60 segundos, antes de chegar a `DEAD_LETTER`.
+- Um OCR em `FAILED` pode ser reenfileirado no detalhe do processo. A operação
+  aceita apenas documento não revisado, reaproveita o job terminal e registra
+  histórico e auditoria `OCR_REQUEUED`.
 - Dados extraídos não atualizam cadastros. Após a primeira revisão, outra
   revisão não pode sobrescrever os dados aprovados.
+
+Eventos estruturados esperados nos logs:
+
+| Componente | Evento                    | Campos diagnósticos principais                   |
+| ---------- | ------------------------- | ------------------------------------------------ |
+| OCR        | `ocr.request.received`    | request, MIME, bytes, fila e execuções ativas    |
+| OCR        | `ocr.request.completed`   | duração, páginas, confiança e deduplicação       |
+| OCR        | `ocr.request.failed`      | duração e tipo interno da exceção                |
+| Worker     | `ocr.document.processing` | documento, tentativa, timeout, MIME e tamanho    |
+| Worker     | `ocr.document.extracted`  | duração, páginas, confiança e tamanho do texto   |
+| Worker     | `ocr.document.failed`     | código, tentativa, terminalidade e próximo retry |
+
+Os logs nunca incluem bytes, nome do arquivo, texto extraído, CPF ou CNPJ.
+Principais códigos operacionais:
+
+| Código                       | Retry | Significado                                  |
+| ---------------------------- | ----- | -------------------------------------------- |
+| `PADDLEOCR_TIMEOUT`          | sim   | inferência ultrapassou o timeout do worker   |
+| `PADDLEOCR_UNAVAILABLE`      | sim   | conexão com o serviço OCR falhou             |
+| `PADDLEOCR_HTTP_408/429/5xx` | sim   | serviço respondeu com falha transitória      |
+| `PADDLEOCR_HTTP_4xx`         | não   | requisição ou arquivo rejeitado pelo serviço |
+| `OCR_STORAGE_UNAVAILABLE`    | sim   | objeto privado não pôde ser lido             |
+| `OCR_STORAGE_BODY_MISSING`   | sim   | R2 respondeu sem corpo                       |
+| `OCR_INVALID_STORAGE_KEY`    | não   | chave tentou sair da raiz privada            |
+| `OCR_MEDIA_NOT_READY`        | sim   | download/storage ainda não concluiu          |
+| `OCR_PROVIDER_DISABLED`      | não   | OCR foi desativado por configuração          |
 
 ## Configuração
 
@@ -183,6 +218,7 @@ LOCAL_STORAGE_PATH=.data/documents
 MEDIA_MAX_SIZE_BYTES=10485760
 
 OCR_PROVIDER=mock
+PADDLEOCR_TIMEOUT_MS=600000
 ```
 
 Para R2, use `STORAGE_PROVIDER=r2` e configure `R2_ENDPOINT`,
@@ -215,6 +251,7 @@ PATCH /processes/:processId/checklist/:itemId
 POST  /processes/:processId/checklist/:itemId/request-again
 GET   /documents/unassociated
 PATCH /lead-documents/:id/ocr-review
+POST  /lead-documents/:id/ocr-retry
 GET   /media/:id
 ```
 

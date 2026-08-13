@@ -156,7 +156,10 @@ export class PaddleOcrProvider implements OcrProvider {
         `${this.options.apiUrl.replace(/\/$/, '')}/v1/ocr`,
         {
           method: 'POST',
-          headers: { authorization: `Bearer ${this.options.apiToken}` },
+          headers: {
+            authorization: `Bearer ${this.options.apiToken}`,
+            'x-ocr-request-id': input.documentId,
+          },
           body: form,
           signal: AbortSignal.timeout(this.options.timeoutMs),
         },
@@ -167,7 +170,9 @@ export class PaddleOcrProvider implements OcrProvider {
       if (!response.ok) {
         throw new OcrProviderError(
           'PaddleOCR could not process the document.',
-          response.status >= 500 || response.status === 429,
+          response.status >= 500 ||
+            response.status === 408 ||
+            response.status === 429,
           `PADDLEOCR_HTTP_${response.status}`,
         );
       }
@@ -192,6 +197,13 @@ export class PaddleOcrProvider implements OcrProvider {
       };
     } catch (error) {
       if (error instanceof OcrProviderError) throw error;
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        throw new OcrProviderError(
+          `PaddleOCR exceeded the ${this.options.timeoutMs}ms processing timeout.`,
+          true,
+          'PADDLEOCR_TIMEOUT',
+        );
+      }
       throw new OcrProviderError(
         'PaddleOCR service is unavailable.',
         true,

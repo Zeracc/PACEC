@@ -11,6 +11,10 @@ dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 
 let organizationId = '';
+let leadId = '';
+let processId = '';
+let conversationId = '';
+let whatsappInstanceId = '';
 
 const mockEnvironment = {
   NODE_ENV: 'development',
@@ -58,6 +62,7 @@ beforeAll(async () => {
       status: 'WON',
     },
   });
+  leadId = lead.id;
   const process = await prisma.businessProcess.create({
     data: {
       organizationId,
@@ -66,6 +71,7 @@ beforeAll(async () => {
       status: 'DOCUMENTS_UNDER_REVIEW',
     },
   });
+  processId = process.id;
   const instance = await prisma.whatsAppInstance.create({
     data: {
       organizationId,
@@ -74,6 +80,7 @@ beforeAll(async () => {
       displayName: 'OCR instance',
     },
   });
+  whatsappInstanceId = instance.id;
   const conversation = await prisma.conversation.create({
     data: {
       organizationId,
@@ -82,6 +89,7 @@ beforeAll(async () => {
       whatsappInstanceId: instance.id,
     },
   });
+  conversationId = conversation.id;
   const cases = [
     ['Contrato social', 'application/pdf'],
     ['Nota fiscal de serviço', 'image/png'],
@@ -180,5 +188,171 @@ describe('OCR outbox processor', () => {
         requiresHumanReview: true,
       },
     });
+  });
+
+  test('dead-letters a terminal OCR failure and records its diagnostic code', async () => {
+    const prisma = getPrismaClient();
+    const checklistItem = await prisma.processChecklistItem.create({
+      data: {
+        organizationId,
+        processId,
+        code: 'ocr_terminal_failure',
+        name: 'Documento com falha',
+        ocrEnabled: true,
+        status: 'UNDER_REVIEW',
+      },
+    });
+    const message = await prisma.message.create({
+      data: {
+        organizationId,
+        conversationId,
+        whatsappInstanceId,
+        direction: 'INBOUND',
+        type: 'DOCUMENT',
+        status: 'DELIVERED',
+      },
+    });
+    const media = await prisma.messageMedia.create({
+      data: {
+        organizationId,
+        messageId: message.id,
+        providerMediaId: `terminal-${message.id}`,
+        storageKey: `${organizationId}/${message.id}`,
+        status: 'AVAILABLE',
+        mimeType: 'application/pdf',
+        sizeBytes: 182_160,
+      },
+    });
+    const document = await prisma.leadDocument.create({
+      data: {
+        organizationId,
+        leadId,
+        processId,
+        checklistItemId: checklistItem.id,
+        messageMediaId: media.id,
+        documentType: checklistItem.name,
+        ocrStatus: 'PENDING',
+      },
+    });
+    const job = await prisma.outboxMessage.create({
+      data: {
+        organizationId,
+        type: 'OCR_PROCESS',
+        maxAttempts: 1,
+        payload: { organizationId, documentId: document.id },
+      },
+    });
+
+    await new OutboxProcessor(
+      { ...mockEnvironment, OCR_PROVIDER: 'disabled' },
+      'ocr-terminal-integration',
+    ).tick();
+
+    const [failedDocument, deadLetter, history] = await Promise.all([
+      prisma.leadDocument.findUniqueOrThrow({ where: { id: document.id } }),
+      prisma.outboxMessage.findUniqueOrThrow({ where: { id: job.id } }),
+      prisma.businessProcessHistory.findFirstOrThrow({
+        where: {
+          organizationId,
+          processId,
+          action: 'OCR_FAILED',
+          after: { path: ['documentId'], equals: document.id },
+        },
+      }),
+    ]);
+    expect(failedDocument).toMatchObject({
+      ocrStatus: 'FAILED',
+      ocrProvider: 'disabled',
+    });
+    expect(deadLetter).toMatchObject({
+      status: 'DEAD_LETTER',
+      attempts: 1,
+      lastError: 'OCR provider is disabled.',
+    });
+    expect(history.after).toMatchObject({
+      documentId: document.id,
+      errorCode: 'OCR_PROVIDER_DISABLED',
+      attempts: 1,
+    });
+  });
+
+  test('uses the OCR backoff and preserves a retryable storage failure', async () => {
+    const prisma = getPrismaClient();
+    const checklistItem = await prisma.processChecklistItem.create({
+      data: {
+        organizationId,
+        processId,
+        code: 'ocr_storage_retry',
+        name: 'Documento ausente no storage',
+        ocrEnabled: true,
+        status: 'UNDER_REVIEW',
+      },
+    });
+    const message = await prisma.message.create({
+      data: {
+        organizationId,
+        conversationId,
+        whatsappInstanceId,
+        direction: 'INBOUND',
+        type: 'DOCUMENT',
+        status: 'DELIVERED',
+      },
+    });
+    const media = await prisma.messageMedia.create({
+      data: {
+        organizationId,
+        messageId: message.id,
+        providerMediaId: `missing-${message.id}`,
+        storageKey: `${organizationId}/missing-${message.id}.pdf`,
+        status: 'AVAILABLE',
+        mimeType: 'application/pdf',
+      },
+    });
+    const document = await prisma.leadDocument.create({
+      data: {
+        organizationId,
+        leadId,
+        processId,
+        checklistItemId: checklistItem.id,
+        messageMediaId: media.id,
+        documentType: checklistItem.name,
+        ocrStatus: 'PENDING',
+      },
+    });
+    const job = await prisma.outboxMessage.create({
+      data: {
+        organizationId,
+        type: 'OCR_PROCESS',
+        payload: { organizationId, documentId: document.id },
+      },
+    });
+    const before = Date.now();
+
+    await new OutboxProcessor(
+      {
+        ...mockEnvironment,
+        OCR_PROVIDER: 'paddleocr',
+        PADDLEOCR_API_URL: 'http://ocr:8088',
+        PADDLEOCR_API_TOKEN: 'integration-token-with-at-least-24-chars',
+      },
+      'ocr-storage-retry-integration',
+    ).tick();
+
+    const [pendingDocument, failedJob] = await Promise.all([
+      prisma.leadDocument.findUniqueOrThrow({ where: { id: document.id } }),
+      prisma.outboxMessage.findUniqueOrThrow({ where: { id: job.id } }),
+    ]);
+    expect(pendingDocument.ocrStatus).toBe('PENDING');
+    expect(failedJob).toMatchObject({
+      status: 'FAILED',
+      attempts: 1,
+      lastError: 'OCR document could not be read from private storage.',
+    });
+    expect(failedJob.availableAt.getTime()).toBeGreaterThanOrEqual(
+      before + 55_000,
+    );
+    expect(failedJob.availableAt.getTime()).toBeLessThanOrEqual(
+      Date.now() + 65_000,
+    );
   });
 });

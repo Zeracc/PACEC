@@ -10,7 +10,7 @@
     "lint": "eslint src",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:integration": "bun test src/*.integration.test.ts",
-    "test:ocr": "bun test src/ocr.provider.test.ts"
+    "test:ocr": "bun test src/ocr.provider.test.ts src/document-reader.test.ts"
   },
   "dependencies": {
     "@pacec/config": "workspace:*",

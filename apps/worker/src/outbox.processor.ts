@@ -23,7 +23,7 @@ import {
 import { z } from 'zod';
 
 import type { WorkerEnvironment } from './config/env.js';
-import { DocumentReader } from './document-reader.js';
+import { DocumentReader, DocumentReaderError } from './document-reader.js';
 import {
   MockOcrProvider,
   OcrProviderError,
@@ -126,6 +126,7 @@ export class OutboxProcessor {
     maxAttempts: number;
   }) {
     const repositories = createRepositories(getPrismaClient());
+    const startedAt = Date.now();
     let qualityInstanceId: string | null = null;
     let qualityProbe = false;
     try {
@@ -228,27 +229,43 @@ export class OutboxProcessor {
         item.maxAttempts,
         failure.message,
         failure.retryable,
+        item.type === 'OCR_PROCESS' ? 30_000 : undefined,
       );
       const terminal = !failure.retryable || item.attempts >= item.maxAttempts;
-      if (terminal) {
-        await this.notifier?.alert('worker.job.terminal_failure', {
-          organizationId: item.organizationId,
-          jobType: item.type,
-          errorCode: failure.code,
-        });
-      }
+      const scope = { organizationId: item.organizationId };
+      let ocrDocumentId: string | undefined;
       if (item.type === 'OCR_PROCESS') {
         const payload = ocrPayloadSchema.safeParse(item.payload);
         if (payload.success) {
+          ocrDocumentId = payload.data.documentId;
           if (terminal) {
+            const document = await repositories.leadDocuments.findById(
+              scope,
+              payload.data.documentId,
+            );
             await repositories.leadDocuments.failOcr(
-              { organizationId: item.organizationId },
+              scope,
               payload.data.documentId,
               this.environment.OCR_PROVIDER,
             );
+            if (document?.processId) {
+              await repositories.businessProcesses.recordHistory(
+                scope,
+                document.processId,
+                {
+                  action: 'OCR_FAILED',
+                  after: {
+                    documentId: document.id,
+                    provider: this.environment.OCR_PROVIDER,
+                    errorCode: failure.code,
+                    attempts: item.attempts,
+                  },
+                },
+              );
+            }
           } else {
             await repositories.leadDocuments.resetOcrPending(
-              { organizationId: item.organizationId },
+              scope,
               payload.data.documentId,
             );
           }
@@ -277,14 +294,39 @@ export class OutboxProcessor {
           failure.code,
         );
       }
-      logger.error('outbox.message.failed', {
-        organizationId: item.organizationId,
-        messageId: item.messageId,
-        provider: this.environment.WHATSAPP_PROVIDER,
-        attempts: item.attempts,
-        retryable: failure.retryable,
-        errorCode: failure.code,
-      });
+      if (item.type === 'OCR_PROCESS') {
+        logger.error('ocr.document.failed', {
+          organizationId: item.organizationId,
+          documentId: ocrDocumentId,
+          provider: this.environment.OCR_PROVIDER,
+          attempts: item.attempts,
+          maxAttempts: item.maxAttempts,
+          retryable: failure.retryable,
+          terminal,
+          errorCode: failure.code,
+          durationMs: Date.now() - startedAt,
+          nextRetryDelayMs: terminal
+            ? null
+            : Math.min(60 * 60_000, 30_000 * 2 ** item.attempts),
+        });
+      } else {
+        logger.error('outbox.message.failed', {
+          organizationId: item.organizationId,
+          messageId: item.messageId,
+          provider: this.environment.WHATSAPP_PROVIDER,
+          attempts: item.attempts,
+          retryable: failure.retryable,
+          errorCode: failure.code,
+          durationMs: Date.now() - startedAt,
+        });
+      }
+      if (terminal) {
+        await this.alertTerminalFailure(
+          item.organizationId,
+          item.type,
+          failure.code,
+        );
+      }
     }
   }
 
@@ -292,6 +334,8 @@ export class OutboxProcessor {
     id: string;
     organizationId: string;
     payload: unknown;
+    attempts: number;
+    maxAttempts: number;
   }) {
     const payload = ocrPayloadSchema.parse(item.payload);
     if (payload.organizationId !== item.organizationId) {
@@ -367,6 +411,17 @@ export class OutboxProcessor {
             document.messageMedia.storageKey,
           )
         : undefined;
+    const startedAt = Date.now();
+    logger.info('ocr.document.processing', {
+      organizationId: item.organizationId,
+      documentId: document.id,
+      provider: this.environment.OCR_PROVIDER,
+      mimeType: document.messageMedia.mimeType,
+      sizeBytes: document.messageMedia.sizeBytes,
+      attempts: item.attempts,
+      maxAttempts: item.maxAttempts,
+      timeoutMs: this.environment.PADDLEOCR_TIMEOUT_MS,
+    });
     const extracted = await provider.process({
       organizationId: item.organizationId,
       documentId: document.id,
@@ -413,7 +468,35 @@ export class OutboxProcessor {
       organizationId: item.organizationId,
       documentId: document.id,
       provider: extracted.provider,
+      attempts: item.attempts,
+      durationMs: Date.now() - startedAt,
+      confidence: extracted.confidence,
+      pages:
+        typeof extracted.fields.pages === 'number'
+          ? extracted.fields.pages
+          : undefined,
+      textLength: extracted.text?.length ?? 0,
     });
+  }
+
+  private async alertTerminalFailure(
+    organizationId: string,
+    jobType: string,
+    errorCode: string,
+  ) {
+    try {
+      await this.notifier?.alert('worker.job.terminal_failure', {
+        organizationId,
+        jobType,
+        errorCode,
+      });
+    } catch {
+      logger.error('worker.alert.failed', {
+        organizationId,
+        jobType,
+        errorCode,
+      });
+    }
   }
 
   private parseOutboundPayload(
@@ -669,6 +752,9 @@ export class OutboxProcessor {
   private normalizeError(error: unknown): DeliveryError {
     if (error instanceof DeliveryError) return error;
     if (error instanceof OcrProviderError) {
+      return new DeliveryError(error.message, error.retryable, error.code);
+    }
+    if (error instanceof DocumentReaderError) {
       return new DeliveryError(error.message, error.retryable, error.code);
     }
     if (error instanceof z.ZodError) {

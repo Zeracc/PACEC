@@ -405,6 +405,23 @@ docker compose --env-file .env -p pacec-pilot `
   --profile full --profile ocr logs --tail 200 postgres redis api worker web proxy
 ```
 
+Para diagnosticar OCR sem exibir o documento ou o texto reconhecido:
+
+```powershell
+docker exec pacec-pilot-ocr-1 python -c "import json,urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8088/health')))"
+docker logs --since 30m pacec-pilot-worker-1 2>&1 | Select-String 'ocr.document'
+docker logs --since 30m pacec-pilot-ocr-1 2>&1 | Select-String 'ocr.request'
+```
+
+Durante uma inferência normal, `/health` permanece `status: ok`, com `active: 1`.
+`queued` maior que zero indica outro documento aguardando a inferência atual.
+`PADDLEOCR_TIMEOUT` significa que o limite do worker foi ultrapassado;
+`PADDLEOCR_UNAVAILABLE` indica falha de conexão. Não trate as mensagens internas
+`ReduceMeanCheckIfOneDNNSupport` como loop: confirme pelos eventos estruturados,
+pela duração e pelos contadores. Depois de corrigir a causa, use
+**Reprocessar OCR** no detalhe do processo; reiniciar containers sozinho não
+retira um job de `DEAD_LETTER`.
+
 ### 2. Quick Tunnel
 
 Leia o estado da última tentativa:

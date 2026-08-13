@@ -744,6 +744,71 @@ export class ProcessesService {
     });
   }
 
+  retryOcr(user: AuthenticatedUser, documentId: string) {
+    return withTransaction(async (repositories) => {
+      const scope = { organizationId: user.organizationId };
+      const document = await repositories.leadDocuments.findById(
+        scope,
+        documentId,
+      );
+      if (!document?.processId || !document.checklistItem?.ocrEnabled) {
+        throw new NotFoundException('OCR process document not found.');
+      }
+      if (document.status !== 'RECEIVED' || document.ocrStatus !== 'FAILED') {
+        throw new ConflictException(
+          'Only a failed, unreviewed OCR document can be reprocessed.',
+        );
+      }
+      if (
+        !document.messageMedia ||
+        document.messageMedia.status !== 'AVAILABLE' ||
+        !document.messageMedia.storageKey
+      ) {
+        throw new ConflictException('OCR document media is not available.');
+      }
+      const failedJob = await repositories.outbox.findDeadLetterOcrForDocument(
+        scope,
+        documentId,
+      );
+      const reset = await repositories.leadDocuments.retryFailedOcr(
+        scope,
+        documentId,
+      );
+      if (!reset.count) {
+        throw new ConflictException('OCR document was changed concurrently.');
+      }
+      if (failedJob) {
+        const requeued = await repositories.outbox.requeue(scope, failedJob.id);
+        if (!requeued.count) {
+          throw new ConflictException('OCR job was changed concurrently.');
+        }
+      } else {
+        await repositories.outbox.enqueue(scope, {
+          type: 'OCR_PROCESS',
+          payload: { organizationId: user.organizationId, documentId },
+        });
+      }
+      await repositories.businessProcesses.recordHistory(
+        scope,
+        document.processId,
+        {
+          userId: user.id,
+          action: 'OCR_REQUEUED',
+          after: { documentId, previousJobId: failedJob?.id },
+        },
+      );
+      await repositories.auditLogs.record(scope, {
+        userId: user.id,
+        entityType: 'LeadDocument',
+        entityId: documentId,
+        action: 'OCR_REQUEUED',
+        before: { ocrStatus: 'FAILED' },
+        after: { ocrStatus: 'PENDING', previousJobId: failedJob?.id },
+      });
+      return { requeued: true };
+    });
+  }
+
   private async createWithChecklist(
     repositories: Repositories,
     scope: { organizationId: string },

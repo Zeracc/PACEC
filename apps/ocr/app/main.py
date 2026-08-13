@@ -1,8 +1,11 @@
+import hashlib
 import json
+import logging
 import os
 import re
 import secrets
 import tempfile
+import time
 from pathlib import Path
 from statistics import fmean
 from typing import Any
@@ -10,6 +13,8 @@ from typing import Any
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from pymupdf import open as open_pdf
 from paddleocr import PaddleOCR
+
+from app.runtime import OcrExecutionCoordinator
 
 app = FastAPI(title="PACEC PaddleOCR", docs_url=None, redoc_url=None)
 
@@ -32,6 +37,9 @@ SUPPORTED_TYPES = {
     "image/webp",
     "application/pdf",
 }
+
+logger = logging.getLogger("uvicorn.error")
+execution = OcrExecutionCoordinator()
 EXTENSIONS = {
     "image/jpeg": ".jpg",
     "image/png": ".png",
@@ -112,29 +120,17 @@ def validate_pdf_pages(path: Path) -> None:
         raise HTTPException(status_code=415, detail="Invalid PDF document") from error
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "provider": "paddleocr"}
+def log_event(event: str, **fields: Any) -> None:
+    logger.info(json.dumps({"event": event, **fields}, separators=(",", ":")))
 
 
-@app.post("/v1/ocr")
-async def process(
-    file: UploadFile = File(...),
-    authorization: str | None = Header(default=None),
-) -> dict[str, Any]:
-    require_token(authorization)
-    if file.content_type not in SUPPORTED_TYPES:
-        raise HTTPException(status_code=415, detail="Unsupported document type")
-    content = await file.read(MAX_SIZE_BYTES + 1)
-    if not content or len(content) > MAX_SIZE_BYTES:
-        raise HTTPException(status_code=413, detail="Invalid or oversized document")
-    validate_content(content, file.content_type)
-    suffix = EXTENSIONS[file.content_type]
+def extract_document(content: bytes, content_type: str) -> dict[str, Any]:
+    suffix = EXTENSIONS[content_type]
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temporary:
         temporary.write(content)
         path = Path(temporary.name)
     try:
-        if file.content_type == "application/pdf":
+        if content_type == "application/pdf":
             validate_pdf_pages(path)
         texts: list[str] = []
         scores: list[float] = []
@@ -153,3 +149,68 @@ async def process(
         }
     finally:
         path.unlink(missing_ok=True)
+
+
+@app.get("/health")
+def health() -> dict[str, str | int]:
+    return {
+        "status": "ok",
+        "provider": "paddleocr",
+        "active": execution.active,
+        "queued": execution.queued,
+    }
+
+
+@app.post("/v1/ocr")
+async def process(
+    file: UploadFile = File(...),
+    authorization: str | None = Header(default=None),
+    x_ocr_request_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    require_token(authorization)
+    if file.content_type not in SUPPORTED_TYPES:
+        raise HTTPException(status_code=415, detail="Unsupported document type")
+    content = await file.read(MAX_SIZE_BYTES + 1)
+    if not content or len(content) > MAX_SIZE_BYTES:
+        raise HTTPException(status_code=413, detail="Invalid or oversized document")
+    validate_content(content, file.content_type)
+    content_hash = hashlib.sha256(content).hexdigest()
+    request_id = (
+        x_ocr_request_id
+        if x_ocr_request_id and re.fullmatch(r"[A-Za-z0-9:_-]{1,200}", x_ocr_request_id)
+        else content_hash
+    )
+    started_at = time.monotonic()
+    log_event(
+        "ocr.request.received",
+        requestId=request_id,
+        contentType=file.content_type,
+        sizeBytes=len(content),
+        active=execution.active,
+        queued=execution.queued,
+    )
+    try:
+        result, deduplicated = await execution.execute(
+            request_id,
+            lambda: extract_document(content, file.content_type),
+        )
+        log_event(
+            "ocr.request.completed",
+            requestId=request_id,
+            durationMs=round((time.monotonic() - started_at) * 1000),
+            pages=result["pages"],
+            confidence=result["confidence"],
+            textLength=len(result["text"]),
+            deduplicated=deduplicated,
+        )
+        return result
+    except HTTPException:
+        raise
+    except Exception as error:
+        log_event(
+            "ocr.request.failed",
+            requestId=request_id,
+            durationMs=round((time.monotonic() - started_at) * 1000),
+            errorType=type(error).__name__,
+        )
+        raise

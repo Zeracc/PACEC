@@ -119,4 +119,10 @@ export class ProcessesController {
   ) {
     return this.processes.reviewOcr(user, id, input);
   }
+
+  @Post('lead-documents/:id/ocr-retry')
+  @RequirePermissions('leads:write')
+  retryOcr(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.processes.retryOcr(user, id);
+  }
 }
