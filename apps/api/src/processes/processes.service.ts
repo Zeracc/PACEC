@@ -718,6 +718,19 @@ export class ProcessesService {
       await repositories.businessProcesses.touch(scope, item.processId);
     }
     const processId = answers[0]!.item.processId;
+    const processBeforeAdvance = await repositories.businessProcesses.findById(
+      scope,
+      processId,
+    );
+    if (
+      processBeforeAdvance?.checklist.some((item) => item.status === 'PENDING')
+    ) {
+      await this.requestNextWithRepositories(
+        repositories,
+        input.organizationId,
+        processId,
+      );
+    }
     const process = await repositories.businessProcesses.findById(
       scope,
       processId,
