@@ -1259,20 +1259,41 @@ export class BusinessProcessRepository {
     });
   }
 
-  findRequestedItemForLead(scope: OrganizationScope, leadId: string) {
+  async findRequestedItemForLead(scope: OrganizationScope, leadId: string) {
+    const process = await this.client.businessProcess.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        leadId,
+        status: { notIn: ['COMPLETED', 'CANCELED'] },
+        sale: { paymentStatus: 'PAID' },
+      },
+      orderBy: { lastActivityAt: 'desc' },
+      select: { id: true },
+    });
+    if (!process) return [];
     return this.client.processChecklistItem.findMany({
       where: {
         organizationId: scope.organizationId,
+        processId: process.id,
         status: 'REQUESTED',
-        process: {
-          leadId,
-          status: { notIn: ['COMPLETED', 'CANCELED'] },
-          sale: { paymentStatus: 'PAID' },
-        },
       },
       include: { process: true, requirement: true },
-      orderBy: { requestedAt: 'asc' },
-      take: 2,
+      orderBy: [{ position: 'asc' }, { requestedAt: 'asc' }],
+    });
+  }
+
+  requestPendingItems(
+    scope: OrganizationScope,
+    processId: string,
+    dueAt?: Date,
+  ) {
+    return this.client.processChecklistItem.updateMany({
+      where: {
+        organizationId: scope.organizationId,
+        processId,
+        status: 'PENDING',
+      },
+      data: { status: 'REQUESTED', requestedAt: new Date(), dueAt },
     });
   }
 

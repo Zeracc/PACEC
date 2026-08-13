@@ -281,6 +281,17 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
               leadId: conversation.leadId,
               messageMediaId: media.id,
               mimeType: event.media.mimeType,
+              fileName: event.media.fileName,
+              caption: event.text,
+            })
+          : null;
+      const explicitOptOut = this.isExplicitOptOut(event.text);
+      const processText =
+        !event.media && conversation.leadId && !explicitOptOut
+          ? await this.processes.associateInboundText(repositories, {
+              organizationId: input.organizationId,
+              leadId: conversation.leadId,
+              text: event.text,
             })
           : null;
       await repositories.followUps.cancelPendingForConversation(
@@ -300,7 +311,11 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
           nextActionAt: null,
         });
       }
-      if (processDocument?.associated) {
+      if (
+        (processDocument?.associated &&
+          processDocument.collectionSubmissionComplete) ||
+        processText?.collectionSubmissionComplete
+      ) {
         await repositories.followUps.cancelPendingForConversation(
           scope,
           conversation.id,
@@ -322,8 +337,47 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
         );
         if (instance) {
           const receiptText = processDocument?.associated
-            ? 'Arquivo recebido e encaminhado para análise. A aprovação será feita pela equipe; enviaremos a próxima solicitação depois da revisão.'
-            : 'Arquivo recebido, mas não foi possível associá-lo com segurança à pendência atual. Nossa equipe fará a revisão no painel.';
+            ? `Arquivo recebido e vinculado a “${processDocument.documentType}”. A equipe fará a validação no painel.`
+            : processDocument?.reviewNotes === 'MIME_TYPE_NOT_ACCEPTED'
+              ? 'O formato deste arquivo não é aceito para o item informado. Envie uma imagem JPEG/PNG ou um PDF.'
+              : 'Arquivo recebido, mas preciso da legenda para vinculá-lo corretamente. Envie novamente um arquivo por mensagem com a legenda *CNH*, *RG* ou *COMPROVANTE DE ENDEREÇO*.';
+          const receiptMessage = await repositories.messages.create(scope, {
+            conversationId: conversation.id,
+            whatsappInstanceId: instance.id,
+            clientMessageId: randomUUID(),
+            direction: 'OUTBOUND',
+            type: 'TEXT',
+            status: 'QUEUED',
+            content: receiptText,
+          });
+          await repositories.outbox.enqueue(scope, {
+            type: 'WHATSAPP_SEND',
+            conversationId: conversation.id,
+            messageId: receiptMessage.id,
+            payload: {
+              organizationId: input.organizationId,
+              messageId: receiptMessage.id,
+              clientMessageId: receiptMessage.clientMessageId,
+              recipientPhone: contact.phone,
+              content: { kind: 'text', text: receiptText },
+              provider: instance.provider,
+              externalInstanceId: instance.externalInstanceId,
+            },
+          });
+        }
+      } else if (processText?.handled) {
+        const instance = await repositories.whatsappInstances.findById(
+          scope,
+          input.whatsappInstanceId,
+        );
+        if (instance) {
+          const receiptText = processText.accepted
+            ? processText.collectionCompleted
+              ? `Dados recebidos: ${processText.itemNames?.join(', ')}. Todos os itens obrigatórios foram entregues.`
+              : processText.collectionSubmissionComplete
+                ? `Dados recebidos: ${processText.itemNames?.join(', ')}. Todos os itens obrigatórios foram recebidos; os documentos seguem em análise.`
+                : `Dados recebidos: ${processText.itemNames?.join(', ')}. Você pode enviar os demais itens em qualquer ordem.`
+            : processText.guidance!;
           const receiptMessage = await repositories.messages.create(scope, {
             conversationId: conversation.id,
             whatsappInstanceId: instance.id,
@@ -360,17 +414,24 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
           },
           repositories,
         );
-        if (this.isExplicitOptOut(event.text)) {
-          await this.evaluateQualityCircuit(
-            repositories,
-            scope,
-            input.whatsappInstanceId,
-            false,
-          );
-        }
+      }
+      if (explicitOptOut) {
+        await this.evaluateQualityCircuit(
+          repositories,
+          scope,
+          input.whatsappInstanceId,
+          false,
+        );
       }
       await repositories.processedWebhooks.markProcessedById(webhookEventId);
-      return { contact, conversation, message, media, processDocument };
+      return {
+        contact,
+        conversation,
+        message,
+        media,
+        processDocument,
+        processText,
+      };
     });
 
     logger.info('conversation.message.received', {
@@ -382,6 +443,13 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
       messageId: result.message.id,
       processDocumentId: result.processDocument?.id,
       processDocumentAssociated: result.processDocument?.associated,
+      processTextHandled: result.processText?.handled,
+      processTextAccepted: result.processText?.accepted,
+      processCollectionCompleted: result.processText?.collectionCompleted,
+      processCollectionSubmissionComplete:
+        (result.processDocument?.associated
+          ? result.processDocument.collectionSubmissionComplete
+          : undefined) ?? result.processText?.collectionSubmissionComplete,
     });
     if (event.media && result.media && this.mediaStorage) {
       await this.mediaStorage

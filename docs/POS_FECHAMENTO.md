@@ -66,9 +66,12 @@ não criou uma entidade `Client` sem uma necessidade de domínio já validada.
   `ProcessedWebhookEvent` com chave única `(provider, externalEventId)`.
 - `WebhookProcessingService` usa claim transacional, lock por conversa,
   tentativas e backoff. Duplicatas apenas incrementam `duplicateCount`.
-- Texto segue para a qualificação existente. Mídia, quando há exatamente um
-  item solicitado e MIME compatível, é ligada ao processo. Fora desse
-  contexto, vira **Documento não associado** e a conversa vai para revisão
+- Durante a coleta, respostas no formato `campo: valor` são ligadas diretamente
+  aos itens declarativos do checklist, como CPF, estado civil e profissão, sem
+  passar pelo OCR. Fora da coleta, texto segue para a qualificação existente.
+- Mídia com MIME compatível é ligada ao único documento pendente ou classificada
+  pela legenda/nome do arquivo. Com vários tipos pendentes e sem identificação
+  inequívoca, vira **Documento não associado** e a conversa vai para revisão
   humana.
 - O recebimento gera confirmação no WhatsApp, mas nunca aprovação automática.
 
@@ -138,7 +141,7 @@ ser selecionado por configuração. O painel interno não possui ação para gra
 `PAID` diretamente.
 
 A confirmação cria ou recupera o processo de forma idempotente e solicita o
-primeiro documento. Sem venda `PAID`, criação, avanço, revisão e reprocessamento
+checklist completo. Sem venda `PAID`, criação, avanço, revisão e reprocessamento
 de OCR ficam bloqueados. Em caso de estorno, a venda passa a `REFUNDED` e as
 ações do processo voltam a ser bloqueadas. Processos legados sem `saleId` só
 podem ser associados depois de uma confirmação de pagamento válida e quando
@@ -161,8 +164,12 @@ pessoal, CPF quando necessário, comprovante de endereço, estado civil e
 profissão, dados de sócios, endereço empresarial, atividade/CNAE, capital
 social e percentual de participação.
 
-O avanço para o próximo item acontece somente depois da aprovação humana. Uma
-rejeição exige motivo e pode ser solicitada novamente pelo painel.
+Todos os itens pendentes são solicitados juntos, divididos em **cópias de
+documentos** e **dados que podem ser respondidos em texto**. Documentos seguem
+para OCR e aprovação humana; respostas declarativas são registradas no item do
+checklist. Uma rejeição exige motivo e pode ser solicitada novamente pelo
+painel. A coleta só termina quando todos os itens obrigatórios estiverem
+aprovados, inclusive quando houver vários documentos simultaneamente em revisão.
 
 ### Storage e OCR
 
@@ -291,15 +298,19 @@ GET   /media/:id
 6. Abra o checkout da cobrança e clique **Confirmar pagamento mock**. Confirme
    que a proposta ficou paga, o
    processo foi criado uma única vez e o WhatsApp recebeu confirmação seguida
-   da primeira solicitação documental.
-7. Entregue uma imagem/PDF pelo webhook mock/Uazapi com um único item solicitado.
-   Confirme storage privado, checklist `UNDER_REVIEW` e job `OCR_PROCESS`.
-8. Execute o worker, abra o processo e compare documento/campos sugeridos.
-9. Corrija e aprove. Confirme a solicitação do próximo item. Em outro item,
-   rejeite com motivo e use **Solicitar novamente**.
-10. Envie uma mídia sem item solicitado ou com MIME incompatível. Confirme a
+   da solicitação completa de documentos e dados.
+7. Responda CPF, estado civil e profissão como texto no formato `campo: valor`.
+   Confirme os valores nas notas dos respectivos itens do checklist.
+8. Entregue cada imagem/PDF pelo webhook mock/Uazapi, usando na legenda `CNH`,
+   `RG` ou `COMPROVANTE DE ENDEREÇO`. Confirme storage privado, checklist
+   `UNDER_REVIEW` e job `OCR_PROCESS`.
+9. Execute o worker, abra o processo e compare documento/campos sugeridos.
+10. Corrija e aprove. Em outro item,
+    rejeite com motivo e use **Solicitar novamente**.
+11. Envie uma mídia sem legenda enquanto houver mais de um tipo documental
+    solicitado, ou use MIME incompatível. Confirme a
     seção **Documentos não associados** e a conversa encaminhada à revisão.
-11. Tente abrir `/media/:id` sem sessão, com papel sem permissão ou por outra
+12. Tente abrir `/media/:id` sem sessão, com papel sem permissão ou por outra
     organização; o arquivo não deve ser entregue.
 
 ## Validação automatizada
@@ -327,7 +338,8 @@ storage privado/path traversal e OCR sempre sujeito a revisão humana.
   assinatura/webhook aprovada.
 - O provider OCR local não interpreta o arquivo nem fornece orientação jurídica
   ou tributária.
-- A classificação automática só ocorre quando há exatamente um item solicitado;
-  não existe tentativa heurística de adivinhar documento fora de contexto.
+- A classificação automática usa apenas um tipo documental pendente ou uma
+  legenda/nome inequívoco. Não existe tentativa heurística de adivinhar
+  documento ambíguo fora desse contexto.
 - Storage local é apropriado para desenvolvimento de instância única. Produção
   deve usar R2 privado ou outro adapter com garantias equivalentes.
