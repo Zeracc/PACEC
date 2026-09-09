@@ -104,6 +104,7 @@ html[data-theme='dark'] .metric-card,
 html[data-theme='dark'] .performance-card,
 html[data-theme='dark'] .pipeline-toolbar,
 html[data-theme='dark'] .lead-card,
+html[data-theme='dark'] .document-review-card,
 html[data-theme='dark'] .conversation-item,
 html[data-theme='dark'] .message-pagination,
 html[data-theme='dark'] .composer,
@@ -149,8 +150,20 @@ html[data-theme='dark'] th,
 html[data-theme='dark'] .notification,
 html[data-theme='dark'] .setting-list > div,
 html[data-theme='dark'] .document-preview,
-html[data-theme='dark'] .checklist-summary {
+html[data-theme='dark'] .checklist-summary,
+html[data-theme='dark'] .ocr-status-explanation,
+html[data-theme='dark'] .ocr-technical-summary > div,
+html[data-theme='dark'] .ocr-fields-summary > div,
+html[data-theme='dark'] .onboarding-ocr-summary {
   color: var(--ink);
+  background: #192622;
+}
+
+html[data-theme='dark'] .checklist-approved,
+html[data-theme='dark'] .checklist-under-review,
+html[data-theme='dark'] .checklist-received,
+html[data-theme='dark'] .checklist-rejected,
+html[data-theme='dark'] .onboarding-document-rejection {
   background: #192622;
 }
 

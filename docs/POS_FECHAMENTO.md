@@ -1,4 +1,9 @@
-# Pós-fechamento: proposta, pagamento e onboarding documental
+# Pós-fechamento: proposta, pagamento e onboarding societário
+
+> Fluxo atual: após a confirmação do pagamento, o cliente recebe um único link
+> seguro para preencher os dados da empresa e de todos os sócios e enviar as
+> cópias de identificação e comprovante de endereço. A coleta sequencial pelo
+> WhatsApp permanece apenas como compatibilidade de processos legados/manuais.
 
 ## Objetivo e estado da implementação
 
@@ -12,7 +17,7 @@ O fluxo implementado é:
 ```text
 reunião realizada -> proposta enviada -> aceite -> cobrança
 -> webhook/confirmacão mock idempotente -> processo
--> um item documental por vez -> storage privado -> OCR assíncrono
+-> portal seguro com empresa, todos os sócios e documentos -> storage privado -> OCR assíncrono
 -> revisão humana -> pronto para abertura
 ```
 
@@ -195,6 +200,42 @@ aprovados, inclusive quando houver vários documentos simultaneamente em revisã
 - Dados extraídos não atualizam cadastros. Após a primeira revisão, outra
   revisão não pode sobrescrever os dados aprovados.
 
+### Fluxo final do colaborador
+
+O painel nunca exige que o colaborador leia ou escreva JSON. Para cada arquivo,
+a revisão apresenta o documento privado ao lado dos campos sugeridos, traduzidos
+para rótulos de negócio como **Nome completo**, **CPF**, **Datas encontradas** e
+**Endereço**. O texto bruto continua disponível em uma seção recolhida para
+auditoria, sem ocupar a tarefa principal.
+
+1. **Recebido:** o arquivo foi armazenado e vinculado ao sócio/item correto.
+2. **OCR em processamento:** o colaborador aguarda; não há decisão disponível.
+3. **Pronto para conferência:** o colaborador compara arquivo e sugestões,
+   corrige campos diretamente no formulário e confirma ou rejeita.
+4. **Decisão registrada:** documento, responsável, campos corrigidos, motivo e
+   checklist são atualizados na mesma operação.
+
+A confiança exibida é apenas um indicador da leitura, nunca uma aprovação
+automática. Rejeitar exige uma orientação objetiva para o cliente. Falhas de OCR
+mostram a ação de reprocessamento e não liberam aprovação indevida.
+
+### Sincronização do checklist
+
+O checklist societário é recalculado após salvar empresa ou sócio, adicionar ou
+remover sócio, enviar ou substituir arquivo, solicitar correção, reenviar,
+aprovar documento e aprovar o cadastro. Itens agregados mostram quantos arquivos
+foram recebidos e aprovados entre todos os sócios.
+
+- dado preenchido: **Em conferência**;
+- dado incompleto: **Pendente/Solicitado**;
+- todos os arquivos do tipo recebidos: **Em conferência**;
+- algum arquivo rejeitado: **Correção solicitada**, com o motivo;
+- todos os arquivos do tipo aprovados: **Aprovado**;
+- dados societários aprovados pelo colaborador: **Aprovado**.
+
+Cada item exibe a hora da última atualização, e a tela recarrega o processo
+depois de toda mutação para evitar estado visual desatualizado.
+
 Eventos estruturados esperados nos logs:
 
 | Componente | Evento                      | Campos diagnósticos principais                    |
@@ -343,3 +384,11 @@ storage privado/path traversal e OCR sempre sujeito a revisão humana.
   documento ambíguo fora desse contexto.
 - Storage local é apropriado para desenvolvimento de instância única. Produção
   deve usar R2 privado ou outro adapter com garantias equivalentes.
+
+# para limpar os leads do piloto:
+
+rtk docker exec pacec-pilot-postgres psql -U pacec_pilot -d pacec_pilot -v ON_ERROR_STOP=1 -c 'TRUNCATE TABLE "Contact", "ProcessedWebhookEvent", "AuditLog", "Notification" RESTART IDENTITY CASCADE;'
+
+rtk docker exec pacec-pilot-api-1 sh -lc 'find /workspace/.data/documents -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +'
+
+rtk docker exec pacec-pilot-postgres psql -U pacec_pilot -d pacec_pilot -c 'SELECT (SELECT count(_) FROM "Lead") AS leads, (SELECT count(_) FROM "BusinessProcess") AS processos, (SELECT count(_) FROM "LeadDocument") AS documentos, (SELECT count(_) FROM "Conversation") AS conversas;'

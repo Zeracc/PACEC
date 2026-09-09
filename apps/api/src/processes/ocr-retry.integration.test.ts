@@ -15,6 +15,8 @@ let user: AuthenticatedUser;
 let documentId = '';
 let jobId = '';
 let processId = '';
+let reviewDocumentId = '';
+let reviewChecklistItemId = '';
 
 beforeAll(async () => {
   const prisma = getPrismaClient();
@@ -170,6 +172,57 @@ beforeAll(async () => {
     },
   });
   jobId = job.id;
+  const reviewChecklist = await prisma.processChecklistItem.create({
+    data: {
+      organizationId: organization.id,
+      processId: process.id,
+      code: 'documento_pessoal',
+      name: 'Documento pessoal',
+      ocrEnabled: true,
+      status: 'UNDER_REVIEW',
+    },
+  });
+  reviewChecklistItemId = reviewChecklist.id;
+  const reviewMessage = await prisma.message.create({
+    data: {
+      organizationId: organization.id,
+      conversationId: conversation.id,
+      whatsappInstanceId: instance.id,
+      direction: 'INBOUND',
+      type: 'IMAGE',
+      status: 'DELIVERED',
+    },
+  });
+  const reviewMedia = await prisma.messageMedia.create({
+    data: {
+      organizationId: organization.id,
+      messageId: reviewMessage.id,
+      providerMediaId: 'ocr-review-media',
+      storageKey: `${organization.id}/identity.jpg`,
+      status: 'AVAILABLE',
+      mimeType: 'image/jpeg',
+    },
+  });
+  const reviewDocument = await prisma.leadDocument.create({
+    data: {
+      organizationId: organization.id,
+      leadId: lead.id,
+      processId: process.id,
+      checklistItemId: reviewChecklist.id,
+      messageMediaId: reviewMedia.id,
+      documentType: reviewChecklist.name,
+      status: 'RECEIVED',
+      ocrStatus: 'COMPLETED',
+      ocrProvider: 'paddleocr',
+      extractedText: 'CPF 529.982.247-25',
+      extractedData: {
+        cpfCandidates: ['529.982.247-25'],
+        requiresHumanReview: true,
+      },
+      confidence: 0.87,
+    },
+  });
+  reviewDocumentId = reviewDocument.id;
 });
 
 afterAll(async () => {
@@ -177,6 +230,41 @@ afterAll(async () => {
 });
 
 describe('OCR retry', () => {
+  test('persists corrected visual fields and updates the checklist atomically', async () => {
+    await expect(
+      new ProcessesService().reviewOcr(user, reviewDocumentId, {
+        status: 'VALIDATED',
+        correctedData: {
+          cpfCandidates: ['52998224725'],
+          requiresHumanReview: true,
+        },
+      }),
+    ).resolves.toEqual({ updated: true });
+
+    const prisma = getPrismaClient();
+    const [document, checklist, history] = await Promise.all([
+      prisma.leadDocument.findUniqueOrThrow({
+        where: { id: reviewDocumentId },
+      }),
+      prisma.processChecklistItem.findUniqueOrThrow({
+        where: { id: reviewChecklistItemId },
+      }),
+      prisma.businessProcessHistory.findFirstOrThrow({
+        where: { processId, action: 'DOCUMENT_APPROVED' },
+      }),
+    ]);
+    expect(document).toMatchObject({
+      status: 'VALIDATED',
+      extractedData: { cpfCandidates: ['52998224725'] },
+      reviewedByUserId: user.id,
+    });
+    expect(checklist).toMatchObject({
+      status: 'APPROVED',
+      responsibleId: user.id,
+    });
+    expect(history.after).toMatchObject({ documentId: reviewDocumentId });
+  });
+
   test('atomically resets the document and requeues its dead letter job', async () => {
     await expect(
       new ProcessesService().retryOcr(user, documentId),

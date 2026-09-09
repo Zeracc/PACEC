@@ -52,6 +52,15 @@ beforeAll(async () => {
     },
   });
   openingServiceId = openingService.id;
+  await prisma.servicePrice.create({
+    data: {
+      organizationId,
+      serviceId: openingService.id,
+      version: 1,
+      amountInCents: 99_000,
+      billingCycle: 'ONE_TIME',
+    },
+  });
   await prisma.service.create({
     data: {
       organizationId,
@@ -122,6 +131,104 @@ afterAll(async () => {
 });
 
 describe('commercial qualification flow', () => {
+  test('reoffers the complete service menu when the initial message was not received', async () => {
+    const prisma = getPrismaClient();
+    const contact = await prisma.contact.create({
+      data: {
+        organizationId,
+        name: 'Service menu retry customer',
+        phone: '+5511988887701',
+      },
+    });
+    const conversation = await prisma.conversation.create({
+      data: {
+        organizationId,
+        contactId: contact.id,
+        whatsappInstanceId,
+      },
+    });
+    const engine = new QualificationEngine();
+    const base = {
+      organizationId,
+      contactId: contact.id,
+      conversationId: conversation.id,
+      whatsappInstanceId,
+    };
+
+    await engine.handleInbound({ ...base, text: 'Oi' });
+    await engine.handleInbound({ ...base, text: 'Oi' });
+
+    const [awaitingService, replies] = await Promise.all([
+      prisma.conversation.findUniqueOrThrow({
+        where: { id: conversation.id },
+      }),
+      prisma.message.findMany({
+        where: {
+          organizationId,
+          conversationId: conversation.id,
+          direction: 'OUTBOUND',
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+    expect(awaitingService).toMatchObject({
+      automationState: 'AWAITING_SERVICE',
+      automationFailureCount: 0,
+    });
+    expect(replies).toHaveLength(2);
+    const retry = replies[1];
+    expect(retry?.type).toBe('INTERACTIVE');
+    expect(retry?.content).toContain('1. Abertura de empresa');
+    expect(retry?.content).toContain('2. Contabilidade mensal');
+    expect(retry?.content).not.toContain('atendente');
+    const retryPayload = retry?.rawPayload as {
+      kind?: string;
+      options?: Array<{ id: string; title: string }>;
+    };
+    expect(retryPayload.kind).toBe('choice');
+    expect(retryPayload.options).toHaveLength(2);
+    expect(retryPayload.options).toContainEqual({
+      id: `service:${openingServiceId}`,
+      title: 'Abertura de empresa',
+    });
+
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        automationState: 'WAITING_HUMAN',
+        automationFailureCount: 2,
+        automationPausedAt: new Date(),
+        automationPauseReason: 'TOO_MANY_INVALID_ANSWERS',
+        humanRequestedAt: new Date(),
+        humanRequestReason: 'TOO_MANY_INVALID_ANSWERS',
+      },
+    });
+    await engine.handleInbound({ ...base, text: 'Olá, tudo bem?' });
+
+    const recovered = await prisma.conversation.findUniqueOrThrow({
+      where: { id: conversation.id },
+    });
+    expect(recovered).toMatchObject({
+      automationState: 'AWAITING_SERVICE',
+      automationFailureCount: 0,
+      automationPausedAt: null,
+      automationPauseReason: null,
+      humanRequestedAt: null,
+      humanRequestReason: null,
+    });
+    const recoveredMenu = await prisma.message.findFirstOrThrow({
+      where: {
+        organizationId,
+        conversationId: conversation.id,
+        direction: 'OUTBOUND',
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(recoveredMenu.type).toBe('INTERACTIVE');
+    expect(recoveredMenu.content).toContain('1. Abertura de empresa');
+    expect(recoveredMenu.content).toContain('2. Contabilidade mensal');
+  });
+
   test('collects answers, creates one lead and transfers it to a human', async () => {
     const engine = new QualificationEngine();
     const base = {
@@ -161,6 +268,21 @@ describe('commercial qualification flow', () => {
       ...base,
       text: 'Abertura de empresa',
       selectionId: `service:${openingServiceId}`,
+    });
+    const estimate = await getPrismaClient().message.findFirstOrThrow({
+      where: { conversationId, direction: 'OUTBOUND' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(estimate.content).toContain('R$\u00a0990,00');
+    expect(estimate.rawPayload).toMatchObject({
+      options: expect.arrayContaining([
+        { id: 'service-estimate:yes', title: 'Quero continuar' },
+      ]),
+    });
+    await engine.handleInbound({
+      ...base,
+      text: 'Quero continuar',
+      selectionId: 'service-estimate:yes',
     });
     for (const text of [
       'Consultoria de tecnologia',
@@ -202,7 +324,7 @@ describe('commercial qualification flow', () => {
       hasEmployees: true,
       deadline: '2099-12-31',
     });
-    expect(messages.length).toBe(9);
+    expect(messages.length).toBe(10);
     expect(notifications).toHaveLength(1);
     expect(followUps).toHaveLength(1);
     expect(followUps[0]).toMatchObject({
@@ -240,6 +362,11 @@ describe('commercial qualification flow', () => {
       ...base,
       text: 'Abertura de empresa',
       selectionId: `service:${openingServiceId}`,
+    });
+    await engine.handleInbound({
+      ...base,
+      text: 'Quero continuar',
+      selectionId: 'service-estimate:yes',
     });
     await engine.handleInbound({ ...base, text: 'Consultoria' });
     await engine.handleInbound({ ...base, text: 'Campinas' });
@@ -368,6 +495,11 @@ describe('commercial qualification flow', () => {
       ...base,
       text: 'Abertura de empresa',
       selectionId: `service:${openingServiceId}`,
+    });
+    await engine.handleInbound({
+      ...base,
+      text: 'Quero continuar',
+      selectionId: 'service-estimate:yes',
     });
     await engine.handleInbound({
       ...base,
@@ -612,6 +744,11 @@ describe('commercial qualification flow', () => {
       ...base,
       text: service.name,
       selectionId: `service:${service.id}`,
+    });
+    await engine.handleInbound({
+      ...base,
+      text: 'Quero continuar',
+      selectionId: 'service-estimate:yes',
     });
     for (const text of [
       'Maria da Silva',

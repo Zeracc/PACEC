@@ -19,11 +19,15 @@ export async function api<T>(
   init: RequestInit = {},
   retry = true,
 ): Promise<T> {
+  const isFormData =
+    typeof FormData !== 'undefined' && init.body instanceof FormData;
   const response = await fetch(`${NEXT_PUBLIC_API_URL}${path}`, {
     ...init,
     credentials: 'include',
     headers: {
-      ...(init.body ? { 'content-type': 'application/json' } : {}),
+      ...(init.body && !isFormData
+        ? { 'content-type': 'application/json' }
+        : {}),
       ...init.headers,
     },
   });

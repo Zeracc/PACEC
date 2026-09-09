@@ -23,6 +23,7 @@ import type {
   WhatsAppProvider,
 } from '../generated/prisma/client.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { CompanyOnboardingRepository } from './onboarding-repository.js';
 
 export type DatabaseClient = PrismaClient | Prisma.TransactionClient;
 export type OrganizationScope = { organizationId: string };
@@ -1156,6 +1157,20 @@ export class BusinessProcessRepository {
         history: {
           include: { user: { select: { id: true, name: true } } },
           orderBy: { createdAt: 'desc' },
+        },
+        companyOnboarding: {
+          include: {
+            partners: {
+              include: {
+                documents: {
+                  where: { isCurrent: true },
+                  include: { leadDocument: true },
+                },
+              },
+              orderBy: { position: 'asc' },
+            },
+            issues: { orderBy: { createdAt: 'desc' } },
+          },
         },
       },
     });
@@ -2435,6 +2450,8 @@ export class ConversationRepository {
         automationPausedAt: null,
         automationPausedById: null,
         automationPauseReason: null,
+        humanRequestedAt: null,
+        humanRequestReason: null,
       },
     });
   }
@@ -2744,6 +2761,8 @@ export class MessageMediaRepository {
       fileName?: string;
       sizeBytes?: number;
       errorCode?: string;
+      sha256?: string;
+      source?: string;
     },
   ) {
     return this.client.messageMedia.create({
@@ -4195,6 +4214,7 @@ export type Repositories = {
   processedWebhooks: ProcessedWebhookRepository;
   dashboard: DashboardRepository;
   notifications: NotificationRepository;
+  companyOnboardings: CompanyOnboardingRepository;
 };
 
 export function createRepositories(client: DatabaseClient): Repositories {
@@ -4229,5 +4249,6 @@ export function createRepositories(client: DatabaseClient): Repositories {
     processedWebhooks: new ProcessedWebhookRepository(client),
     dashboard: new DashboardRepository(client),
     notifications: new NotificationRepository(client),
+    companyOnboardings: new CompanyOnboardingRepository(client),
   };
 }

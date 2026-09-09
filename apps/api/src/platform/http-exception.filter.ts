@@ -90,6 +90,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+function publicErrorDetails(value: unknown) {
+  if (!isRecord(value)) return {};
+  const rawMessage = value.message;
+  const message =
+    typeof rawMessage === 'string'
+      ? rawMessage
+      : Array.isArray(rawMessage) &&
+          rawMessage.every((item) => typeof item === 'string')
+        ? rawMessage.join('; ')
+        : undefined;
+  return {
+    errorCode: typeof value.code === 'string' ? value.code : undefined,
+    errorField: typeof value.field === 'string' ? value.field : undefined,
+    errorMessage: message,
+  };
+}
+
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
@@ -127,6 +144,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
           process.env.NODE_ENV === 'production' ? undefined : details.message,
         stack:
           process.env.NODE_ENV === 'production' ? undefined : details.stack,
+      });
+    } else if (status >= 400) {
+      logger.info('http.request.rejected', {
+        requestId: request.requestId,
+        method: request.method,
+        path: safeRequestPath(request.path),
+        status,
+        ...publicErrorDetails(body),
       });
     }
     response.status(status).json({

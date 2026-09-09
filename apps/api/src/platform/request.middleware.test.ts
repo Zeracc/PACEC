@@ -30,6 +30,14 @@ describe('request log path sanitization', () => {
     expect(safeRequestPath('/auth/login')).toBe('/auth/login');
     expect(safeRequestPath('/conversations/123')).toBe('/conversations/123');
   });
+
+  test('redacts onboarding tokens from every nested public endpoint', () => {
+    expect(
+      safeRequestPath(
+        '/public/onboarding/raw-secret-token/partners/partner-id',
+      ),
+    ).toBe('/public/onboarding/[REDACTED]/partners/partner-id');
+  });
 });
 
 describe('login account rate limit', () => {

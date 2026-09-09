@@ -49,6 +49,7 @@ services:
       DATABASE_URL: postgresql://pacec_pilot:${PILOT_POSTGRES_PASSWORD}@postgres:5432/pacec_pilot?schema=public
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY}
       WORKER_HEALTH_FILE: /tmp/pacec-worker-ready
+      PUBLIC_APP_URL: ${PILOT_PUBLIC_APP_URL:-http://localhost:8080}
       # Webhook-only is the safe pilot default. Real outbound requires an
       # explicit opt-in after the instance status has been validated.
       WHATSAPP_PROVIDER: ${PILOT_WORKER_WHATSAPP_PROVIDER:-mock}

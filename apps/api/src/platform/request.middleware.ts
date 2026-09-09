@@ -16,6 +16,7 @@ export type RequestWithContext = Request & {
 
 const uazapiWebhookSecretPattern =
   /(\/webhooks\/whatsapp\/uazapi\/[^/?#]+\/)[^/?#]+/;
+const onboardingTokenPattern = /(\/public\/onboarding\/)[^/?#]+/;
 
 /**
  * Prevents the URL-based Uazapi webhook secret from reaching application logs.
@@ -23,7 +24,9 @@ const uazapiWebhookSecretPattern =
  * through request.path before the controller can validate them.
  */
 export function safeRequestPath(path: string) {
-  return path.replace(uazapiWebhookSecretPattern, '$1[REDACTED]');
+  return path
+    .replace(uazapiWebhookSecretPattern, '$1[REDACTED]')
+    .replace(onboardingTokenPattern, '$1[REDACTED]');
 }
 
 export function requestContextMiddleware(

@@ -12,7 +12,7 @@
     "test:platform": "bun test src/platform/*.test.ts",
     "test:whatsapp": "bun test src/whatsapp/*.test.ts",
     "test:commercial": "bun test src/qualification/*.test.ts && bun test src/commercial/*.test.ts src/payments/*.test.ts",
-    "test:processes": "bun test src/processes/*.test.ts",
+    "test:processes": "bun test src/processes/*.test.ts src/onboarding/*.test.ts",
     "test:conversations": "bun test src/conversations/*.test.ts"
   },
   "dependencies": {

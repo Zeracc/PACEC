@@ -222,6 +222,7 @@ export type Sale = {
 export type LeadDocument = {
   id: string;
   documentType: string;
+  personName?: string | null;
   status: 'RECEIVED' | 'VALIDATED' | 'REJECTED';
   ocrStatus:
     'NOT_REQUESTED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
@@ -286,6 +287,7 @@ export type BusinessProcess = {
     dueAt?: string | null;
     rejectionReason?: string | null;
     notes?: string | null;
+    updatedAt?: string;
     responsible?: { id: string; name: string; email: string } | null;
     documents?: LeadDocument[];
   }>;
@@ -295,6 +297,60 @@ export type BusinessProcess = {
     action: string;
     createdAt: string;
     user?: { id: string; name: string } | null;
+  }>;
+  companyOnboarding?: CompanyOnboarding | null;
+};
+
+export type CompanyOnboarding = {
+  id: string;
+  status:
+    | 'PENDING'
+    | 'IN_PROGRESS'
+    | 'SUBMITTED'
+    | 'UNDER_REVIEW'
+    | 'CHANGES_REQUESTED'
+    | 'APPROVED'
+    | 'COMPLETED';
+  desiredCompanyName?: string | null;
+  primaryActivity?: string | null;
+  secondaryActivities?: string[] | null;
+  businessAddress?: string | null;
+  businessCity?: string | null;
+  businessState?: string | null;
+  capitalSocialInCents?: number | null;
+  observations?: string | null;
+  submittedAt?: string | null;
+  partners: Array<{
+    id: string;
+    name: string;
+    cpf: string;
+    rg: string;
+    maritalStatus: string;
+    profession: string;
+    email: string;
+    phone: string;
+    residentialAddress: string;
+    participationBasisPoints: number;
+    documents: Array<{
+      id: string;
+      partnerId: string;
+      type: 'IDENTITY' | 'ADDRESS_PROOF';
+      status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'REPLACED';
+      fileName: string;
+      rejectionReason?: string | null;
+      messageMediaId: string;
+      leadDocumentId: string;
+      leadDocument: LeadDocument;
+    }>;
+  }>;
+  issues: Array<{
+    id: string;
+    partnerId?: string | null;
+    documentId?: string | null;
+    fieldKey?: string | null;
+    description: string;
+    status: 'OPEN' | 'RESOLVED';
+    createdAt: string;
   }>;
 };
 
