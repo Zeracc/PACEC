@@ -34,8 +34,9 @@ export type PaymentWebhookResult = {
 };
 
 /**
- * Provider-neutral boundary for the future payment step. No payment adapter
- * is enabled in the MVP, so qualification and appointments never depend on it.
+ * Provider-neutral boundary for checkout and webhook/status normalization.
+ * A real gateway can replace the mock adapter without changing the process
+ * activation rule, which depends only on a persisted PAID event.
  */
 export interface PaymentProvider {
   readonly name: string;

@@ -104,8 +104,6 @@ export default function AppointmentsPage() {
             </thead>
             <tbody>
               {appointments.map((appointment) => {
-                const hasStarted =
-                  new Date(appointment.startsAt).getTime() <= Date.now();
                 return (
                   <tr key={appointment.id}>
                     <td>
@@ -147,48 +145,42 @@ export default function AppointmentsPage() {
                             >
                               Reagendar
                             </button>
-                            {hasStarted && (
-                              <>
-                                <button
-                                  className="primary-button"
-                                  onClick={() =>
-                                    void update(appointment.id, 'outcome', {
-                                      status: 'COMPLETED',
-                                    })
-                                  }
-                                >
-                                  Realizada
-                                </button>
-                                <button
-                                  className="secondary-button"
-                                  onClick={() =>
-                                    void update(appointment.id, 'outcome', {
-                                      status: 'NO_SHOW',
-                                    })
-                                  }
-                                >
-                                  Não compareceu
-                                </button>
-                                <button
-                                  className="danger-button"
-                                  onClick={() => void markLost(appointment)}
-                                >
-                                  Perdido
-                                </button>
-                              </>
-                            )}
-                            {!hasStarted && (
-                              <button
-                                className="danger-button"
-                                onClick={() =>
-                                  void update(appointment.id, 'cancel', {
-                                    reason: 'Cancelada pelo painel',
-                                  })
-                                }
-                              >
-                                Cancelar
-                              </button>
-                            )}
+                            <button
+                              className="primary-button"
+                              onClick={() =>
+                                void update(appointment.id, 'outcome', {
+                                  status: 'COMPLETED',
+                                })
+                              }
+                            >
+                              Realizada
+                            </button>
+                            <button
+                              className="secondary-button"
+                              onClick={() =>
+                                void update(appointment.id, 'outcome', {
+                                  status: 'NO_SHOW',
+                                })
+                              }
+                            >
+                              Não compareceu
+                            </button>
+                            <button
+                              className="danger-button"
+                              onClick={() => void markLost(appointment)}
+                            >
+                              Perdido
+                            </button>
+                            <button
+                              className="danger-button"
+                              onClick={() =>
+                                void update(appointment.id, 'cancel', {
+                                  reason: 'Cancelada pelo painel',
+                                })
+                              }
+                            >
+                              Cancelar
+                            </button>
                           </div>
                         )}
                     </td>

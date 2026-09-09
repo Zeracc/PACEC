@@ -11,7 +11,6 @@ import {
   getPrismaClient,
   type ProposalStatus,
   type Repositories,
-  type SalePaymentStatus,
   type ServiceBillingCycle,
   withTransaction,
 } from '@pacec/database';
@@ -549,24 +548,6 @@ export class SalesService {
       throw new NotFoundException('Proposal not found or link expired.');
     }
     return proposal;
-  }
-
-  async updatePayment(
-    user: AuthenticatedUser,
-    id: string,
-    paymentStatus?: SalePaymentStatus,
-  ) {
-    if (paymentStatus !== 'PAID') {
-      throw new BadRequestException(
-        'Only an explicit paid registration is supported by this endpoint.',
-      );
-    }
-    const scope = { organizationId: user.organizationId };
-    const payment = await createRepositories(
-      getPrismaClient(),
-    ).payments.findBySale(scope, id);
-    if (!payment) throw new NotFoundException('Payment charge not found.');
-    return this.payments.confirmMock(user, payment.id);
   }
 
   async attachDocument(

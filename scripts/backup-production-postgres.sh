@@ -19,17 +19,10 @@ command -v docker >/dev/null 2>&1
 command -v openssl >/dev/null 2>&1
 command -v aws >/dev/null 2>&1
 
-compose() {
-  docker compose \
-    --env-file "${PRODUCTION_ENV_FILE:-.env}" \
-    -p pacec-production \
-    -f docker-compose.yml \
-    -f deploy/docker-compose.production.yml \
-    "$@"
-}
+container_name="${PRODUCTION_POSTGRES_CONTAINER:-pacec-production-postgres}"
 
 attempt=0
-until compose exec -T postgres \
+until docker exec "$container_name" \
   pg_isready -U pacec_production -d pacec_production >/dev/null 2>&1; do
   attempt=$((attempt + 1))
   if [ "$attempt" -ge 20 ]; then
@@ -49,7 +42,7 @@ encrypted_path="$dump_path.enc"
 backup_prefix="${BACKUP_PREFIX:-production}"
 backup_key="$backup_prefix/$(basename "$encrypted_path")"
 
-compose exec -T postgres \
+docker exec "$container_name" \
   pg_dump \
   --username=pacec_production \
   --dbname=pacec_production \
@@ -62,6 +55,8 @@ if [ ! -s "$dump_path" ]; then
   exit 1
 fi
 
+docker exec -i "$container_name" pg_restore --list <"$dump_path" >/dev/null
+
 openssl enc -aes-256-cbc -salt -pbkdf2 \
   -in "$dump_path" \
   -out "$encrypted_path" \
@@ -71,8 +66,7 @@ AWS_ACCESS_KEY_ID="$BACKUP_ACCESS_KEY_ID" \
   AWS_SECRET_ACCESS_KEY="$BACKUP_SECRET_ACCESS_KEY" \
   AWS_DEFAULT_REGION=auto \
   aws s3 cp "$encrypted_path" "s3://$BACKUP_BUCKET/$backup_key" \
-  --endpoint-url "$R2_ENDPOINT" \
-  --sse AES256
+  --endpoint-url "$R2_ENDPOINT"
 
 AWS_ACCESS_KEY_ID="$BACKUP_ACCESS_KEY_ID" \
   AWS_SECRET_ACCESS_KEY="$BACKUP_SECRET_ACCESS_KEY" \

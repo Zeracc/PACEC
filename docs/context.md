@@ -1,5 +1,12 @@
 # Plano de Desenvolvimento do MVP
 
+> **Documento histórico de planejamento.** Estados, comandos, rotas e cenários
+> deste arquivo registram a intenção original e podem não representar a
+> implementação atual. Não o use para operar Docker, Cloudflare Tunnel, backup
+> ou Uazapi. A fonte executável é o
+> [runbook operacional canônico](operations-runbook.md); o contrato atual da
+> integração está em [uazapi.md](uazapi.md).
+
 ## Automação Comercial para Escritórios Contábeis
 
 **Versão:** 1.0  
@@ -1827,7 +1834,9 @@ Comportamentos que não deverão ser desenvolvidos nesse ticket.
 Antes de desenvolver toda a interface, o primeiro marco técnico deverá ser:
 
 ```text
-POST /webhooks/whatsapp/:instanceId
+POST público /api/webhooks/whatsapp/uazapi/:instanceId/:secret
+             ↓ Nginx remove o prefixo /api
+POST interno /webhooks/whatsapp/uazapi/:instanceId/:secret
              ↓
 Verificar segredo
              ↓

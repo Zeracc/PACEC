@@ -94,6 +94,6 @@ export function selectWhatsAppProvider(
       inject: [MockWhatsAppProvider, UazapiWhatsAppProvider],
     },
   ],
-  exports: [WHATSAPP_PROVIDER],
+  exports: [WHATSAPP_PROVIDER, MediaStorageService],
 })
 export class WhatsAppModule {}

@@ -10,6 +10,11 @@ import {
 
 import { useCurrentUser } from '../../../src/components/app-shell';
 import { api, apiBaseUrl, jsonBody } from '../../../src/lib/api';
+import {
+  getAutomationStatus,
+  getLeadStatus,
+  getMessageStatusLabel,
+} from '../../../src/lib/display-labels';
 import type {
   Conversation,
   PaginatedConversations,
@@ -236,64 +241,97 @@ export default function ConversationsPage() {
     });
   }
 
+  const unreadTotal = items.reduce(
+    (total, conversation) => total + conversation.unreadCount,
+    0,
+  );
+  const selectedAutomation = selected
+    ? getAutomationStatus(selected.automationState)
+    : null;
+  const selectedLeadStatus = selected?.lead
+    ? getLeadStatus(selected.lead.status)
+    : null;
+
   return (
     <div className="conversation-page">
-      <header className="page-header">
+      <header className="page-header conversation-page-header">
         <div>
           <p className="eyebrow">Atendimento</p>
           <h1>Conversas</h1>
           <p>Responda contatos e acompanhe a qualificação em tempo real.</p>
+        </div>
+        <div className="conversation-overview">
+          <span className="live-status">
+            <i /> Atualização em tempo real
+          </span>
+          <strong>{unreadTotal}</strong>
+          <small>não lidas</small>
         </div>
       </header>
       {error && <p className="form-error">{error}</p>}
       <section className="conversation-layout">
         <aside className="conversation-list panel">
           <div className="conversation-list-header">
-            <input
-              aria-label="Buscar conversas"
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
-              placeholder="Buscar nome ou telefone"
-              value={search}
-            />
+            <div className="conversation-list-title">
+              <div>
+                <strong>Caixa de entrada</strong>
+                <small>{pagination.total} conversas</small>
+              </div>
+              {unreadTotal > 0 && <span>{unreadTotal} novas</span>}
+            </div>
+            <label className="search-field">
+              <span aria-hidden="true">⌕</span>
+              <input
+                aria-label="Buscar conversas"
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Buscar nome ou telefone"
+                value={search}
+              />
+            </label>
           </div>
           <div className="conversation-list-items">
-            {items.map((conversation) => (
-              <button
-                className={
-                  selected?.id === conversation.id
-                    ? 'conversation-item selected'
-                    : 'conversation-item'
-                }
-                key={conversation.id}
-                onClick={() => void openConversation(conversation.id)}
-              >
-                <span className="avatar">
-                  {(conversation.contact.name ?? conversation.contact.phone)[0]}
-                </span>
-                <span>
-                  <strong>
-                    {conversation.contact.name ?? conversation.contact.phone}
-                  </strong>
-                  <small>
-                    {conversation.messages?.[0]?.content ?? 'Sem mensagem'}
-                  </small>
-                </span>
-                <time>
-                  {conversation.lastMessageAt
-                    ? new Date(conversation.lastMessageAt).toLocaleTimeString(
-                        'pt-BR',
-                        { hour: '2-digit', minute: '2-digit' },
-                      )
-                    : ''}
-                  {!!conversation.unreadCount && (
-                    <b>{conversation.unreadCount}</b>
-                  )}
-                </time>
-              </button>
-            ))}
+            {items.map((conversation) => {
+              const automation = getAutomationStatus(
+                conversation.automationState,
+              );
+              const contactName =
+                conversation.contact.name ?? conversation.contact.phone;
+              return (
+                <button
+                  className={`conversation-item${
+                    selected?.id === conversation.id ? ' selected' : ''
+                  }${conversation.unreadCount ? ' unread' : ''}`}
+                  key={conversation.id}
+                  onClick={() => void openConversation(conversation.id)}
+                >
+                  <span className="avatar conversation-avatar">
+                    {contactName[0]?.toUpperCase()}
+                    <i className={`presence-dot status-${automation.tone}`} />
+                  </span>
+                  <span className="conversation-preview">
+                    <strong>{contactName}</strong>
+                    <small>
+                      {conversation.messages?.[0]?.content ?? 'Sem mensagem'}
+                    </small>
+                    <em>{automation.label}</em>
+                  </span>
+                  <time>
+                    {conversation.lastMessageAt
+                      ? new Date(conversation.lastMessageAt).toLocaleTimeString(
+                          'pt-BR',
+                          { hour: '2-digit', minute: '2-digit' },
+                        )
+                      : ''}
+                    {!!conversation.unreadCount && (
+                      <b>{conversation.unreadCount}</b>
+                    )}
+                  </time>
+                </button>
+              );
+            })}
             {!items.length && (
               <div className="empty-state">Nenhuma conversa encontrada.</div>
             )}
@@ -334,75 +372,79 @@ export default function ConversationsPage() {
           ) : (
             <>
               <header className="chat-header">
-                <div>
-                  <strong>
-                    {selected.contact.name ?? selected.contact.phone}
-                  </strong>
-                  <small>{selected.contact.phone}</small>
-                </div>
-                <div className="actions">
-                  <span
-                    className={
-                      selected.automationState === 'WAITING_HUMAN'
-                        ? 'badge warning'
-                        : 'badge'
-                    }
-                  >
-                    {selected.automationState}
+                <div className="chat-contact">
+                  <span className="avatar">
+                    {(selected.contact.name ??
+                      selected.contact.phone)[0]?.toUpperCase()}
                   </span>
-                  {canWrite && (
-                    <>
-                      <button
-                        className="secondary-button"
-                        onClick={() =>
-                          void action(
-                            `/conversations/${selected.id}/assume`,
-                            'POST',
-                          )
-                        }
-                      >
-                        Assumir
-                      </button>
-                      <button
-                        className="secondary-button"
-                        onClick={() =>
-                          void action(
-                            `/conversations/${selected.id}/automation`,
-                            'PATCH',
-                            {
-                              paused: selected.automationState !== 'PAUSED',
-                              reason: 'Alterado pelo painel',
-                            },
-                          )
-                        }
-                      >
-                        {selected.automationState === 'PAUSED'
-                          ? 'Retomar automação'
-                          : 'Pausar automação'}
-                      </button>
-                      <button
-                        className="secondary-button"
-                        onClick={() =>
-                          void action(
-                            `/conversations/${selected.id}/follow-ups`,
-                            'POST',
-                            {},
-                          )
-                        }
-                      >
-                        Agendar follow-up
-                      </button>
-                      {selected.lead?.status !== 'WON' &&
-                        selected.lead?.status !== 'LOST' && (
-                          <button
-                            className="danger-button"
-                            onClick={disqualify}
-                          >
-                            Desqualificar
-                          </button>
-                        )}
-                    </>
-                  )}
+                  <span>
+                    <strong>
+                      {selected.contact.name ?? selected.contact.phone}
+                    </strong>
+                    <small>WhatsApp · {selected.contact.phone}</small>
+                  </span>
+                </div>
+                <div className="chat-actions">
+                  <span
+                    className={`status-tag status-${selectedAutomation?.tone ?? 'neutral'}`}
+                  >
+                    <i /> {selectedAutomation?.label}
+                  </span>
+                  <div className="actions">
+                    {canWrite && (
+                      <>
+                        <button
+                          className="secondary-button"
+                          onClick={() =>
+                            void action(
+                              `/conversations/${selected.id}/assume`,
+                              'POST',
+                            )
+                          }
+                        >
+                          Assumir
+                        </button>
+                        <button
+                          className="secondary-button"
+                          onClick={() =>
+                            void action(
+                              `/conversations/${selected.id}/automation`,
+                              'PATCH',
+                              {
+                                paused: selected.automationState !== 'PAUSED',
+                                reason: 'Alterado pelo painel',
+                              },
+                            )
+                          }
+                        >
+                          {selected.automationState === 'PAUSED'
+                            ? 'Retomar automação'
+                            : 'Pausar automação'}
+                        </button>
+                        <button
+                          className="secondary-button"
+                          onClick={() =>
+                            void action(
+                              `/conversations/${selected.id}/follow-ups`,
+                              'POST',
+                              {},
+                            )
+                          }
+                        >
+                          Agendar follow-up
+                        </button>
+                        {selected.lead?.status !== 'WON' &&
+                          selected.lead?.status !== 'LOST' && (
+                            <button
+                              className="danger-button"
+                              onClick={disqualify}
+                            >
+                              Desqualificar
+                            </button>
+                          )}
+                      </>
+                    )}
+                  </div>
                 </div>
               </header>
               <div className="chat-history">
@@ -463,7 +505,7 @@ export default function ConversationsPage() {
                             minute: '2-digit',
                           })}
                           {' · '}
-                          {message.status}
+                          {getMessageStatusLabel(message.status)}
                         </small>
                         {message.direction === 'INBOUND' && canWrite && (
                           <button
@@ -514,19 +556,23 @@ export default function ConversationsPage() {
               </div>
               {canWrite && (
                 <form className="composer" onSubmit={send}>
-                  <textarea
-                    maxLength={4096}
-                    name="text"
-                    placeholder="Escreva uma mensagem…"
-                    required
-                    rows={2}
-                  />
+                  <div className="composer-field">
+                    <textarea
+                      aria-label="Mensagem"
+                      maxLength={4096}
+                      name="text"
+                      placeholder="Escreva uma mensagem…"
+                      required
+                      rows={2}
+                    />
+                    <small>Enter para nova linha · até 4.096 caracteres</small>
+                  </div>
                   <button
                     className="primary-button"
                     disabled={sending || Boolean(selected.contact.optedOutAt)}
                     type="submit"
                   >
-                    {sending ? 'Enviando…' : 'Enviar'}
+                    {sending ? 'Enviando…' : 'Enviar ↗'}
                   </button>
                 </form>
               )}
@@ -542,9 +588,19 @@ export default function ConversationsPage() {
               <h3>{selected.lead.service?.name ?? 'Serviço não definido'}</h3>
               <dl>
                 <dt>Etapa</dt>
-                <dd>{selected.lead.pipelineStage?.name}</dd>
+                <dd>
+                  <span className="stage-tag">
+                    {selected.lead.pipelineStage?.name}
+                  </span>
+                </dd>
                 <dt>Status</dt>
-                <dd>{selected.lead.status}</dd>
+                <dd>
+                  <span
+                    className={`status-tag status-${selectedLeadStatus?.tone ?? 'neutral'}`}
+                  >
+                    {selectedLeadStatus?.label}
+                  </span>
+                </dd>
                 <dt>Responsável</dt>
                 <dd>{selected.lead.owner?.name ?? 'Não atribuído'}</dd>
               </dl>

@@ -1,4 +1,9 @@
-# Pós-fechamento: proposta, pagamento e onboarding documental
+# Pós-fechamento: proposta, pagamento e onboarding societário
+
+> Fluxo atual: após a confirmação do pagamento, o cliente recebe um único link
+> seguro para preencher os dados da empresa e de todos os sócios e enviar as
+> cópias de identificação e comprovante de endereço. A coleta sequencial pelo
+> WhatsApp permanece apenas como compatibilidade de processos legados/manuais.
 
 ## Objetivo e estado da implementação
 
@@ -12,12 +17,13 @@ O fluxo implementado é:
 ```text
 reunião realizada -> proposta enviada -> aceite -> cobrança
 -> webhook/confirmacão mock idempotente -> processo
--> um item documental por vez -> storage privado -> OCR assíncrono
+-> portal seguro com empresa, todos os sócios e documentos -> storage privado -> OCR assíncrono
 -> revisão humana -> pronto para abertura
 ```
 
-O processo não é criado pelo simples aceite. Ele só é liberado por pagamento
-confirmado no backend ou por uma ação interna explicitamente auditada.
+O processo não é criado pelo simples aceite. Ele nasce exclusivamente após um
+pagamento confirmado no backend; não existe liberação manual que contorne essa
+regra.
 
 ## Inventário anterior e reaproveitamento
 
@@ -55,16 +61,22 @@ não criou uma entidade `Client` sem uma necessidade de domínio já validada.
 
 ### Uazapi, webhook e mídia
 
-- Entrada pública: `POST /webhooks/whatsapp/uazapi/:instanceId/:secret`.
+- Entrada pública pelo Nginx/Tunnel:
+  `POST /api/webhooks/whatsapp/uazapi/:instanceId/:secret`.
+- Rota interna da API, depois que o Nginx remove `/api`:
+  `POST /webhooks/whatsapp/uazapi/:instanceId/:secret`.
 - `UazapiWhatsAppProvider` valida o segredo e normaliza o payload para o
   contrato comum de WhatsApp.
 - `WebhookIngestionService` valida a instância e persiste
   `ProcessedWebhookEvent` com chave única `(provider, externalEventId)`.
 - `WebhookProcessingService` usa claim transacional, lock por conversa,
   tentativas e backoff. Duplicatas apenas incrementam `duplicateCount`.
-- Texto segue para a qualificação existente. Mídia, quando há exatamente um
-  item solicitado e MIME compatível, é ligada ao processo. Fora desse
-  contexto, vira **Documento não associado** e a conversa vai para revisão
+- Durante a coleta, respostas no formato `campo: valor` são ligadas diretamente
+  aos itens declarativos do checklist, como CPF, estado civil e profissão, sem
+  passar pelo OCR. Fora da coleta, texto segue para a qualificação existente.
+- Mídia com MIME compatível é ligada ao único documento pendente ou classificada
+  pela legenda/nome do arquivo. Com vários tipos pendentes e sem identificação
+  inequívoca, vira **Documento não associado** e a conversa vai para revisão
   humana.
 - O recebimento gera confirmação no WhatsApp, mas nunca aprovação automática.
 
@@ -122,13 +134,23 @@ O provider mock gera uma referência estável a partir da chave de idempotência
 `PaymentWebhookEvent` possui unicidade por provider/evento. Uma confirmação
 repetida não cria outro processo, mensagem ou cobrança.
 
-Para demonstração há duas entradas:
+Para demonstração e integração há duas entradas, ambas convergindo para a mesma
+orquestração idempotente:
 
-- `POST /payments/:id/mock-confirm`, autenticada e auditável;
+- `POST /public/payments/mock/:reference/confirm`, acionada somente pela página
+  do checkout mock para simular o evento do gateway;
 - `POST /webhooks/payments/mock`, que exige `x-payment-signature`.
 
 Um gateway real deve implementar `PaymentProvider`, validar assinatura nativa e
-ser selecionado por configuração. O frontend nunca grava `PAID` diretamente.
+ser selecionado por configuração. O painel interno não possui ação para gravar
+`PAID` diretamente.
+
+A confirmação cria ou recupera o processo de forma idempotente e solicita o
+checklist completo. Sem venda `PAID`, criação, avanço, revisão e reprocessamento
+de OCR ficam bloqueados. Em caso de estorno, a venda passa a `REFUNDED` e as
+ações do processo voltam a ser bloqueadas. Processos legados sem `saleId` só
+podem ser associados depois de uma confirmação de pagamento válida e quando
+existe uma única venda paga para o lead; casos ambíguos são recusados.
 
 ### Processo e checklist
 
@@ -147,8 +169,12 @@ pessoal, CPF quando necessário, comprovante de endereço, estado civil e
 profissão, dados de sócios, endereço empresarial, atividade/CNAE, capital
 social e percentual de participação.
 
-O avanço para o próximo item acontece somente depois da aprovação humana. Uma
-rejeição exige motivo e pode ser solicitada novamente pelo painel.
+Todos os itens pendentes são solicitados juntos, divididos em **cópias de
+documentos** e **dados que podem ser respondidos em texto**. Documentos seguem
+para OCR e aprovação humana; respostas declarativas são registradas no item do
+checklist. Uma rejeição exige motivo e pode ser solicitada novamente pelo
+painel. A coleta só termina quando todos os itens obrigatórios estiverem
+aprovados, inclusive quando houver vários documentos simultaneamente em revisão.
 
 ### Storage e OCR
 
@@ -162,8 +188,83 @@ rejeição exige motivo e pode ser solicitada novamente pelo painel.
 - Nenhuma mídia real é versionada; `.data/` está no `.gitignore`.
 - OCR roda pela outbox. O mock sugere schemas para RG/CNH e comprovante de
   endereço com confiança zero e `requiresHumanReview=true`.
+- O PaddleOCR executa uma inferência por vez fora do event loop. Requisições
+  simultâneas do mesmo documento compartilham a execução em andamento, e
+  `/health` continua respondendo com os contadores `active` e `queued`.
+- O timeout padrão do worker é de dez minutos para comportar PDFs de até dez
+  páginas em CPU. Falhas recuperáveis usam backoff específico do OCR, iniciado
+  em 60 segundos, antes de chegar a `DEAD_LETTER`.
+- Um OCR em `FAILED` pode ser reenfileirado no detalhe do processo. A operação
+  aceita apenas documento não revisado, reaproveita o job terminal e registra
+  histórico e auditoria `OCR_REQUEUED`.
 - Dados extraídos não atualizam cadastros. Após a primeira revisão, outra
   revisão não pode sobrescrever os dados aprovados.
+
+### Fluxo final do colaborador
+
+O painel nunca exige que o colaborador leia ou escreva JSON. Para cada arquivo,
+a revisão apresenta o documento privado ao lado dos campos sugeridos, traduzidos
+para rótulos de negócio como **Nome completo**, **CPF**, **Datas encontradas** e
+**Endereço**. O texto bruto continua disponível em uma seção recolhida para
+auditoria, sem ocupar a tarefa principal.
+
+1. **Recebido:** o arquivo foi armazenado e vinculado ao sócio/item correto.
+2. **OCR em processamento:** o colaborador aguarda; não há decisão disponível.
+3. **Pronto para conferência:** o colaborador compara arquivo e sugestões,
+   corrige campos diretamente no formulário e confirma ou rejeita.
+4. **Decisão registrada:** documento, responsável, campos corrigidos, motivo e
+   checklist são atualizados na mesma operação.
+
+A confiança exibida é apenas um indicador da leitura, nunca uma aprovação
+automática. Rejeitar exige uma orientação objetiva para o cliente. Falhas de OCR
+mostram a ação de reprocessamento e não liberam aprovação indevida.
+
+### Sincronização do checklist
+
+O checklist societário é recalculado após salvar empresa ou sócio, adicionar ou
+remover sócio, enviar ou substituir arquivo, solicitar correção, reenviar,
+aprovar documento e aprovar o cadastro. Itens agregados mostram quantos arquivos
+foram recebidos e aprovados entre todos os sócios.
+
+- dado preenchido: **Em conferência**;
+- dado incompleto: **Pendente/Solicitado**;
+- todos os arquivos do tipo recebidos: **Em conferência**;
+- algum arquivo rejeitado: **Correção solicitada**, com o motivo;
+- todos os arquivos do tipo aprovados: **Aprovado**;
+- dados societários aprovados pelo colaborador: **Aprovado**.
+
+Cada item exibe a hora da última atualização, e a tela recarrega o processo
+depois de toda mutação para evitar estado visual desatualizado.
+
+Eventos estruturados esperados nos logs:
+
+| Componente | Evento                      | Campos diagnósticos principais                    |
+| ---------- | --------------------------- | ------------------------------------------------- |
+| OCR        | `ocr.request.received`      | request, MIME, bytes, fila e execuções ativas     |
+| OCR        | `ocr.request.completed`     | duração, páginas, confiança e deduplicação        |
+| OCR        | `ocr.request.failed`        | duração e tipo interno da exceção                 |
+| Worker     | `ocr.document.processing`   | documento, tentativa, timeout, MIME e tamanho     |
+| Worker     | `ocr.document.extracted`    | duração, páginas, confiança e tamanho do texto    |
+| Worker     | `ocr.document.failed`       | código, tentativa, terminalidade e próximo retry  |
+| API        | `payment.process.activated` | pagamento, venda, processo e primeira confirmação |
+| API        | `payment.event.duplicate`   | pagamento, status e evento idempotente            |
+| API        | `payment.process.locked`    | pagamento, venda e motivo do bloqueio             |
+| API        | `process.action.blocked`    | processo, venda e estado do pagamento             |
+
+Os logs nunca incluem bytes, nome do arquivo, texto extraído, CPF ou CNPJ.
+Principais códigos operacionais:
+
+| Código                       | Retry | Significado                                  |
+| ---------------------------- | ----- | -------------------------------------------- |
+| `PADDLEOCR_TIMEOUT`          | sim   | inferência ultrapassou o timeout do worker   |
+| `PADDLEOCR_UNAVAILABLE`      | sim   | conexão com o serviço OCR falhou             |
+| `PADDLEOCR_HTTP_408/429/5xx` | sim   | serviço respondeu com falha transitória      |
+| `PADDLEOCR_HTTP_4xx`         | não   | requisição ou arquivo rejeitado pelo serviço |
+| `OCR_STORAGE_UNAVAILABLE`    | sim   | objeto privado não pôde ser lido             |
+| `OCR_STORAGE_BODY_MISSING`   | sim   | R2 respondeu sem corpo                       |
+| `OCR_INVALID_STORAGE_KEY`    | não   | chave tentou sair da raiz privada            |
+| `OCR_MEDIA_NOT_READY`        | sim   | download/storage ainda não concluiu          |
+| `OCR_PROVIDER_DISABLED`      | não   | OCR foi desativado por configuração          |
 
 ## Configuração
 
@@ -180,6 +281,7 @@ LOCAL_STORAGE_PATH=.data/documents
 MEDIA_MAX_SIZE_BYTES=10485760
 
 OCR_PROVIDER=mock
+PADDLEOCR_TIMEOUT_MS=600000
 ```
 
 Para R2, use `STORAGE_PROVIDER=r2` e configure `R2_ENDPOINT`,
@@ -190,13 +292,17 @@ web.
 
 ## Endpoints do módulo
 
+Os caminhos abaixo são rotas internas da API. Ao acessá-los pelo Nginx, painel
+ou Tunnel, acrescente o prefixo `/api`. A única entrada pública Uazapi é a rota
+explicitada acima; o hostname webhook-only não publica os demais endpoints.
+
 ```text
 POST  /leads/:leadId/proposals
 POST  /proposals/:id/send
 POST  /proposals/:id/accept
 GET   /public/proposals/:token
 POST  /public/proposals/:token/accept
-POST  /payments/:id/mock-confirm
+POST  /public/payments/mock/:reference/confirm
 POST  /webhooks/payments/:provider
 
 GET   /processes
@@ -208,6 +314,7 @@ PATCH /processes/:processId/checklist/:itemId
 POST  /processes/:processId/checklist/:itemId/request-again
 GET   /documents/unassociated
 PATCH /lead-documents/:id/ocr-review
+POST  /lead-documents/:id/ocr-retry
 GET   /media/:id
 ```
 
@@ -229,17 +336,22 @@ GET   /media/:id
    seguro recebido.
 5. Aceite pelo link ou painel. Confirme que existe cobrança pendente, mas ainda
    não existe processo.
-6. Clique **Confirmar pagamento mock**. Confirme que a proposta ficou paga, o
+6. Abra o checkout da cobrança e clique **Confirmar pagamento mock**. Confirme
+   que a proposta ficou paga, o
    processo foi criado uma única vez e o WhatsApp recebeu confirmação seguida
-   da primeira solicitação documental.
-7. Entregue uma imagem/PDF pelo webhook mock/Uazapi com um único item solicitado.
-   Confirme storage privado, checklist `UNDER_REVIEW` e job `OCR_PROCESS`.
-8. Execute o worker, abra o processo e compare documento/campos sugeridos.
-9. Corrija e aprove. Confirme a solicitação do próximo item. Em outro item,
-   rejeite com motivo e use **Solicitar novamente**.
-10. Envie uma mídia sem item solicitado ou com MIME incompatível. Confirme a
+   da solicitação completa de documentos e dados.
+7. Responda CPF, estado civil e profissão como texto no formato `campo: valor`.
+   Confirme os valores nas notas dos respectivos itens do checklist.
+8. Entregue cada imagem/PDF pelo webhook mock/Uazapi, usando na legenda `CNH`,
+   `RG` ou `COMPROVANTE DE ENDEREÇO`. Confirme storage privado, checklist
+   `UNDER_REVIEW` e job `OCR_PROCESS`.
+9. Execute o worker, abra o processo e compare documento/campos sugeridos.
+10. Corrija e aprove. Em outro item,
+    rejeite com motivo e use **Solicitar novamente**.
+11. Envie uma mídia sem legenda enquanto houver mais de um tipo documental
+    solicitado, ou use MIME incompatível. Confirme a
     seção **Documentos não associados** e a conversa encaminhada à revisão.
-11. Tente abrir `/media/:id` sem sessão, com papel sem permissão ou por outra
+12. Tente abrir `/media/:id` sem sessão, com papel sem permissão ou por outra
     organização; o arquivo não deve ser entregue.
 
 ## Validação automatizada
@@ -267,7 +379,16 @@ storage privado/path traversal e OCR sempre sujeito a revisão humana.
   assinatura/webhook aprovada.
 - O provider OCR local não interpreta o arquivo nem fornece orientação jurídica
   ou tributária.
-- A classificação automática só ocorre quando há exatamente um item solicitado;
-  não existe tentativa heurística de adivinhar documento fora de contexto.
+- A classificação automática usa apenas um tipo documental pendente ou uma
+  legenda/nome inequívoco. Não existe tentativa heurística de adivinhar
+  documento ambíguo fora desse contexto.
 - Storage local é apropriado para desenvolvimento de instância única. Produção
   deve usar R2 privado ou outro adapter com garantias equivalentes.
+
+# para limpar os leads do piloto:
+
+rtk docker exec pacec-pilot-postgres psql -U pacec_pilot -d pacec_pilot -v ON_ERROR_STOP=1 -c 'TRUNCATE TABLE "Contact", "ProcessedWebhookEvent", "AuditLog", "Notification" RESTART IDENTITY CASCADE;'
+
+rtk docker exec pacec-pilot-api-1 sh -lc 'find /workspace/.data/documents -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +'
+
+rtk docker exec pacec-pilot-postgres psql -U pacec_pilot -d pacec_pilot -c 'SELECT (SELECT count(_) FROM "Lead") AS leads, (SELECT count(_) FROM "BusinessProcess") AS processos, (SELECT count(_) FROM "LeadDocument") AS documentos, (SELECT count(_) FROM "Conversation") AS conversas;'

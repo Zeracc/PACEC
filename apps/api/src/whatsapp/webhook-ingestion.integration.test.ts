@@ -196,6 +196,7 @@ describe('webhook ingestion and idempotency', () => {
     const streamKey = `uazapi:${externalInstanceId}:${senderPhone}`;
     const firstAt = new Date(Date.now() - 2_000);
     const secondAt = new Date(Date.now() - 1_000);
+    const thirdAt = new Date();
     for (const event of [
       {
         externalEventId: `${externalInstanceId}:messages:ordered-1`,
@@ -208,6 +209,12 @@ describe('webhook ingestion and idempotency', () => {
         providerMessageId: 'ordered-2',
         occurredAt: secondAt,
         text: '1',
+      },
+      {
+        externalEventId: `${externalInstanceId}:messages:ordered-3`,
+        providerMessageId: 'ordered-3',
+        occurredAt: thirdAt,
+        text: 'Sim',
       },
     ]) {
       await prisma.processedWebhookEvent.create({
@@ -255,11 +262,11 @@ describe('webhook ingestion and idempotency', () => {
       conversation.messages
         .filter((message) => message.direction === 'INBOUND')
         .map((message) => message.providerMessageId),
-    ).toEqual(['ordered-1', 'ordered-2']);
+    ).toEqual(['ordered-1', 'ordered-2', 'ordered-3']);
     expect(
       conversation.messages
         .filter((message) => message.direction === 'OUTBOUND')
         .map((message) => message.type),
-    ).toEqual(['INTERACTIVE', 'TEXT']);
+    ).toEqual(['INTERACTIVE', 'INTERACTIVE', 'TEXT']);
   });
 });

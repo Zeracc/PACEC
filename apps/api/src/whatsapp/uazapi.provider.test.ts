@@ -142,6 +142,77 @@ describe('UazapiWhatsAppProvider integration', () => {
     ]);
   });
 
+  test('falls back to text when the interactive menu endpoint fails', async () => {
+    const requests: Array<{
+      path: string;
+      body: unknown;
+      idempotency: string;
+    }> = [];
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (request) => {
+        const path = new URL(request.url).pathname;
+        requests.push({
+          path,
+          body: await request.json(),
+          idempotency: request.headers.get('x-idempotency-key') ?? '',
+        });
+        if (path === '/send/menu') {
+          return new Response('interactive menu unavailable', { status: 500 });
+        }
+        return Response.json({ id: `fallback-${requests.length}` });
+      },
+    });
+    runningServers.push(server);
+    const provider = createProvider(server.url.toString());
+
+    const result = await provider.sendChoice({
+      organizationId: 'organization-1',
+      recipientPhone: '5511999999999',
+      body: 'Escolha um serviço:',
+      options: [
+        { id: 'service:opening', title: 'Abertura de empresa' },
+        { id: 'service:accounting', title: 'Contabilidade mensal' },
+      ],
+      presentation: 'auto',
+      footer: 'Responda com o número ou nome.',
+      clientMessageId: 'choice-fallback-1',
+    });
+
+    expect(result.providerMessageId).toBe('fallback-2');
+    expect(requests).toEqual([
+      {
+        path: '/send/menu',
+        body: {
+          number: '5511999999999',
+          type: 'button',
+          text: 'Escolha um serviço:',
+          choices: [
+            'Abertura de empresa|service:opening',
+            'Contabilidade mensal|service:accounting',
+          ],
+          footerText: 'Responda com o número ou nome.',
+        },
+        idempotency: 'choice-fallback-1',
+      },
+      {
+        path: '/send/text',
+        body: {
+          number: '5511999999999',
+          text: [
+            'Escolha um serviço:',
+            '',
+            '1. Abertura de empresa',
+            '2. Contabilidade mensal',
+            '',
+            'Responda com o número ou nome.',
+          ].join('\n'),
+        },
+        idempotency: 'choice-fallback-1:text-fallback',
+      },
+    ]);
+  });
+
   test('retries only a recoverable upstream failure', async () => {
     let attempts = 0;
     const server = Bun.serve({
