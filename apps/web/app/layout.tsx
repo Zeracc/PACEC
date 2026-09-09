@@ -11,29 +11,8 @@ export const metadata: Metadata = {
     default: 'PACEC',
     template: '%s | PACEC',
   },
-  description: 'Automação comercial para escritórios contábeis',
-  openGraph: {
-    type: 'website',
-    locale: 'pt_BR',
-    title: 'Agentes de IA que conectam contexto, sistemas e ação.',
-    description:
-      'Agentes conectados às regras, documentos e sistemas da empresa para executar processos controlados.',
-    images: [
-      {
-        url: '/og.png',
-        width: 1734,
-        height: 907,
-        alt: 'Software house: agentes de IA que conectam contexto, sistemas e ação.',
-      },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Agentes de IA que conectam contexto, sistemas e ação.',
-    description:
-      'Agentes conectados às regras, documentos e sistemas da empresa para executar processos controlados.',
-    images: ['/og.png'],
-  },
+  description: 'Gerencie contatos, atendimentos e processos no PACEC.',
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({

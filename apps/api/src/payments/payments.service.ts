@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import {
   ConflictException,
   Inject,
@@ -23,6 +21,7 @@ import {
 import { logger } from '@pacec/logger';
 
 import { followUpRules, scheduleAfter } from '../followups/rules.js';
+import { OnboardingService } from '../onboarding/onboarding.service.js';
 import { ProcessesService } from '../processes/processes.service.js';
 import { MockPaymentProvider } from './mock-payment.provider.js';
 import { PAYMENT_PROVIDER } from './payment.tokens.js';
@@ -60,6 +59,7 @@ export class PaymentsService {
   constructor(
     @Optional() @Inject(PAYMENT_PROVIDER) provider?: PaymentProvider,
     @Optional() processes?: ProcessesService,
+    @Optional() private readonly onboarding?: OnboardingService,
   ) {
     this.provider = provider ?? new MockPaymentProvider();
     this.processes = processes ?? new ProcessesService();
@@ -260,7 +260,6 @@ export class PaymentsService {
             'PAYMENT_CONFIRMED',
             followUpRules.paymentPending.purpose,
           );
-          await this.enqueueConfirmation(repositories, payment);
         }
         const process = await this.processes.createForSale(
           repositories,
@@ -268,6 +267,24 @@ export class PaymentsService {
           payment.sale,
         );
         processId = process.id;
+        if (this.onboarding) {
+          const release = await this.onboarding.createAfterPayment(
+            repositories,
+            {
+              organizationId: payment.organizationId,
+              processId,
+              saleId: payment.sale.id,
+              leadId: payment.sale.leadId,
+            },
+          );
+          if (release.created) {
+            await this.onboarding.sendReleasedMessage(repositories, {
+              organizationId: payment.organizationId,
+              lead: payment.proposal.lead,
+              token: release.token,
+            });
+          }
+        }
         logger.info('payment.process.activated', {
           organizationId: payment.organizationId,
           provider: this.provider.name,
@@ -329,53 +346,5 @@ export class PaymentsService {
         processId,
       };
     });
-  }
-
-  private async enqueueConfirmation(
-    repositories: Parameters<Parameters<typeof withTransaction>[0]>[0],
-    payment: NonNullable<
-      Awaited<
-        ReturnType<
-          ReturnType<
-            typeof createRepositories
-          >['payments']['findByExternalReference']
-        >
-      >
-    >,
-  ) {
-    const conversation = payment.proposal.lead.conversations[0];
-    if (!conversation?.whatsappInstance) return;
-    const content =
-      'Pagamento confirmado. Sua contratação foi liberada e seu processo será iniciado agora.';
-    const clientMessageId = randomUUID();
-    const message = await repositories.messages.create(
-      { organizationId: payment.organizationId },
-      {
-        conversationId: conversation.id,
-        whatsappInstanceId: conversation.whatsappInstance.id,
-        clientMessageId,
-        direction: 'OUTBOUND',
-        type: 'TEXT',
-        status: 'QUEUED',
-        content,
-      },
-    );
-    await repositories.outbox.enqueue(
-      { organizationId: payment.organizationId },
-      {
-        type: 'WHATSAPP_SEND',
-        conversationId: conversation.id,
-        messageId: message.id,
-        payload: {
-          organizationId: payment.organizationId,
-          messageId: message.id,
-          clientMessageId,
-          recipientPhone: payment.proposal.lead.contact.phone,
-          content: { kind: 'text', text: content },
-          provider: conversation.whatsappInstance.provider,
-          externalInstanceId: conversation.whatsappInstance.externalInstanceId,
-        },
-      },
-    );
   }
 }

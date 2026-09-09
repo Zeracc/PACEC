@@ -40,8 +40,9 @@ export default function MockPaymentPage() {
           <>
             <p>Pagamento confirmado com sucesso.</p>
             <p className="muted">
-              O processo foi iniciado automaticamente e a primeira solicitação
-              documental será enviada pelo canal de atendimento.
+              O processo foi iniciado automaticamente. O link seguro para o
+              cadastro da empresa e envio dos documentos será enviado pelo canal
+              de atendimento.
             </p>
           </>
         ) : (

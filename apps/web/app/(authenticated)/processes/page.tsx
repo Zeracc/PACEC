@@ -16,6 +16,21 @@ export default function ProcessesPage() {
   const [items, setItems] = useState<BusinessProcess[]>([]);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [onboardingStatus, setOnboardingStatus] = useState('');
+  const [onboardings, setOnboardings] = useState<
+    Array<{
+      id: string;
+      status: string;
+      updatedAt: string;
+      lead: { contact: { name?: string | null; phone: string } };
+      process: {
+        id: string;
+        service: { name: string };
+        responsible?: { name: string } | null;
+      };
+      _count: { partners: number; issues: number };
+    }>
+  >([]);
   const [unassociated, setUnassociated] = useState<
     Array<{
       id: string;
@@ -36,6 +51,19 @@ export default function ProcessesPage() {
         ),
       );
   }, [status]);
+
+  useEffect(() => {
+    const query = onboardingStatus ? `?status=${onboardingStatus}` : '';
+    api<typeof onboardings>(`/onboardings${query}`)
+      .then(setOnboardings)
+      .catch((caught) =>
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'Falha ao carregar cadastros.',
+        ),
+      );
+  }, [onboardingStatus]);
 
   useEffect(() => {
     api<typeof unassociated>('/documents/unassociated')
@@ -71,6 +99,88 @@ export default function ProcessesPage() {
         </select>
       </header>
       {error && <p className="form-error">{error}</p>}
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Cadastros societários</h2>
+            <p className="muted">
+              Acompanhe preenchimento, conferência e correções.
+            </p>
+          </div>
+          <select
+            aria-label="Filtrar cadastros"
+            onChange={(event) => setOnboardingStatus(event.target.value)}
+            value={onboardingStatus}
+          >
+            <option value="">Todos os cadastros</option>
+            <option value="PENDING">Aguardando preenchimento</option>
+            <option value="IN_PROGRESS">Em preenchimento</option>
+            <option value="SUBMITTED">Enviado</option>
+            <option value="UNDER_REVIEW">Em conferência</option>
+            <option value="CHANGES_REQUESTED">Correção solicitada</option>
+            <option value="APPROVED">Aprovado</option>
+            <option value="COMPLETED">Concluído</option>
+          </select>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Cliente</th>
+                <th>Serviço</th>
+                <th>Status</th>
+                <th>Sócios</th>
+                <th>Pendências</th>
+                <th>Responsável</th>
+                <th>Atualizado em</th>
+                <th aria-label="Ações" />
+              </tr>
+            </thead>
+            <tbody>
+              {onboardings.map((onboarding) => (
+                <tr key={onboarding.id}>
+                  <td>
+                    {onboarding.lead.contact.name ??
+                      onboarding.lead.contact.phone}
+                  </td>
+                  <td>{onboarding.process.service.name}</td>
+                  <td>
+                    <span
+                      className={`badge ${onboarding.status === 'CHANGES_REQUESTED' ? 'danger' : onboarding.status === 'APPROVED' || onboarding.status === 'COMPLETED' ? 'success' : ''}`}
+                    >
+                      {onboardingStatusLabel(onboarding.status)}
+                    </span>
+                  </td>
+                  <td>{onboarding._count.partners}</td>
+                  <td>{onboarding._count.issues}</td>
+                  <td>
+                    {onboarding.process.responsible?.name ?? 'Não atribuído'}
+                  </td>
+                  <td>
+                    {new Date(onboarding.updatedAt).toLocaleString('pt-BR')}
+                  </td>
+                  <td>
+                    <button
+                      className="secondary-button"
+                      onClick={() =>
+                        router.push(`/processes/${onboarding.process.id}`)
+                      }
+                      type="button"
+                    >
+                      Conferir
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!onboardings.length && (
+          <div className="empty-state compact-empty">
+            Nenhum cadastro encontrado.
+          </div>
+        )}
+      </section>
       <section className="panel">
         <div className="table-wrap">
           <table>
@@ -175,5 +285,19 @@ export default function ProcessesPage() {
         )}
       </section>
     </>
+  );
+}
+
+function onboardingStatusLabel(status: string) {
+  return (
+    {
+      PENDING: 'Aguardando preenchimento',
+      IN_PROGRESS: 'Em preenchimento',
+      SUBMITTED: 'Enviado',
+      UNDER_REVIEW: 'Em conferência',
+      CHANGES_REQUESTED: 'Correção solicitada',
+      APPROVED: 'Aprovado',
+      COMPLETED: 'Concluído',
+    }[status] ?? status
   );
 }

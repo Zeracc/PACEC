@@ -163,6 +163,20 @@
   background: #f8fbfa;
 }
 
+.checklist-status-counts {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.danger-text {
+  color: var(--danger);
+  font-weight: 700;
+}
+
 .checklist-summary strong,
 .checklist-summary small {
   display: block;
@@ -191,6 +205,22 @@
   padding: 11px;
   border: 1px solid var(--line);
   border-radius: 9px;
+}
+
+.checklist-approved {
+  border-color: #b7ddce;
+  background: #f4fbf8;
+}
+
+.checklist-under-review,
+.checklist-received {
+  border-color: #b9d1e5;
+  background: #f5f9fd;
+}
+
+.checklist-rejected {
+  border-color: #efb8b8;
+  background: #fff5f5;
 }
 
 .checklist-item > span {

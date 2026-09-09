@@ -258,12 +258,6 @@ export class ProcessesService {
       sale.id,
     );
     if (existing) {
-      await this.requestNextWithRepositories(
-        repositories,
-        organizationId,
-        existing.id,
-        userId,
-      );
       return existing;
     }
     const active = await repositories.businessProcesses.findActiveForLead(
@@ -308,12 +302,6 @@ export class ProcessesService {
       action,
       after: { leadId: sale.leadId, saleId: sale.id },
     });
-    await this.requestNextWithRepositories(
-      repositories,
-      organizationId,
-      process.id,
-      userId,
-    );
     return process;
   }
 
@@ -898,10 +886,12 @@ export class ProcessesService {
     },
   ) {
     if (!input.status || !['VALIDATED', 'REJECTED'].includes(input.status)) {
-      throw new BadRequestException('Invalid document review status.');
+      throw new BadRequestException('Status de revisão do documento inválido.');
     }
     if (input.status === 'REJECTED' && !input.reviewNotes?.trim()) {
-      throw new BadRequestException('Review notes are required when rejected.');
+      throw new BadRequestException(
+        'Informe o motivo antes de rejeitar o documento.',
+      );
     }
     return withTransaction(async (repositories) => {
       const scope = { organizationId: user.organizationId };
@@ -927,10 +917,12 @@ export class ProcessesService {
         );
       }
       if (document.status !== 'RECEIVED') {
-        throw new ConflictException('Document was already reviewed.');
+        throw new ConflictException('Este documento já foi revisado.');
       }
       if (!['COMPLETED', 'NOT_REQUESTED'].includes(document.ocrStatus)) {
-        throw new ConflictException('OCR extraction is not ready for review.');
+        throw new ConflictException(
+          'A leitura OCR ainda não está pronta para conferência.',
+        );
       }
       if (input.correctedData && document.ocrStatus === 'COMPLETED') {
         await repositories.leadDocuments.updateExtractedData(
@@ -1045,7 +1037,7 @@ export class ProcessesService {
       this.assertPaymentReleased(process);
       if (document.status !== 'RECEIVED' || document.ocrStatus !== 'FAILED') {
         throw new ConflictException(
-          'Only a failed, unreviewed OCR document can be reprocessed.',
+          'Somente um documento não revisado com falha no OCR pode ser reprocessado.',
         );
       }
       if (
@@ -1053,7 +1045,9 @@ export class ProcessesService {
         document.messageMedia.status !== 'AVAILABLE' ||
         !document.messageMedia.storageKey
       ) {
-        throw new ConflictException('OCR document media is not available.');
+        throw new ConflictException(
+          'O arquivo do documento não está disponível para o OCR.',
+        );
       }
       const failedJob = await repositories.outbox.findDeadLetterOcrForDocument(
         scope,

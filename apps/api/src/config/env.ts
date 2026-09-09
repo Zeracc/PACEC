@@ -52,6 +52,12 @@ const apiEnvironmentSchema = z
     CALENDAR_MEETING_URL: z.string().trim().url().optional(),
     CALENDAR_MEETING_LOCATION: z.string().trim().max(500).optional(),
     PUBLIC_APP_URL: z.string().trim().url().default('http://localhost:3000'),
+    ONBOARDING_TOKEN_TTL_HOURS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(720)
+      .default(168),
     PAYMENT_PROVIDER: z.enum(['mock']).default('mock'),
     PAYMENT_DUE_DAYS: z.coerce.number().int().min(1).max(90).default(7),
     MOCK_PAYMENT_WEBHOOK_SECRET: z

@@ -30,6 +30,22 @@ const allowedMimeTypes = new Set([
   'audio/mp4',
 ]);
 
+export function matchesDocumentSignature(bytes: Uint8Array, mimeType: string) {
+  const head = Buffer.from(bytes.subarray(0, 8));
+  if (mimeType === 'application/pdf') {
+    return head.subarray(0, 5).toString() === '%PDF-';
+  }
+  if (mimeType === 'image/jpeg') {
+    return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  }
+  if (mimeType === 'image/png') {
+    return head.equals(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    );
+  }
+  return false;
+}
+
 @Injectable()
 export class MediaStorageService {
   private readonly environment = loadApiEnvironment();
@@ -142,6 +158,34 @@ export class MediaStorageService {
       };
     }
     return null;
+  }
+
+  async storePortalUpload(input: {
+    organizationId: string;
+    bytes: Uint8Array;
+    mimeType: string;
+    fileName: string;
+  }) {
+    if (
+      !['application/pdf', 'image/jpeg', 'image/png'].includes(input.mimeType)
+    ) {
+      throw new Error('UNSUPPORTED_MEDIA_TYPE');
+    }
+    if (!input.bytes.byteLength) throw new Error('EMPTY_MEDIA');
+    if (input.bytes.byteLength > this.environment.MEDIA_MAX_SIZE_BYTES) {
+      throw new Error('MEDIA_TOO_LARGE');
+    }
+    if (!matchesDocumentSignature(input.bytes, input.mimeType)) {
+      throw new Error('MEDIA_SIGNATURE_MISMATCH');
+    }
+    await this.malwareScanner.assertClean(input.bytes);
+    return this.storage.store({
+      organizationId: input.organizationId,
+      bytes: input.bytes,
+      mimeType: input.mimeType,
+      originalFileName: input.fileName,
+      source: 'PANEL',
+    });
   }
 
   private async download(url: string) {

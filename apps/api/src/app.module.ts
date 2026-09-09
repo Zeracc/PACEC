@@ -27,6 +27,8 @@ import { LeadsController } from './leads/leads.controller.js';
 import { LeadsService } from './leads/leads.service.js';
 import { NotificationsController } from './notifications/notifications.controller.js';
 import { NotificationsService } from './notifications/notifications.service.js';
+import { OnboardingController } from './onboarding/onboarding.controller.js';
+import { OnboardingService } from './onboarding/onboarding.service.js';
 import { MockPaymentProvider } from './payments/mock-payment.provider.js';
 import { PAYMENT_PROVIDER } from './payments/payment.tokens.js';
 import { PaymentsController } from './payments/payments.controller.js';
@@ -51,6 +53,7 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
     FollowUpsController,
     LeadsController,
     NotificationsController,
+    OnboardingController,
     PaymentsController,
     ProcessesController,
     UsersController,
@@ -67,6 +70,7 @@ import { WhatsAppModule } from './whatsapp/whatsapp.module.js';
     FollowUpsService,
     LeadsService,
     NotificationsService,
+    OnboardingService,
     PaymentsService,
     ProcessesService,
     PasswordService,

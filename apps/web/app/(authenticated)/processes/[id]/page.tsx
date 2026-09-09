@@ -5,6 +5,12 @@ import { useParams } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../../src/components/app-shell';
+import {
+  HumanReadableData,
+  OcrReviewFieldsEditor,
+  OcrReviewFieldsSummary,
+} from '../../../../src/components/ocr-review-fields';
+import { OnboardingReview } from '../../../../src/components/onboarding-review';
 import { api, apiBaseUrl, jsonBody } from '../../../../src/lib/api';
 import {
   businessProcessStatuses,
@@ -25,7 +31,7 @@ export default function ProcessDetailsPage() {
   const [reviewingDocumentId, setReviewingDocumentId] = useState<string | null>(
     null,
   );
-  const [reviewDraft, setReviewDraft] = useState('');
+  const [reviewFields, setReviewFields] = useState<Record<string, unknown>>({});
   const [reviewNotes, setReviewNotes] = useState('');
 
   async function load() {
@@ -57,44 +63,22 @@ export default function ProcessDetailsPage() {
   async function updateProcess(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    let corporateData: Record<string, unknown> | null = null;
-    const corporateDataText = String(data.get('corporateData') ?? '').trim();
-    if (corporateDataText) {
-      try {
-        corporateData = JSON.parse(corporateDataText) as Record<
-          string,
-          unknown
-        >;
-      } catch {
-        setError('Os dados societários devem estar em JSON válido.');
-        return;
-      }
-    }
     await mutate(`/processes/${id}`, 'PATCH', {
       status: data.get('status'),
       deadlineAt: data.get('deadlineAt') || null,
       notes: data.get('notes'),
-      corporateData,
     });
   }
 
   function beginReview(document: LeadDocument) {
     setError('');
     setReviewingDocumentId(document.id);
-    setReviewDraft(JSON.stringify(document.extractedData ?? {}, null, 2));
+    setReviewFields({ ...(document.extractedData ?? {}) });
     setReviewNotes(document.reviewNotes ?? '');
   }
 
   async function submitReview(document: LeadDocument, approved: boolean) {
-    let correctedData: Record<string, unknown> | undefined;
-    if (approved) {
-      try {
-        correctedData = JSON.parse(reviewDraft) as Record<string, unknown>;
-      } catch {
-        setError('Os campos revisados precisam estar em JSON válido.');
-        return;
-      }
-    } else if (!reviewNotes.trim()) {
+    if (!approved && !reviewNotes.trim()) {
       setError('Informe o motivo da rejeição antes de concluir.');
       return;
     }
@@ -104,7 +88,7 @@ export default function ProcessDetailsPage() {
         method: 'PATCH',
         ...jsonBody({
           status: approved ? 'VALIDATED' : 'REJECTED',
-          correctedData,
+          correctedData: approved ? reviewFields : undefined,
           reviewNotes: approved ? undefined : reviewNotes.trim(),
         }),
       });
@@ -131,6 +115,15 @@ export default function ProcessDetailsPage() {
   const progress = process.checklist.length
     ? Math.round((completed / process.checklist.length) * 100)
     : 100;
+  const awaitingReview = process.checklist.filter((item) =>
+    ['RECEIVED', 'UNDER_REVIEW'].includes(item.status),
+  ).length;
+  const rejected = process.checklist.filter(
+    (item) => item.status === 'REJECTED',
+  ).length;
+  const pending = process.checklist.filter((item) =>
+    ['PENDING', 'REQUESTED'].includes(item.status),
+  ).length;
 
   return (
     <>
@@ -145,7 +138,7 @@ export default function ProcessDetailsPage() {
             {businessProcessStatusLabels[process.status]}
           </p>
         </div>
-        {canWrite && (
+        {canWrite && !process.companyOnboarding && (
           <button
             className="primary-button"
             onClick={() =>
@@ -158,6 +151,14 @@ export default function ProcessDetailsPage() {
       </header>
       {error && <p className="form-error">{error}</p>}
       <section className="grid lead-detail-grid">
+        {process.companyOnboarding && (
+          <OnboardingReview
+            onboarding={process.companyOnboarding}
+            canWrite={canWrite}
+            reload={load}
+            setError={setError}
+          />
+        )}
         <article className="panel">
           <h2>Operação</h2>
           <dl>
@@ -206,21 +207,6 @@ export default function ProcessDetailsPage() {
               />
             </label>
             <label>
-              {process.type === 'ABERTURA_DE_EMPRESA'
-                ? 'Dados societários (JSON)'
-                : 'Dados do processo (JSON)'}
-              <textarea
-                defaultValue={JSON.stringify(
-                  process.corporateData ?? {},
-                  null,
-                  2,
-                )}
-                disabled={!canWrite}
-                name="corporateData"
-                rows={6}
-              />
-            </label>
-            <label>
               Observações
               <textarea
                 defaultValue={process.notes ?? ''}
@@ -235,6 +221,18 @@ export default function ProcessDetailsPage() {
               </button>
             )}
           </form>
+          <div className="section-gap">
+            <h3>
+              {process.type === 'ABERTURA_DE_EMPRESA'
+                ? 'Dados societários consolidados'
+                : 'Dados consolidados do processo'}
+            </h3>
+            <p className="muted">
+              Estes dados são formados pelo cadastro e pelas validações. Não é
+              necessário editar código ou JSON.
+            </p>
+            <HumanReadableData data={process.corporateData} />
+          </div>
         </article>
         <article className="panel full-span">
           <h2>Checklist de documentos e dados</h2>
@@ -246,16 +244,30 @@ export default function ProcessDetailsPage() {
               </small>
             </span>
             <progress max={100} value={progress} />
+            <div className="checklist-status-counts">
+              <span>{pending} pendente(s)</span>
+              <span>{awaitingReview} em conferência</span>
+              <span className={rejected ? 'danger-text' : ''}>
+                {rejected} com correção
+              </span>
+            </div>
           </div>
           <div className="checklist-items section-gap">
             {process.checklist.map((item) => (
-              <div className="checklist-item" key={item.id}>
+              <div
+                className={`checklist-item checklist-${item.status.toLocaleLowerCase('pt-BR').replaceAll('_', '-')}`}
+                key={item.id}
+              >
                 <span aria-hidden="true">
                   {item.status === 'APPROVED'
                     ? '✓'
-                    : item.status === 'REQUESTED'
-                      ? '→'
-                      : '○'}
+                    : item.status === 'REJECTED'
+                      ? '×'
+                      : ['RECEIVED', 'UNDER_REVIEW'].includes(item.status)
+                        ? '◔'
+                        : item.status === 'REQUESTED'
+                          ? '→'
+                          : '○'}
                 </span>
                 <div>
                   <strong>{item.name}</strong>
@@ -270,6 +282,15 @@ export default function ProcessDetailsPage() {
                     <small className="muted">{item.description}</small>
                   )}
                   {item.notes && <small className="muted">{item.notes}</small>}
+                  {item.rejectionReason && (
+                    <small className="form-error">{item.rejectionReason}</small>
+                  )}
+                  {item.updatedAt && (
+                    <small className="muted">
+                      Atualizado em{' '}
+                      {new Date(item.updatedAt).toLocaleString('pt-BR')}
+                    </small>
+                  )}
                 </div>
                 {canWrite &&
                   !item.isRequired &&
@@ -306,15 +327,28 @@ export default function ProcessDetailsPage() {
             ))}
           </div>
         </article>
-        <article className="panel full-span">
+        <article className="panel full-span" id="ocr-review">
           <h2>Revisão de OCR</h2>
-          <p className="muted">
-            Compare a imagem privada com a extração antes de validar. A decisão
-            fica registrada no processo.
-          </p>
+          <div className="ocr-operator-guide">
+            <strong>Como conferir</strong>
+            <ol>
+              <li>Abra o arquivo e confira se ele está legível.</li>
+              <li>Compare os campos sugeridos pelo OCR com o documento.</li>
+              <li>Corrija os valores na tela, se necessário.</li>
+              <li>Confirme ou rejeite informando o motivo.</li>
+            </ol>
+            <p>
+              O OCR apenas sugere informações. A validação humana é obrigatória
+              e atualiza automaticamente o checklist.
+            </p>
+          </div>
           <div className="document-review-list section-gap">
             {process.documents?.map((document) => (
-              <article className="document-review-card" key={document.id}>
+              <article
+                className="document-review-card"
+                id={`ocr-document-${document.id}`}
+                key={document.id}
+              >
                 <div className="document-preview">
                   {document.messageMedia?.id &&
                   document.messageMedia.mimeType.startsWith('image/') ? (
@@ -347,12 +381,14 @@ export default function ProcessDetailsPage() {
                   <div className="document-review-heading">
                     <div>
                       <h3>{document.documentType}</h3>
+                      {document.personName && (
+                        <p className="document-owner">
+                          Titular: <strong>{document.personName}</strong>
+                        </p>
+                      )}
                       <p className="muted">
                         OCR: {ocrStatusLabels[document.ocrStatus]} · Documento:{' '}
                         {leadDocumentStatusLabels[document.status]}
-                        {document.confidence != null
-                          ? ` · confiança ${(document.confidence * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`
-                          : ''}
                       </p>
                     </div>
                     <span
@@ -368,8 +404,24 @@ export default function ProcessDetailsPage() {
                     </span>
                   </div>
 
+                  <div
+                    className={`ocr-status-explanation ocr-${document.ocrStatus.toLocaleLowerCase('pt-BR')}`}
+                  >
+                    <strong>{ocrStatusTitle(document)}</strong>
+                    <span>{ocrStatusInstruction(document)}</span>
+                    {document.confidence != null && (
+                      <small>
+                        Confiança média da leitura:{' '}
+                        {(document.confidence * 100).toLocaleString('pt-BR', {
+                          maximumFractionDigits: 1,
+                        })}
+                        %. Esse percentual não substitui a conferência humana.
+                      </small>
+                    )}
+                  </div>
+
                   {document.extractedText && (
-                    <details className="ocr-raw-text" open>
+                    <details className="ocr-raw-text">
                       <summary>Texto reconhecido pelo OCR</summary>
                       <pre>{document.extractedText}</pre>
                     </details>
@@ -396,30 +448,37 @@ export default function ProcessDetailsPage() {
                     </div>
                   )}
 
-                  {document.status === 'RECEIVED' &&
+                  {!process.companyOnboarding &&
+                  document.status === 'RECEIVED' &&
                   ['COMPLETED', 'NOT_REQUESTED'].includes(document.ocrStatus) &&
                   canWrite ? (
                     reviewingDocumentId === document.id ? (
                       <div className="document-review-form">
+                        <div>
+                          <h4>Campos encontrados</h4>
+                          <p className="muted">
+                            Ajuste somente o que estiver diferente do arquivo.
+                            Campos vazios significam que o OCR não conseguiu
+                            identificar o valor.
+                          </p>
+                        </div>
+                        <OcrReviewFieldsEditor
+                          data={reviewFields}
+                          onChange={setReviewFields}
+                        />
                         <label>
-                          Campos revisados (JSON)
-                          <textarea
-                            onChange={(event) =>
-                              setReviewDraft(event.target.value)
-                            }
-                            rows={9}
-                            value={reviewDraft}
-                          />
-                        </label>
-                        <label>
-                          Motivo da rejeição (obrigatório apenas ao rejeitar)
+                          Motivo da rejeição
                           <textarea
                             onChange={(event) =>
                               setReviewNotes(event.target.value)
                             }
+                            placeholder="Ex.: imagem cortada, documento ilegível ou dados divergentes"
                             rows={3}
                             value={reviewNotes}
                           />
+                          <small className="muted">
+                            Obrigatório somente para solicitar um novo arquivo.
+                          </small>
                         </label>
                         <div className="actions">
                           <button
@@ -430,18 +489,18 @@ export default function ProcessDetailsPage() {
                             Cancelar
                           </button>
                           <button
-                            className="secondary-button"
+                            className="secondary-button danger-action"
                             onClick={() => void submitReview(document, false)}
                             type="button"
                           >
-                            Rejeitar documento
+                            Rejeitar e solicitar correção
                           </button>
                           <button
                             className="primary-button"
                             onClick={() => void submitReview(document, true)}
                             type="button"
                           >
-                            Confirmar validação
+                            Confirmar dados e aprovar
                           </button>
                         </div>
                       </div>
@@ -451,15 +510,21 @@ export default function ProcessDetailsPage() {
                         onClick={() => beginReview(document)}
                         type="button"
                       >
-                        Revisar documento
+                        Conferir campos extraídos
                       </button>
                     )
                   ) : (
                     <div className="document-review-result">
+                      {process.companyOnboarding &&
+                        document.status === 'RECEIVED' && (
+                          <p className="muted">
+                            A decisão deste arquivo é registrada no cartão do
+                            respectivo sócio, em Cadastro societário, no início
+                            desta página.
+                          </p>
+                        )}
                       {document.extractedData && (
-                        <pre>
-                          {JSON.stringify(document.extractedData, null, 2)}
-                        </pre>
+                        <OcrReviewFieldsSummary data={document.extractedData} />
                       )}
                       {document.reviewedAt && (
                         <p className="muted">
@@ -507,4 +572,42 @@ export default function ProcessDetailsPage() {
       </section>
     </>
   );
+}
+
+function ocrStatusTitle(document: LeadDocument) {
+  if (document.status === 'VALIDATED') return 'Conferência concluída';
+  if (document.status === 'REJECTED') return 'Documento rejeitado';
+  switch (document.ocrStatus) {
+    case 'PENDING':
+      return 'Aguardando leitura automática';
+    case 'PROCESSING':
+      return 'OCR processando o arquivo';
+    case 'COMPLETED':
+      return 'Pronto para conferência humana';
+    case 'FAILED':
+      return 'Falha na leitura automática';
+    default:
+      return 'Documento sem leitura automática';
+  }
+}
+
+function ocrStatusInstruction(document: LeadDocument) {
+  if (document.status === 'VALIDATED') {
+    return 'Os campos foram conferidos por um colaborador e o checklist foi atualizado.';
+  }
+  if (document.status === 'REJECTED') {
+    return 'O motivo foi registrado. Solicite ou aguarde o novo arquivo do cliente.';
+  }
+  switch (document.ocrStatus) {
+    case 'PENDING':
+      return 'O arquivo está na fila. Nenhuma ação do colaborador é necessária agora.';
+    case 'PROCESSING':
+      return 'Aguarde a conclusão. A página mostrará os campos assim que estiverem disponíveis.';
+    case 'COMPLETED':
+      return 'Abra a conferência, compare os valores com o arquivo e registre sua decisão.';
+    case 'FAILED':
+      return 'Confira se o arquivo abre normalmente e use Reprocessar OCR. Se falhar novamente, solicite outra cópia.';
+    default:
+      return 'Confira o arquivo manualmente antes de aprovar ou rejeitar.';
+  }
 }

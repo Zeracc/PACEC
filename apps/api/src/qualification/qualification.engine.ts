@@ -222,6 +222,24 @@ export class QualificationEngine {
     ) {
       return;
     }
+    if (
+      conversation.automationState === 'WAITING_HUMAN' &&
+      conversation.automationPauseReason === 'TOO_MANY_INVALID_ANSWERS' &&
+      !conversation.leadId &&
+      (this.isGreeting(normalized) || this.requestsServices(normalized))
+    ) {
+      await repositories.conversations.resumeAutomation(
+        scope,
+        conversation.id,
+        'AWAITING_SERVICE',
+      );
+      return this.offerServices(
+        repositories,
+        input,
+        conversation.id,
+        'SERVICE_MENU_RECOVERED',
+      );
+    }
     const conversationContext = this.contextObject(
       conversation.automationContext,
     );
@@ -277,6 +295,17 @@ export class QualificationEngine {
 
     if (conversation.automationState === 'AWAITING_SERVICE') {
       const services = await repositories.services.listActive(scope);
+      if (!services.length) {
+        return this.transferToHuman(repositories, input, 'NO_ACTIVE_SERVICE');
+      }
+      if (this.isGreeting(normalized) || this.requestsServices(normalized)) {
+        return this.offerServices(
+          repositories,
+          input,
+          conversation.id,
+          'SERVICE_MENU_REQUESTED',
+        );
+      }
       const service = this.matchService(
         services,
         normalized,
@@ -291,8 +320,66 @@ export class QualificationEngine {
             guidance:
               'Informe o nome ou o número de um dos serviços apresentados.',
           },
+          await this.serviceMenuReply(
+            repositories,
+            input,
+            services,
+            'service_menu_retry',
+          ),
         );
       }
+      return this.offerServiceEstimate(
+        repositories,
+        input,
+        conversation.id,
+        service,
+      );
+    }
+
+    if (conversation.automationState === 'AWAITING_SERVICE_CONFIRMATION') {
+      const context = this.contextObject(conversation.automationContext);
+      const services = await repositories.services.listActive(scope);
+      const service = services.find(
+        (candidate) => candidate.id === context.pendingServiceId,
+      );
+      if (!service) {
+        return this.offerServices(
+          repositories,
+          input,
+          conversation.id,
+          'PENDING_SERVICE_UNAVAILABLE',
+        );
+      }
+      if (
+        input.selectionId === 'service-estimate:no' ||
+        this.isNo(normalized)
+      ) {
+        await repositories.conversations.setAutomationContext(
+          scope,
+          conversation.id,
+          {},
+        );
+        return this.offerServices(
+          repositories,
+          input,
+          conversation.id,
+          'SERVICE_ESTIMATE_DECLINED',
+          'service_declined',
+        );
+      }
+      if (
+        input.selectionId !== 'service-estimate:yes' &&
+        !this.isYes(normalized)
+      ) {
+        return this.offerServiceEstimate(
+          repositories,
+          input,
+          conversation.id,
+          service,
+          'Toque em “Quero continuar” ou “Agora não”.',
+        );
+      }
+
       const stage = await repositories.pipelines.findDefaultInitialStage(scope);
       if (!stage)
         return this.transferToHuman(
@@ -745,7 +832,24 @@ export class QualificationEngine {
       'AWAITING_SERVICE',
       { reason, resetFailureCount: true },
     );
-    return this.enqueueReply(repositories, input, {
+    return this.enqueueReply(
+      repositories,
+      input,
+      await this.serviceMenuReply(repositories, input, services, templateCode),
+    );
+  }
+
+  private async serviceMenuReply(
+    repositories: Repositories,
+    input: InboundQualificationInput,
+    services: Array<{
+      id: string;
+      name: string;
+      description: string | null;
+    }>,
+    templateCode: string,
+  ): Promise<OutboundReply> {
+    return {
       kind: 'choice',
       body: await this.templates.render(
         input.organizationId,
@@ -765,7 +869,65 @@ export class QualificationEngine {
       presentation: 'auto',
       footer: 'Você também pode responder com o número ou nome do serviço.',
       listButton: 'Ver serviços',
+    };
+  }
+
+  private async offerServiceEstimate(
+    repositories: Repositories,
+    input: InboundQualificationInput,
+    conversationId: string,
+    service: {
+      id: string;
+      name: string;
+    },
+    footer = 'O valor final será confirmado antes do pagamento.',
+  ) {
+    const scope = { organizationId: input.organizationId };
+    const price = await repositories.servicePrices.currentForService(
+      scope,
+      service.id,
+    );
+    const totalInCents = price
+      ? price.amountInCents + price.setupFeeInCents
+      : null;
+    const estimate = totalInCents
+      ? `${this.formatCurrency(totalInCents)}${
+          price?.billingCycle === 'MONTHLY' ? ' por mês' : ''
+        }`
+      : 'definido após uma breve análise, antes de qualquer pagamento';
+    await repositories.conversations.setAutomationContext(
+      scope,
+      conversationId,
+      { pendingServiceId: service.id },
+    );
+    await repositories.conversations.transitionAutomation(
+      scope,
+      conversationId,
+      'AWAITING_SERVICE_CONFIRMATION',
+      { reason: 'SERVICE_ESTIMATE_PRESENTED', resetFailureCount: true },
+    );
+    return this.enqueueReply(repositories, input, {
+      kind: 'choice',
+      body: await this.templates.render(
+        input.organizationId,
+        'service_estimate',
+        { service: service.name, estimate },
+        repositories,
+      ),
+      options: [
+        { id: 'service-estimate:yes', title: 'Quero continuar' },
+        { id: 'service-estimate:no', title: 'Agora não' },
+      ],
+      presentation: 'button',
+      footer,
     });
+  }
+
+  private formatCurrency(amountInCents: number) {
+    return new Intl.NumberFormat('pt-BR', {
+      style: 'currency',
+      currency: 'BRL',
+    }).format(amountInCents / 100);
   }
 
   private async scheduleMeeting(
@@ -2385,7 +2547,7 @@ export class QualificationEngine {
   }
 
   private isNo(value: string) {
-    return ['nao', 'n', 'no', '0'].includes(value);
+    return ['nao', 'n', 'no', '0', '2'].includes(value);
   }
 
   private isOptOut(value: string) {
@@ -2410,6 +2572,12 @@ export class QualificationEngine {
 
   private requestsServices(value: string) {
     return /^(?:servico|servicos|menu|inicio)[.!]?$/u.test(value);
+  }
+
+  private isGreeting(value: string) {
+    return /^(?:oi+|ola+|opa|ei|e ai|bom dia|boa tarde|boa noite|hello|hey)(?:[,!?.\s]*(?:tudo bem|como vai))?[,!?.\s]*$/u.test(
+      value,
+    );
   }
 
   private requestsReschedule(value: string) {

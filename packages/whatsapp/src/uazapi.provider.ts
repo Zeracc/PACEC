@@ -11,6 +11,7 @@ import type {
   VerifyWebhookInput,
   WhatsAppProvider,
 } from '@pacec/contracts';
+import { logger } from '@pacec/logger';
 import { z } from 'zod';
 
 import { UazapiError } from './uazapi.error.js';
@@ -202,19 +203,67 @@ export class UazapiWhatsAppProvider implements WhatsAppProvider {
             ),
           ]
         : input.options.map((option) => `${option.title}|${option.id}`);
-    const payload = await this.client.post<UazapiSendResponse>(
-      '/send/menu',
-      {
-        number: input.recipientPhone,
-        type: presentation,
-        text: input.body,
-        choices,
-        footerText: input.footer,
-        listButton: presentation === 'list' ? input.listButton : undefined,
-      },
-      input.clientMessageId,
+    try {
+      const payload = await this.client.post<UazapiSendResponse>(
+        '/send/menu',
+        {
+          number: input.recipientPhone,
+          type: presentation,
+          text: input.body,
+          choices,
+          footerText: input.footer,
+          listButton: presentation === 'list' ? input.listButton : undefined,
+        },
+        input.clientMessageId,
+      );
+      return this.toSendMessageResult(payload);
+    } catch (error) {
+      if (!this.shouldFallbackChoiceToText(error)) throw error;
+      logger.info('uazapi.menu.fallback_to_text', {
+        provider: 'uazapi',
+        presentation,
+        optionCount: input.options.length,
+        errorCode: error.code,
+        status: error.status,
+      });
+      return this.sendText({
+        organizationId: input.organizationId,
+        recipientPhone: input.recipientPhone,
+        text: this.choiceFallbackText(input),
+        clientMessageId: `${input.clientMessageId}:text-fallback`,
+      });
+    }
+  }
+
+  private shouldFallbackChoiceToText(error: unknown): error is UazapiError {
+    return (
+      error instanceof UazapiError &&
+      [
+        'UAZAPI_BAD_REQUEST',
+        'UAZAPI_UPSTREAM_ERROR',
+        'UAZAPI_INVALID_RESPONSE',
+      ].includes(error.code)
     );
-    return this.toSendMessageResult(payload);
+  }
+
+  private choiceFallbackText(input: SendChoiceInput) {
+    const normalizedBody = input.body.toLocaleLowerCase('pt-BR');
+    const bodyAlreadyListsOptions = input.options.every((option) =>
+      normalizedBody.includes(option.title.toLocaleLowerCase('pt-BR')),
+    );
+    const numberedOptions = bodyAlreadyListsOptions
+      ? undefined
+      : input.options
+          .map(
+            (option, index) =>
+              `${index + 1}. ${option.title}${
+                option.description ? ` — ${option.description}` : ''
+              }`,
+          )
+          .join('\n');
+    return [input.body, numberedOptions, input.footer]
+      .filter((part): part is string => Boolean(part?.trim()))
+      .join('\n\n');
   }
 
   async sendMedia(input: SendMediaInput): Promise<SendMessageResult> {

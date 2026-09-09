@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import {
   createRepositories,
@@ -132,7 +132,52 @@ export class FollowUpProcessor {
               currentStep.templateCode,
             )
           : null;
-        const text = followUp.content?.trim() || template?.content?.trim();
+        let text = followUp.content?.trim() || template?.content?.trim();
+        if (followUp.purpose === 'ONBOARDING_INCOMPLETE') {
+          if (!conversation.leadId) {
+            await repositories.followUps.cancelById(
+              scope,
+              followUp.id,
+              'LEAD_NOT_AVAILABLE',
+            );
+            return;
+          }
+          const onboarding =
+            await repositories.companyOnboardings.findIncompleteByLead(
+              scope,
+              conversation.leadId,
+            );
+          if (!onboarding) {
+            await repositories.followUps.cancelById(
+              scope,
+              followUp.id,
+              'ONBOARDING_NOT_INCOMPLETE',
+            );
+            return;
+          }
+          const token = randomBytes(32).toString('base64url');
+          await repositories.companyOnboardings.update(scope, onboarding.id, {
+            publicTokenHash: createHash('sha256').update(token).digest('hex'),
+            publicTokenExpiresAt: new Date(
+              Date.now() +
+                Number(process.env.ONBOARDING_TOKEN_TTL_HOURS ?? 168) *
+                  60 *
+                  60 *
+                  1_000,
+            ),
+          });
+          const publicAppUrl =
+            process.env.PUBLIC_APP_URL ?? 'http://localhost:3000';
+          text = `Seu cadastro ainda não foi concluído. Continue de onde parou pelo link seguro:\n\n${publicAppUrl.replace(/\/$/, '')}/cadastro/${token}`;
+          await repositories.companyOnboardings.recordHistory(
+            scope,
+            onboarding.id,
+            {
+              actorType: 'SYSTEM',
+              action: 'INCOMPLETE_REMINDER_SENT',
+            },
+          );
+        }
         if (!text) throw new Error('Follow-up has no deliverable content.');
 
         const message = await repositories.messages.create(scope, {

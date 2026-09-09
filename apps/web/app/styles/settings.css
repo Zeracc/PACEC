@@ -162,6 +162,146 @@
   margin: 10px 0 0;
 }
 
+.ocr-operator-guide {
+  margin-top: 12px;
+  padding: 16px 18px;
+  border-left: 4px solid var(--brand);
+  border-radius: 10px;
+  background: var(--brand-soft);
+}
+
+.ocr-operator-guide ol {
+  display: grid;
+  gap: 4px;
+  margin: 9px 0;
+  padding-left: 22px;
+}
+
+.ocr-operator-guide p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ocr-status-explanation {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #f8fbfa;
+}
+
+.ocr-status-explanation span,
+.ocr-status-explanation small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ocr-status-explanation.ocr-failed {
+  border-color: #efb8b8;
+  background: #fff4f4;
+}
+
+.ocr-status-explanation.ocr-completed {
+  border-color: #abdcca;
+  background: #f0faf6;
+}
+
+.document-owner {
+  margin: 5px 0 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.document-review-form h4 {
+  margin: 0;
+}
+
+.document-review-form > div > p {
+  margin: 5px 0 0;
+}
+
+.ocr-fields-editor {
+  display: grid;
+  gap: 12px;
+}
+
+.ocr-technical-summary,
+.ocr-fields-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.ocr-technical-summary > div,
+.ocr-fields-summary > div {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fafcfb;
+}
+
+.ocr-technical-summary dt,
+.ocr-fields-summary dt {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ocr-technical-summary dd,
+.ocr-fields-summary dd {
+  overflow-wrap: anywhere;
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.ocr-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ocr-field-grid label {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ocr-field-grid input,
+.ocr-field-grid select,
+.ocr-field-grid textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+}
+
+.ocr-field-grid textarea {
+  resize: vertical;
+}
+
+.danger-action {
+  border-color: #d49797;
+  color: var(--danger);
+}
+
+.corporate-data-summary {
+  grid-template-columns: 1fr;
+}
+
 @media (max-width: 800px) {
   .document-review-card {
     grid-template-columns: 1fr;
@@ -170,6 +310,12 @@
   .document-preview {
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+
+  .ocr-field-grid,
+  .ocr-technical-summary,
+  .ocr-fields-summary {
+    grid-template-columns: 1fr;
   }
 }
 

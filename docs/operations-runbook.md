@@ -194,7 +194,8 @@ Essa é a sequência automatizada:
 6. consulta o hostname diretamente nos DNS autoritativos, evitando que o cache
    DNS negativo do Windows transforme propagação normal em falha permanente;
 7. valida HTTPS com o endereço autoritativo antes de depender do DNS local;
-8. aplica a origem pública dinâmica a CORS, cookies e links da API;
+8. aplica a origem pública dinâmica a CORS, cookies e links gerados pela API e
+   pelo worker de lembretes;
 9. valida novamente por resolução normal, como navegador e Uazapi usarão;
 10. atualiza `POST /webhook` e confirma por `GET /webhook` que a Uazapi gravou
     exatamente a nova URL;

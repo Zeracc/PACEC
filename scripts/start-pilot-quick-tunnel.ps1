@@ -229,7 +229,7 @@ function Test-NormalPublicAccess {
   return $panelExitCode -eq 0
 }
 
-function Invoke-ApiRecreateForPublicOrigin {
+function Invoke-AppServicesRecreateForPublicOrigin {
   param(
     [Parameter(Mandatory)][string]$Origin,
     [Parameter(Mandatory)][string[]]$Compose
@@ -256,9 +256,10 @@ function Invoke-ApiRecreateForPublicOrigin {
       --force-recreate `
       --wait `
       --wait-timeout 180 `
-      api
+      api `
+      worker
     if ($LASTEXITCODE -ne 0) {
-      throw "Could not recreate the API for public origin $Origin."
+      throw "Could not recreate API and worker for public origin $Origin."
     }
   } finally {
     foreach ($name in $names) {
@@ -271,7 +272,7 @@ function Invoke-ApiRecreateForPublicOrigin {
   }
 }
 
-function Restore-ApiFromDotEnv {
+function Restore-AppServicesFromDotEnv {
   param([Parameter(Mandatory)][string[]]$Compose)
 
   & docker compose @Compose up `
@@ -279,9 +280,10 @@ function Restore-ApiFromDotEnv {
     --force-recreate `
     --wait `
     --wait-timeout 180 `
-    api
+    api `
+    worker
   if ($LASTEXITCODE -ne 0) {
-    Write-Warning 'Could not restore the API environment from .env after Tunnel failure.'
+    Write-Warning 'Could not restore API and worker environment from .env after Tunnel failure.'
   }
 }
 
@@ -498,7 +500,7 @@ for ($tunnelAttempt = 1; $tunnelAttempt -le 3; $tunnelAttempt += 1) {
     }
 
     Write-Output '[Tunnel 6/7] Applying the public origin to API CORS, cookies and generated links...'
-    Invoke-ApiRecreateForPublicOrigin -Origin $publicOrigin -Compose $compose
+    Invoke-AppServicesRecreateForPublicOrigin -Origin $publicOrigin -Compose $compose
     if (-not (Test-ReadyWithResolvedAddress -Origin $publicOrigin -Addresses $publicAddresses)) {
       throw 'Public readiness failed after applying the dynamic origin to the API.'
     }
@@ -540,15 +542,15 @@ if (-not $activeProcess) {
     $previousState.origin -match '^https://[a-z0-9-]+\.trycloudflare\.com/?$'
   ) {
     try {
-      Invoke-ApiRecreateForPublicOrigin `
+      Invoke-AppServicesRecreateForPublicOrigin `
         -Origin ([string]$previousState.origin).TrimEnd('/') `
         -Compose $compose
     } catch {
       Write-Warning "Could not restore the previous public origin: $($_.Exception.Message)"
-      Restore-ApiFromDotEnv -Compose $compose
+      Restore-AppServicesFromDotEnv -Compose $compose
     }
   } else {
-    Restore-ApiFromDotEnv -Compose $compose
+    Restore-AppServicesFromDotEnv -Compose $compose
   }
   throw "All Quick Tunnel attempts failed. Last error: $lastTunnelError. Previous PACEC Tunnel, if any, was preserved."
 }
