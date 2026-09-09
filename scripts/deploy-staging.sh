@@ -5,6 +5,18 @@ set -eu
 
 export IMAGE_TAG
 
+staging_http_port="${STAGING_HTTP_PORT:-8080}"
+case "$staging_http_port" in
+  ''|*[!0-9]*)
+    echo 'STAGING_HTTP_PORT must be an integer from 1 through 65535.' >&2
+    exit 2
+    ;;
+esac
+if ! awk -v port="$staging_http_port" 'BEGIN { exit !(port >= 1 && port <= 65535) }'; then
+  echo 'STAGING_HTTP_PORT must be an integer from 1 through 65535.' >&2
+  exit 2
+fi
+
 compose() {
   docker compose \
     -p pacec-staging \
@@ -16,7 +28,7 @@ compose() {
 wait_for_readiness() {
   attempt=0
   until curl --fail --silent --show-error \
-    http://127.0.0.1:8080/api/ready >/dev/null; do
+    "http://127.0.0.1:$staging_http_port/api/ready" >/dev/null; do
     attempt=$((attempt + 1))
     if [ "$attempt" -ge 12 ]; then
       return 1
@@ -46,10 +58,10 @@ compose up -d postgres
 # schema are changed.
 sh ./scripts/backup-staging-postgres.sh
 
-compose --profile full pull
-compose --profile full run --rm api \
+compose --profile full --profile ocr pull
+compose --profile full --profile ocr run --rm api \
   bun run --filter @pacec/database migrate:deploy
-compose --profile full up -d --no-build
+compose --profile full --profile ocr up -d --no-build --wait --wait-timeout 300
 
 if wait_for_readiness; then
   echo "Staging deployed with image tag $IMAGE_TAG."
@@ -66,7 +78,7 @@ fi
 echo "Rolling application containers back to image tag $previous_image_tag." >&2
 IMAGE_TAG="$previous_image_tag"
 export IMAGE_TAG
-compose --profile full up -d --no-build
+compose --profile full --profile ocr up -d --no-build --wait --wait-timeout 300
 
 if wait_for_readiness; then
   echo "Application rollback completed with image tag $previous_image_tag." >&2

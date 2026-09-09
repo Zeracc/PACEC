@@ -4,7 +4,7 @@ O PACEC usa a Uazapi exclusivamente através de `UazapiWhatsAppProvider`. Casos 
 
 ## Configuração
 
-No `.env`, altere `WHATSAPP_PROVIDER` para `uazapi` e informe as variáveis abaixo apenas no ambiente da API:
+No `.env`, selecione `uazapi` para a API e informe:
 
 ```dotenv
 WHATSAPP_PROVIDER=uazapi
@@ -18,7 +18,13 @@ UAZAPI_TIMEOUT_MS=10000
 UAZAPI_MAX_RETRIES=2
 ```
 
-`UAZAPI_TOKEN` é enviado somente pelo backend no cabeçalho `token`; jamais deve ser configurado como `NEXT_PUBLIC_*`, incluído em logs ou enviado ao navegador. A configuração é validada na inicialização: as quatro variáveis da Uazapi são obrigatórias quando o provider é selecionado.
+`UAZAPI_TOKEN` é enviado somente pelo backend no cabeçalho `token`; jamais deve
+ser configurado como `NEXT_PUBLIC_*`, incluído em logs ou enviado ao navegador.
+A API exige as quatro variáveis da Uazapi. Quando
+`PILOT_WORKER_WHATSAPP_PROVIDER=uazapi`, o worker também recebe
+`UAZAPI_BASE_URL`, a credencial global de fallback e a mesma `ENCRYPTION_KEY`
+usada para descriptografar o token persistido. Para testar somente recebimento
+de webhook, mantenha o worker em `mock`.
 
 ## Instância e mensagens
 
@@ -38,10 +44,15 @@ somente fallback de transição. O worker precisa receber a mesma
 `ENCRYPTION_KEY` usada no provisionamento da instância.
 
 Quando uma instância temporária expirar, não altere somente o `.env`: o registro
-persistente também precisa ser rotacionado. No piloto, use
-`bun run pilot:rotate-uazapi` pelo container da API. O comando desativa a
-instância anterior, ativa a atual e atualiza seu token criptografado sem
-reconfigurar os demais dados do escritório.
+persistente também precisa ser rotacionado. No piloto, use o fluxo com backup e
+container correto:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\rotate-pilot-uazapi.ps1
+```
+
+O comando desativa a instância anterior, ativa a atual e atualiza seu token
+criptografado sem reconfigurar os demais dados do escritório.
 
 ## Mídias e anexos
 
@@ -58,7 +69,18 @@ Consulte a referência corrente dos endpoints na
 
 Configure na Uazapi os eventos `messages`, `messages_update` e `connection`, sem anexar o nome do evento à URL (`addUrlEvents: false`). O adapter normaliza mensagens recebidas, enviadas, entregues, lidas e falhas, além de atualizações de conexão. Eventos ainda não reconhecidos são registrados para diagnóstico.
 
-A Uazapi configura a URL do webhook, mas não define uma assinatura de entrega nesse contrato. Por isso, `UAZAPI_WEBHOOK_SECRET` é um segredo URL-safe do PACEC para proteger a rota receptora. Para cada instância registrada, configure a Uazapi para chamar `POST /webhooks/whatsapp/uazapi/<externalInstanceId>/<UAZAPI_WEBHOOK_SECRET>`. A rota valida e normaliza a entrega, registra-a de forma idempotente e responde `202` sem aguardar o processamento posterior.
+A Uazapi configura a URL do webhook, mas não define uma assinatura de entrega
+nesse contrato. Por isso, `UAZAPI_WEBHOOK_SECRET` é um segredo URL-safe do
+PACEC para proteger a rota receptora.
+
+A rota depende do ponto de entrada:
+
+- URL pública ou Nginx: `POST /api/webhooks/whatsapp/uazapi/<externalInstanceId>/<UAZAPI_WEBHOOK_SECRET>`;
+- API chamada diretamente na rede Docker: `POST /webhooks/whatsapp/uazapi/<externalInstanceId>/<UAZAPI_WEBHOOK_SECRET>`.
+
+O Nginx remove o prefixo `/api` ao encaminhar a requisição. A rota valida e
+normaliza a entrega, registra-a de forma idempotente e responde `202` sem
+aguardar o processamento posterior.
 
 Como o segredo integra a URL, configure o proxy reverso e a plataforma de observabilidade para não registrar esse caminho completo.
 
@@ -75,13 +97,22 @@ Na configuração de webhook da Uazapi, use uma requisição autenticada com o t
 ```json
 {
   "enabled": true,
-  "url": "https://api.seu-dominio.com/webhooks/whatsapp/uazapi/<externalInstanceId>/<UAZAPI_WEBHOOK_SECRET>",
+  "url": "https://hooks.seu-dominio.com/api/webhooks/whatsapp/uazapi/<externalInstanceId>/<UAZAPI_WEBHOOK_SECRET>",
   "events": ["messages", "messages_update", "connection"],
   "excludeMessages": ["wasSentByApi"],
   "addUrlEvents": false,
   "addUrlTypesMessages": false
 }
 ```
+
+Sem domínio, `start-pilot-quick-tunnel.ps1` cria a URL aleatória, espera sua
+publicação nos DNS autoritativos, configura essa rota por `POST /webhook` e a
+relê por `GET /webhook`; não copie manualmente uma URL antiga do log. Com
+domínio, o hostname `hooks` deve ser uma Published application apontada para a
+entrada webhook-only (`PILOT_WEBHOOK_HTTP_PORT`, padrão `8081`). Ele não deve
+apontar para o painel em `8080` nem usar Cloudflare Access. Consulte o
+[runbook operacional](operations-runbook.md) para a sequência e os testes
+negativos obrigatórios.
 
 ## Consentimento, janela de 24 horas e proteção de qualidade
 

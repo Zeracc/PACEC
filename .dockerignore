@@ -10,5 +10,14 @@ node_modules
 .env
 .env.*
 !.env.example
+!.env.backup.example
 coverage
 *.log
+.runtime
+.secrets
+backups
+*.dump
+*.dump.enc
+sites/
+.agents/
+skills-lock.json

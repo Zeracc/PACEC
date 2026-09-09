@@ -26,6 +26,7 @@ const supportedQualificationFields = [
 type ServiceSettingsInput = {
   name?: string;
   description?: string;
+  processType?: string;
   isActive?: boolean;
   qualificationFields?: string[];
   requiresMeeting?: boolean;
@@ -54,6 +55,8 @@ const supportedDocumentMimeTypes = [
   'image/webp',
 ] as const;
 
+const supportedProcessTypes = ['GENERAL', 'ABERTURA_DE_EMPRESA'] as const;
+
 @Injectable()
 export class CommercialSettingsService {
   private repositories() {
@@ -75,6 +78,7 @@ export class CommercialSettingsService {
       const service = await repositories.services.create(scope, {
         name,
         description: input.description?.trim(),
+        processType: this.processType(input.processType, true),
         isActive: input.isActive,
         ...configuration,
       });
@@ -208,6 +212,13 @@ export class CommercialSettingsService {
       if (!existing) {
         throw new NotFoundException('Document requirement not found.');
       }
+      if (
+        Array.isArray(configuration.acceptedMimeTypes) &&
+        configuration.acceptedMimeTypes.length === 0 &&
+        (configuration.ocrEnabled ?? existing.ocrEnabled)
+      ) {
+        throw new BadRequestException('Text fields cannot enable OCR.');
+      }
       const result = await repositories.serviceDocumentRequirements.update(
         scope,
         id,
@@ -259,6 +270,7 @@ export class CommercialSettingsService {
       const result = await repositories.services.update(scope, id, {
         name: input.name?.trim(),
         description: input.description?.trim(),
+        processType: this.processType(input.processType, false),
         isActive: input.isActive,
         ...configuration,
       });
@@ -270,6 +282,7 @@ export class CommercialSettingsService {
         before: {
           name: existing.name,
           description: existing.description,
+          processType: existing.processType,
           isActive: existing.isActive,
           qualificationFields: existing.qualificationFields,
           requiresMeeting: existing.requiresMeeting,
@@ -279,6 +292,7 @@ export class CommercialSettingsService {
         after: {
           name: input.name?.trim(),
           description: input.description?.trim(),
+          processType: input.processType,
           isActive: input.isActive,
           ...configuration,
         },
@@ -490,6 +504,19 @@ export class CommercialSettingsService {
     };
   }
 
+  private processType(value: string | undefined, useDefault: boolean) {
+    const processType = value ?? (useDefault ? 'GENERAL' : undefined);
+    if (
+      processType &&
+      !supportedProcessTypes.includes(
+        processType as (typeof supportedProcessTypes)[number],
+      )
+    ) {
+      throw new BadRequestException('Invalid service process type.');
+    }
+    return processType;
+  }
+
   private priceConfiguration(input: {
     amountInCents?: number;
     setupFeeInCents?: number;
@@ -531,10 +558,10 @@ export class CommercialSettingsService {
     const acceptedMimeTypes =
       input.acceptedMimeTypes ??
       (useDefaults ? [...supportedDocumentMimeTypes] : undefined);
+    const ocrEnabled = input.ocrEnabled ?? (useDefaults ? false : undefined);
     if (
       acceptedMimeTypes &&
-      (acceptedMimeTypes.length === 0 ||
-        new Set(acceptedMimeTypes).size !== acceptedMimeTypes.length ||
+      (new Set(acceptedMimeTypes).size !== acceptedMimeTypes.length ||
         acceptedMimeTypes.some(
           (mimeType) =>
             !supportedDocumentMimeTypes.includes(
@@ -543,6 +570,9 @@ export class CommercialSettingsService {
         ))
     ) {
       throw new BadRequestException('Invalid accepted document format.');
+    }
+    if (acceptedMimeTypes?.length === 0 && ocrEnabled) {
+      throw new BadRequestException('Text fields cannot enable OCR.');
     }
     const position = input.position ?? (useDefaults ? 0 : undefined);
     if (
@@ -553,7 +583,7 @@ export class CommercialSettingsService {
     }
     return {
       isRequired: input.isRequired ?? (useDefaults ? true : undefined),
-      ocrEnabled: input.ocrEnabled ?? (useDefaults ? false : undefined),
+      ocrEnabled,
       acceptedMimeTypes: acceptedMimeTypes as Prisma.InputJsonValue | undefined,
       position,
     };

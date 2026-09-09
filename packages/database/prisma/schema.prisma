@@ -186,6 +186,33 @@ enum ProcessChecklistItemStatus {
   NOT_APPLICABLE
 }
 
+enum CompanyOnboardingStatus {
+  PENDING
+  IN_PROGRESS
+  SUBMITTED
+  UNDER_REVIEW
+  CHANGES_REQUESTED
+  APPROVED
+  COMPLETED
+}
+
+enum OnboardingDocumentType {
+  IDENTITY
+  ADDRESS_PROOF
+}
+
+enum OnboardingDocumentStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  REPLACED
+}
+
+enum OnboardingIssueStatus {
+  OPEN
+  RESOLVED
+}
+
 model Organization {
   id                          String                        @id @default(uuid()) @db.Uuid
   name                        String
@@ -233,6 +260,11 @@ model Organization {
   processChecklistItems       ProcessChecklistItem[]
   processHistory              BusinessProcessHistory[]
   whatsappConsents            WhatsAppConsent[]
+  companyOnboardings          CompanyOnboarding[]
+  onboardingPartners          OnboardingPartner[]
+  onboardingDocuments         OnboardingDocument[]
+  onboardingIssues            OnboardingIssue[]
+  onboardingHistory           OnboardingHistory[]
 }
 
 model User {
@@ -266,6 +298,8 @@ model User {
   checklistResponsibilities     ProcessChecklistItem[]        @relation("ChecklistItemResponsible")
   reviewedDocuments             LeadDocument[]                @relation("LeadDocumentReviewer")
   recordedWhatsappConsents      WhatsAppConsent[]             @relation("WhatsAppConsentRecorder")
+  onboardingIssues              OnboardingIssue[]              @relation("OnboardingIssueAuthor")
+  onboardingHistory             OnboardingHistory[]
 
   @@unique([organizationId, email])
   @@unique([email])
@@ -364,6 +398,7 @@ model Service {
   organizationId         String                       @db.Uuid
   name                   String
   description            String?
+  processType            String                       @default("GENERAL")
   qualificationFields    Json?
   requiresMeeting        Boolean                      @default(false)
   meetingDurationMinutes Int                          @default(60)
@@ -492,6 +527,7 @@ model Lead {
   documents         LeadDocument[]
   businessProcesses BusinessProcess[]
   alerts            LeadAlert[]
+  companyOnboardings CompanyOnboarding[]
 
   @@index([organizationId, pipelineStageId])
   @@index([organizationId, ownerId])
@@ -578,6 +614,7 @@ model Sale {
   service                  Service             @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   businessProcess          BusinessProcess?
   payments                 Payment[]
+  companyOnboarding        CompanyOnboarding?
 
   @@index([organizationId, status, soldAt])
   @@index([leadId, soldAt])
@@ -658,6 +695,7 @@ model LeadDocument {
   process         BusinessProcess?            @relation(fields: [processId], references: [id], onDelete: SetNull)
   checklistItem   ProcessChecklistItem?       @relation(fields: [checklistItemId], references: [id], onDelete: SetNull)
   reviewedBy      User?                       @relation("LeadDocumentReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  onboardingDocument OnboardingDocument?
 
   @@index([organizationId, leadId, status])
   @@index([leadId, requirementId])
@@ -674,7 +712,7 @@ model BusinessProcess {
   saleId         String?                  @unique @db.Uuid
   serviceId      String                   @db.Uuid
   responsibleId  String?                  @db.Uuid
-  type           String                   @default("ABERTURA_DE_EMPRESA")
+  type           String                   @default("GENERAL")
   status         BusinessProcessStatus    @default(AWAITING_DOCUMENTS)
   deadlineAt     DateTime?                @db.Timestamptz(3)
   notes          String?
@@ -692,10 +730,142 @@ model BusinessProcess {
   documents      LeadDocument[]
   history        BusinessProcessHistory[]
   proposals      Proposal[]
+  companyOnboarding CompanyOnboarding?
 
   @@index([organizationId, status, lastActivityAt])
   @@index([organizationId, responsibleId, status])
   @@index([leadId, createdAt])
+}
+
+model CompanyOnboarding {
+  id                         String                  @id @default(uuid()) @db.Uuid
+  organizationId             String                  @db.Uuid
+  processId                  String                  @unique @db.Uuid
+  saleId                     String                  @unique @db.Uuid
+  leadId                     String                  @db.Uuid
+  publicTokenHash            String                  @unique
+  publicTokenExpiresAt       DateTime                @db.Timestamptz(3)
+  status                     CompanyOnboardingStatus @default(PENDING)
+  desiredCompanyName         String?
+  primaryActivity            String?
+  secondaryActivities        Json?
+  businessAddress            String?
+  businessCity               String?
+  businessState              String?
+  capitalSocialInCents       Int?
+  observations               String?
+  truthAcceptedAt            DateTime?               @db.Timestamptz(3)
+  submittedAt                DateTime?               @db.Timestamptz(3)
+  approvedAt                 DateTime?               @db.Timestamptz(3)
+  completedAt                DateTime?               @db.Timestamptz(3)
+  lastActivityAt             DateTime                @default(now()) @db.Timestamptz(3)
+  createdAt                  DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime                @updatedAt @db.Timestamptz(3)
+  organization               Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  process                    BusinessProcess         @relation(fields: [processId], references: [id], onDelete: Cascade)
+  sale                       Sale                    @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  lead                       Lead                    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  partners                   OnboardingPartner[]
+  documents                  OnboardingDocument[]
+  issues                     OnboardingIssue[]
+  history                    OnboardingHistory[]
+
+  @@index([organizationId, status, updatedAt])
+  @@index([leadId, createdAt])
+}
+
+model OnboardingPartner {
+  id                         String               @id @default(uuid()) @db.Uuid
+  organizationId             String               @db.Uuid
+  onboardingId               String               @db.Uuid
+  name                       String
+  cpf                        String
+  rg                         String
+  maritalStatus              String
+  profession                 String
+  email                      String
+  phone                      String
+  residentialAddress         String
+  participationBasisPoints   Int
+  position                   Int                  @default(0)
+  createdAt                  DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime             @updatedAt @db.Timestamptz(3)
+  organization               Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  onboarding                 CompanyOnboarding    @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+  documents                  OnboardingDocument[]
+  issues                     OnboardingIssue[]
+
+  @@unique([onboardingId, cpf])
+  @@index([organizationId, onboardingId, position])
+}
+
+model OnboardingDocument {
+  id                         String                    @id @default(uuid()) @db.Uuid
+  organizationId             String                    @db.Uuid
+  onboardingId               String                    @db.Uuid
+  partnerId                  String                    @db.Uuid
+  messageMediaId             String                    @unique @db.Uuid
+  leadDocumentId             String                    @unique @db.Uuid
+  type                       OnboardingDocumentType
+  status                     OnboardingDocumentStatus  @default(PENDING_REVIEW)
+  isCurrent                  Boolean                   @default(true)
+  fileName                   String
+  mimeType                   String
+  sizeBytes                  Int
+  sha256                     String
+  rejectionReason            String?
+  replacedAt                 DateTime?                 @db.Timestamptz(3)
+  reviewedAt                 DateTime?                 @db.Timestamptz(3)
+  createdAt                  DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime                  @updatedAt @db.Timestamptz(3)
+  organization               Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  onboarding                 CompanyOnboarding         @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+  partner                    OnboardingPartner         @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  messageMedia               MessageMedia              @relation(fields: [messageMediaId], references: [id], onDelete: Restrict)
+  leadDocument               LeadDocument              @relation(fields: [leadDocumentId], references: [id], onDelete: Restrict)
+  issues                     OnboardingIssue[]
+
+  @@index([organizationId, onboardingId, isCurrent])
+  @@index([partnerId, type, isCurrent])
+  @@index([status, createdAt])
+}
+
+model OnboardingIssue {
+  id                         String                  @id @default(uuid()) @db.Uuid
+  organizationId             String                  @db.Uuid
+  onboardingId               String                  @db.Uuid
+  partnerId                  String?                 @db.Uuid
+  documentId                 String?                 @db.Uuid
+  fieldKey                   String?
+  description                String
+  status                     OnboardingIssueStatus   @default(OPEN)
+  requestedByUserId          String?                 @db.Uuid
+  resolvedAt                 DateTime?               @db.Timestamptz(3)
+  createdAt                  DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime                @updatedAt @db.Timestamptz(3)
+  organization               Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  onboarding                 CompanyOnboarding       @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+  partner                    OnboardingPartner?      @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  document                   OnboardingDocument?     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  requestedBy                User?                   @relation("OnboardingIssueAuthor", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, onboardingId, status])
+}
+
+model OnboardingHistory {
+  id                         String             @id @default(uuid()) @db.Uuid
+  organizationId             String             @db.Uuid
+  onboardingId               String             @db.Uuid
+  userId                     String?            @db.Uuid
+  actorType                  String
+  action                     String
+  metadata                   Json?
+  createdAt                  DateTime           @default(now()) @db.Timestamptz(3)
+  organization               Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  onboarding                 CompanyOnboarding  @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+  user                       User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, onboardingId, createdAt])
 }
 
 model ProcessChecklistItem {
@@ -873,6 +1043,7 @@ model MessageMedia {
   organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   message         Message       @relation(fields: [messageId], references: [id], onDelete: Cascade)
   leadDocument    LeadDocument?
+  onboardingDocument OnboardingDocument?
 
   @@unique([organizationId, providerMediaId])
   @@index([organizationId, messageId])

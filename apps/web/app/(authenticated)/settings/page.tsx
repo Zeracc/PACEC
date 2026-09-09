@@ -9,6 +9,7 @@ type Service = {
   id: string;
   name: string;
   description?: string | null;
+  processType: 'GENERAL' | 'ABERTURA_DE_EMPRESA';
   isActive: boolean;
   qualificationFields?: string[] | null;
   requiresMeeting: boolean;
@@ -134,6 +135,7 @@ export default function SettingsPage() {
     await mutate('/services', {
       name: data.get('name'),
       description: data.get('description'),
+      processType: data.get('processType'),
       qualificationFields: data.getAll('qualificationFields').map(String),
       requiresMeeting: data.get('requiresMeeting') === 'on',
       meetingDurationMinutes: Number(data.get('meetingDurationMinutes')),
@@ -158,18 +160,34 @@ export default function SettingsPage() {
     });
   }
 
+  async function updateServiceFlow(
+    event: FormEvent<HTMLFormElement>,
+    serviceId: string,
+  ) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    await mutate(
+      `/services/${serviceId}`,
+      { processType: data.get('processType') },
+      'PATCH',
+    );
+  }
+
   async function createDocumentRequirement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
     const serviceId = String(data.get('serviceId'));
+    const isTextField = data.get('inputMode') === 'TEXT';
     await mutate(`/services/${serviceId}/document-requirements`, {
       code: data.get('code'),
       name: data.get('name'),
       description: data.get('description'),
       isRequired: data.get('isRequired') === 'on',
-      ocrEnabled: data.get('ocrEnabled') === 'on',
-      acceptedMimeTypes: data.getAll('acceptedMimeTypes').map(String),
+      ocrEnabled: !isTextField && data.get('ocrEnabled') === 'on',
+      acceptedMimeTypes: isTextField
+        ? []
+        : data.getAll('acceptedMimeTypes').map(String),
       position: Number(data.get('position')),
     });
     form.reset();
@@ -435,11 +453,18 @@ export default function SettingsPage() {
           <h2>Serviços</h2>
           <div className="setting-list">
             {services.map((service) => (
-              <div className="service-setting" key={service.id}>
-                <span>
+              <div
+                className="service-setting service-setting-service"
+                key={service.id}
+              >
+                <div className="service-setting-copy">
                   <strong>{service.name}</strong>
                   <small>
                     {service.description ?? 'Sem descrição'} ·{' '}
+                    {service.processType === 'ABERTURA_DE_EMPRESA'
+                      ? 'fluxo de abertura'
+                      : 'fluxo geral'}
+                    {' · '}
                     {service.qualificationFields?.length ?? 0} perguntas
                     {service.requiresMeeting
                       ? ` · reunião de ${service.meetingDurationMinutes} min`
@@ -448,11 +473,31 @@ export default function SettingsPage() {
                       ? ` · ${formatMoney(service.prices[0].amountInCents)}${service.prices[0].billingCycle === 'MONTHLY' ? '/mês' : ''}`
                       : ' · sem preço'}
                   </small>
-                </span>
+                </div>
                 <div className="service-price-actions">
                   <span className={service.isActive ? 'badge' : 'badge danger'}>
                     {service.isActive ? 'Ativo' : 'Inativo'}
                   </span>
+                  <form
+                    className="compact-price-form"
+                    onSubmit={(event) =>
+                      void updateServiceFlow(event, service.id)
+                    }
+                  >
+                    <select
+                      aria-label={`Fluxo operacional de ${service.name}`}
+                      defaultValue={service.processType}
+                      name="processType"
+                    >
+                      <option value="GENERAL">Fluxo geral</option>
+                      <option value="ABERTURA_DE_EMPRESA">
+                        Abertura de empresa
+                      </option>
+                    </select>
+                    <button className="secondary-button" type="submit">
+                      Salvar fluxo
+                    </button>
+                  </form>
                   <form
                     className="compact-price-form"
                     onSubmit={(event) => void updatePrice(event, service.id)}
@@ -506,6 +551,17 @@ export default function SettingsPage() {
             <label>
               Descrição
               <textarea name="description" rows={2} />
+            </label>
+            <label>
+              Fluxo operacional
+              <select defaultValue="GENERAL" name="processType">
+                <option value="GENERAL">Fluxo geral</option>
+                <option value="ABERTURA_DE_EMPRESA">Abertura de empresa</option>
+              </select>
+              <small>
+                O fluxo geral inicia o serviço em andamento. A abertura usa as
+                etapas e o checklist padrão de constituição de empresa.
+              </small>
             </label>
             <fieldset>
               <legend>Dados coletados no WhatsApp</legend>
@@ -591,15 +647,15 @@ export default function SettingsPage() {
         <article className="panel full-span">
           <h2>Checklists documentais</h2>
           <p className="muted">
-            Defina os documentos esperados no onboarding de cada serviço e
-            marque os itens elegíveis para OCR.
+            Defina as cópias de documentos e os dados em texto esperados no
+            onboarding de cada serviço. Habilite OCR somente nos documentos.
           </p>
           <div className="document-requirement-grid section-gap">
             {services.map((service) => (
               <section className="requirement-group" key={service.id}>
                 <h3>{service.name}</h3>
                 {!service.documentRequirements?.length ? (
-                  <p className="muted">Nenhum documento configurado.</p>
+                  <p className="muted">Nenhum item configurado.</p>
                 ) : (
                   service.documentRequirements.map((requirement) => (
                     <div className="requirement-row" key={requirement.id}>
@@ -607,11 +663,9 @@ export default function SettingsPage() {
                         <strong>{requirement.name}</strong>
                         <small>
                           {requirement.isRequired ? 'Obrigatório' : 'Opcional'}
-                          {requirement.ocrEnabled
-                            ? ' · OCR habilitado'
-                            : ''} ·{' '}
-                          {requirement.acceptedMimeTypes?.join(', ') ??
-                            'formatos padrão'}
+                          {requirement.acceptedMimeTypes?.length === 0
+                            ? ' · Resposta em texto'
+                            : `${requirement.ocrEnabled ? ' · OCR habilitado' : ''} · ${requirement.acceptedMimeTypes?.join(', ') ?? 'formatos padrão'}`}
                         </small>
                       </span>
                       <button
@@ -665,6 +719,13 @@ export default function SettingsPage() {
               Instruções para o cliente
               <textarea name="description" rows={2} />
             </label>
+            <label>
+              Tipo de item
+              <select defaultValue="DOCUMENT" name="inputMode">
+                <option value="DOCUMENT">Cópia de documento</option>
+                <option value="TEXT">Resposta em texto</option>
+              </select>
+            </label>
             <fieldset className="requirement-formats">
               <legend>Formatos aceitos</legend>
               <div className="checkbox-grid">
@@ -688,7 +749,7 @@ export default function SettingsPage() {
             </fieldset>
             <label className="checkbox-row">
               <input defaultChecked name="isRequired" type="checkbox" />
-              Documento obrigatório
+              Item obrigatório
             </label>
             <label className="checkbox-row">
               <input name="ocrEnabled" type="checkbox" />

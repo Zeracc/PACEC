@@ -1,7 +1,4 @@
-import { randomUUID } from 'node:crypto';
-
 import {
-  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -19,12 +16,13 @@ import {
   getPrismaClient,
   type PaymentStatus,
   type Prisma,
-  type Repositories,
   withTransaction,
 } from '@pacec/database';
+import { logger } from '@pacec/logger';
 
-import type { AuthenticatedUser } from '../auth/types.js';
 import { followUpRules, scheduleAfter } from '../followups/rules.js';
+import { OnboardingService } from '../onboarding/onboarding.service.js';
+import { ProcessesService } from '../processes/processes.service.js';
 import { MockPaymentProvider } from './mock-payment.provider.js';
 import { PAYMENT_PROVIDER } from './payment.tokens.js';
 
@@ -56,11 +54,15 @@ export function isValidPaymentTransition(
 @Injectable()
 export class PaymentsService {
   private readonly provider: PaymentProvider;
+  private readonly processes: ProcessesService;
 
   constructor(
     @Optional() @Inject(PAYMENT_PROVIDER) provider?: PaymentProvider,
+    @Optional() processes?: ProcessesService,
+    @Optional() private readonly onboarding?: OnboardingService,
   ) {
     this.provider = provider ?? new MockPaymentProvider();
+    this.processes = processes ?? new ProcessesService();
   }
 
   async createForSale(organizationId: string, saleId: string) {
@@ -133,22 +135,26 @@ export class PaymentsService {
     });
   }
 
-  async confirmMock(user: AuthenticatedUser, paymentId: string) {
+  async confirmMockCheckout(externalReference: string) {
+    if (
+      this.provider.name !== 'mock' ||
+      !/^mock_[a-f0-9]{24}$/.test(externalReference)
+    ) {
+      throw new NotFoundException('Mock checkout is unavailable.');
+    }
     const payment = await createRepositories(
       getPrismaClient(),
-    ).payments.findById({ organizationId: user.organizationId }, paymentId);
+    ).payments.findByExternalReference('mock', externalReference);
     if (!payment) throw new NotFoundException('Payment not found.');
-    if (payment.provider !== 'mock') {
-      throw new BadRequestException(
-        'Only mock payments can be confirmed here.',
-      );
+    if (payment.status !== 'PAID' && payment.dueAt < new Date()) {
+      throw new ConflictException('Payment charge is expired.');
     }
     return this.applyWebhook({
-      externalEventId: `manual:${payment.id}:${randomUUID()}`,
+      externalEventId: `mock-checkout:${payment.id}:paid`,
       externalPaymentId: payment.externalReference,
       status: 'PAID',
       confirmedAt: new Date(),
-      raw: { source: 'INTERNAL_MOCK_CONFIRMATION', userId: user.id },
+      raw: { source: 'MOCK_CHECKOUT' },
     });
   }
 
@@ -198,7 +204,15 @@ export class PaymentsService {
           status: event.status,
         }) as Prisma.InputJsonValue,
       });
-      if (!recorded.inserted) return { duplicate: true, payment };
+      if (!recorded.inserted) {
+        logger.info('payment.event.duplicate', {
+          provider: this.provider.name,
+          paymentId: payment.id,
+          status: payment.status,
+          externalEventId: event.externalEventId,
+        });
+        return { duplicate: true, payment };
+      }
       const nextStatus = providerToDomainStatus[event.status];
       if (payment.status !== nextStatus) {
         if (!isValidPaymentTransition(payment.status, nextStatus)) {
@@ -222,122 +236,115 @@ export class PaymentsService {
           },
         });
       }
-      if (nextStatus === 'PAID' && payment.status !== 'PAID') {
+      let processId: string | undefined;
+      if (nextStatus === 'PAID') {
         if (!payment.sale) {
           throw new ConflictException('Payment is not associated with a sale.');
         }
-        await repositories.sales.updatePayment(scope, payment.sale.id, 'PAID');
-        await repositories.proposals.updateStatus(
-          scope,
-          payment.proposalId,
-          ['ACCEPTED', 'AWAITING_PAYMENT'],
-          { status: 'PAID' },
-        );
-        await repositories.followUps.cancelPendingForLead(
-          scope,
-          payment.proposal.leadId,
-          'PAYMENT_CONFIRMED',
-          followUpRules.paymentPending.purpose,
-        );
-        await this.movePipelineStage(
+        const firstConfirmation = payment.status !== 'PAID';
+        if (firstConfirmation) {
+          await repositories.sales.updatePayment(
+            scope,
+            payment.sale.id,
+            'PAID',
+          );
+          await repositories.proposals.updateStatus(
+            scope,
+            payment.proposalId,
+            ['ACCEPTED', 'AWAITING_PAYMENT'],
+            { status: 'PAID' },
+          );
+          await repositories.followUps.cancelPendingForLead(
+            scope,
+            payment.proposal.leadId,
+            'PAYMENT_CONFIRMED',
+            followUpRules.paymentPending.purpose,
+          );
+        }
+        const process = await this.processes.createForSale(
           repositories,
           payment.organizationId,
-          payment.proposal.leadId,
-          'Documentos pendentes',
+          payment.sale,
         );
-        await repositories.leads.recordHistory(scope, payment.proposal.leadId, {
-          action: 'PAYMENT_CONFIRMED',
-          after: {
-            proposalId: payment.proposalId,
-            paymentId: payment.id,
-            processCreation: 'AVAILABLE_MANUALLY',
-          },
+        processId = process.id;
+        if (this.onboarding) {
+          const release = await this.onboarding.createAfterPayment(
+            repositories,
+            {
+              organizationId: payment.organizationId,
+              processId,
+              saleId: payment.sale.id,
+              leadId: payment.sale.leadId,
+            },
+          );
+          if (release.created) {
+            await this.onboarding.sendReleasedMessage(repositories, {
+              organizationId: payment.organizationId,
+              lead: payment.proposal.lead,
+              token: release.token,
+            });
+          }
+        }
+        logger.info('payment.process.activated', {
+          organizationId: payment.organizationId,
+          provider: this.provider.name,
+          paymentId: payment.id,
+          saleId: payment.sale.id,
+          processId,
+          firstConfirmation,
         });
-        await this.enqueueConfirmation(repositories, payment);
-        await repositories.auditLogs.record(scope, {
-          entityType: 'Payment',
-          entityId: payment.id,
-          action: 'PAYMENT_CONFIRMED_BY_WEBHOOK',
-          before: { status: payment.status },
-          after: {
-            status: 'PAID',
-            provider: this.provider.name,
-            externalEventId: event.externalEventId,
-          },
+        if (firstConfirmation) {
+          await repositories.leads.recordHistory(
+            scope,
+            payment.proposal.leadId,
+            {
+              action: 'PAYMENT_CONFIRMED',
+              after: {
+                proposalId: payment.proposalId,
+                paymentId: payment.id,
+                processId,
+                processCreation: 'AUTOMATIC',
+              },
+            },
+          );
+          await repositories.auditLogs.record(scope, {
+            entityType: 'Payment',
+            entityId: payment.id,
+            action: 'PAYMENT_CONFIRMED_BY_WEBHOOK',
+            before: { status: payment.status },
+            after: {
+              status: 'PAID',
+              provider: this.provider.name,
+              externalEventId: event.externalEventId,
+              processId,
+            },
+          });
+        }
+      } else if (
+        payment.sale &&
+        payment.status !== nextStatus &&
+        nextStatus === 'REFUNDED'
+      ) {
+        await repositories.sales.updatePayment(
+          scope,
+          payment.sale.id,
+          'REFUNDED',
+        );
+        logger.info('payment.process.locked', {
+          organizationId: payment.organizationId,
+          provider: this.provider.name,
+          paymentId: payment.id,
+          saleId: payment.sale.id,
+          reason: 'PAYMENT_REFUNDED',
         });
       }
       await repositories.payments.markWebhookProcessed(recorded.event.id);
-      return { duplicate: false, paymentId: payment.id, status: nextStatus };
-    });
-  }
-
-  private async enqueueConfirmation(
-    repositories: Parameters<Parameters<typeof withTransaction>[0]>[0],
-    payment: NonNullable<
-      Awaited<
-        ReturnType<
-          ReturnType<
-            typeof createRepositories
-          >['payments']['findByExternalReference']
-        >
-      >
-    >,
-  ) {
-    const conversation = payment.proposal.lead.conversations[0];
-    if (!conversation?.whatsappInstance) return;
-    const content =
-      'Pagamento confirmado. Sua contratação foi liberada e nossa equipe dará o próximo passo para iniciar o processo.';
-    const clientMessageId = randomUUID();
-    const message = await repositories.messages.create(
-      { organizationId: payment.organizationId },
-      {
-        conversationId: conversation.id,
-        whatsappInstanceId: conversation.whatsappInstance.id,
-        clientMessageId,
-        direction: 'OUTBOUND',
-        type: 'TEXT',
-        status: 'QUEUED',
-        content,
-      },
-    );
-    await repositories.outbox.enqueue(
-      { organizationId: payment.organizationId },
-      {
-        type: 'WHATSAPP_SEND',
-        conversationId: conversation.id,
-        messageId: message.id,
-        payload: {
-          organizationId: payment.organizationId,
-          messageId: message.id,
-          clientMessageId,
-          recipientPhone: payment.proposal.lead.contact.phone,
-          content: { kind: 'text', text: content },
-          provider: conversation.whatsappInstance.provider,
-          externalInstanceId: conversation.whatsappInstance.externalInstanceId,
-        },
-      },
-    );
-  }
-
-  private async movePipelineStage(
-    repositories: Repositories,
-    organizationId: string,
-    leadId: string,
-    stageName: string,
-  ) {
-    const scope = { organizationId };
-    const [lead, target] = await Promise.all([
-      repositories.leads.findById(scope, leadId),
-      repositories.pipelines.findStageByName(scope, stageName),
-    ]);
-    if (!lead || !target || lead.pipelineStageId === target.id) return;
-    await repositories.leads.update(scope, leadId, {
-      pipelineStageId: target.id,
-    });
-    await repositories.leads.recordHistory(scope, leadId, {
-      action: 'PIPELINE_STAGE_CHANGED_AUTOMATICALLY',
-      before: { pipelineStageId: lead.pipelineStageId },
-      after: { pipelineStageId: target.id, stageName },
+      return {
+        duplicate: false,
+        paymentId: payment.id,
+        status: nextStatus,
+        processId,
+      };
     });
   }
 }

@@ -42,7 +42,7 @@ export class ProcessesController {
   }
 
   @Post('leads/:leadId/processes')
-  @RequirePermissions('leads:write')
+  @RequirePermissions('leads:write', 'conversations:write')
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Param('leadId') leadId: string,
@@ -50,7 +50,6 @@ export class ProcessesController {
     input: {
       responsibleId?: string;
       deadlineAt?: string;
-      manualAuthorizationReason?: string;
     },
   ) {
     return this.processes.createForLead(user, leadId, input);
@@ -118,5 +117,11 @@ export class ProcessesController {
     },
   ) {
     return this.processes.reviewOcr(user, id, input);
+  }
+
+  @Post('lead-documents/:id/ocr-retry')
+  @RequirePermissions('leads:write')
+  retryOcr(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.processes.retryOcr(user, id);
   }
 }

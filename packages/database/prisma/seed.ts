@@ -81,6 +81,7 @@ async function seed() {
       organizationId: organization.id,
       name: 'Abertura de empresa',
       description: 'Constituição e regularização inicial de empresas.',
+      processType: 'ABERTURA_DE_EMPRESA',
       qualificationFields: [
         'name',
         'cityState',
@@ -94,6 +95,7 @@ async function seed() {
     },
     update: {
       description: 'Constituição e regularização inicial de empresas.',
+      processType: 'ABERTURA_DE_EMPRESA',
       qualificationFields: [
         'name',
         'cityState',
@@ -171,22 +173,32 @@ async function seed() {
   }
 
   for (const [position, code, name, isRequired, ocrEnabled] of [
-    [1, 'documento_pessoal', 'Documento pessoal (RG ou CNH)', true, true],
-    [2, 'cpf', 'CPF, quando necessário', false, false],
-    [3, 'comprovante_endereco', 'Comprovante de endereço', true, true],
-    [4, 'estado_civil_profissao', 'Estado civil e profissão', true, false],
-    [5, 'dados_socios', 'Dados dos sócios', true, false],
-    [6, 'endereco_empresarial', 'Endereço empresarial', true, false],
-    [7, 'atividade_cnae', 'Atividade/CNAE pretendido', true, false],
-    [8, 'capital_social', 'Capital social', true, false],
     [
-      9,
+      1,
+      'documento_pessoal',
+      'Cópia do RG (frente e verso) ou da CNH completa',
+      true,
+      true,
+    ],
+    [2, 'cpf', 'CPF, quando necessário', false, false],
+    [3, 'comprovante_endereco', 'Cópia do comprovante de endereço', true, true],
+    [4, 'estado_civil', 'Estado civil', true, false],
+    [5, 'profissao', 'Profissão', true, false],
+    [6, 'dados_socios', 'Dados dos sócios', true, false],
+    [7, 'endereco_empresarial', 'Endereço empresarial', true, false],
+    [8, 'atividade_cnae', 'Atividade/CNAE pretendido', true, false],
+    [9, 'capital_social', 'Capital social', true, false],
+    [
+      10,
       'participacao_socios',
       'Percentual de participação de cada sócio',
       true,
       false,
     ],
   ] as const) {
+    const acceptedMimeTypes = ocrEnabled
+      ? ['image/jpeg', 'image/png', 'application/pdf']
+      : [];
     await prisma.serviceDocumentRequirement.upsert({
       where: { serviceId_code: { serviceId: service.id, code } },
       create: {
@@ -196,12 +208,26 @@ async function seed() {
         name,
         isRequired,
         ocrEnabled,
-        acceptedMimeTypes: ['image/jpeg', 'image/png', 'application/pdf'],
+        acceptedMimeTypes,
         position,
       },
-      update: { name, isRequired, ocrEnabled, position, isActive: true },
+      update: {
+        name,
+        isRequired,
+        ocrEnabled,
+        acceptedMimeTypes,
+        position,
+        isActive: true,
+      },
     });
   }
+  await prisma.serviceDocumentRequirement.updateMany({
+    where: {
+      serviceId: service.id,
+      code: { in: ['estado_civil_profissao', 'capital_participacao'] },
+    },
+    data: { isActive: false },
+  });
 
   const pipeline = await prisma.pipeline.upsert({
     where: {
@@ -229,8 +255,9 @@ async function seed() {
     [7, 'Aguardando pagamento', false],
     [8, 'Documentos pendentes', false],
     [9, 'Em abertura', false],
-    [10, 'Concluído', true],
-    [11, 'Perdido', true],
+    [10, 'Em andamento', false],
+    [11, 'Concluído', true],
+    [12, 'Perdido', true],
   ] as const) {
     const stage = await prisma.pipelineStage.upsert({
       where: { pipelineId_position: { pipelineId: pipeline.id, position } },

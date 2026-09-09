@@ -85,6 +85,9 @@ $compose = @(
   '-f', 'docker-compose.pilot.yml',
   '--profile', 'full'
 )
+if ($configuration.OCR_PROVIDER -eq 'paddleocr') {
+  $compose += @('--profile', 'ocr')
+}
 
 if (-not $SkipBackup) {
   Invoke-Checked -Command 'powershell.exe' -Arguments @(
@@ -110,7 +113,9 @@ $rotationArguments = @('compose') + $compose + @(
 Invoke-Checked -Command 'docker' -Arguments $rotationArguments
 
 $recreateArguments = @('compose') + $compose + @(
-  'up', '-d', '--force-recreate', 'api', 'worker'
+  'up', '-d', '--force-recreate',
+  '--wait', '--wait-timeout', '300',
+  'api', 'worker'
 )
 Invoke-Checked -Command 'docker' -Arguments $recreateArguments
 
@@ -130,7 +135,7 @@ if (-not $ready) {
 $workerCheckArguments = @('compose') + $compose + @(
   'exec', '-T', 'worker',
   'bun', '-e',
-  'if(process.env.WHATSAPP_PROVIDER?.length!==6)process.exit(1);console.log(process.env.WHATSAPP_PROVIDER)'
+  'if(process.env.WHATSAPP_PROVIDER!=="uazapi")process.exit(1);console.log(process.env.WHATSAPP_PROVIDER)'
 )
 Invoke-Checked -Command 'docker' -Arguments $workerCheckArguments
 

@@ -6,6 +6,12 @@ import { type FormEvent, useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../../src/components/app-shell';
 import { api, jsonBody } from '../../../../src/lib/api';
+import {
+  businessProcessStatusLabels,
+  getProcessTypeLabel,
+  leadDocumentStatusLabels,
+  ocrStatusLabels,
+} from '../../../../src/lib/process-labels';
 import type { Lead } from '../../../../src/lib/types';
 
 type ProposalTemplate = {
@@ -153,26 +159,11 @@ export default function LeadDetailsPage() {
   }
 
   async function startOpeningProcess() {
-    const hasPaidSale = lead?.sales?.some(
-      (sale) =>
-        sale.paymentStatus === 'PAID' ||
-        sale.payments?.some((payment) => payment.status === 'PAID'),
-    );
-    const manualAuthorizationReason = hasPaidSale
-      ? undefined
-      : window.prompt('Informe o motivo da liberação manual autorizada:');
-    if (!hasPaidSale && !manualAuthorizationReason?.trim()) return;
-    await mutate(`/leads/${id}/processes`, 'POST', {
-      manualAuthorizationReason,
-    });
+    await mutate(`/leads/${id}/processes`, 'POST');
   }
 
   async function requestNextDocument(processId: string) {
     await mutate(`/processes/${processId}/request-next-document`, 'POST');
-  }
-
-  async function markPaymentPaid(paymentId: string) {
-    await mutate(`/payments/${paymentId}/mock-confirm`, 'POST');
   }
 
   async function attachDocument(event: FormEvent<HTMLFormElement>) {
@@ -256,20 +247,10 @@ export default function LeadDetailsPage() {
   const scheduledAppointment = lead.appointments?.find(
     (appointment) => appointment.status === 'SCHEDULED',
   );
-  const scheduledAppointmentHasStarted = scheduledAppointment
-    ? new Date(scheduledAppointment.startsAt).getTime() <= Date.now()
-    : false;
   const activeProcess = lead.businessProcesses?.find(
     (process) => !['COMPLETED', 'CANCELED'].includes(process.status),
   );
-  const hasPaidSale = lead.sales?.some(
-    (sale) =>
-      sale.paymentStatus === 'PAID' ||
-      sale.payments?.some((payment) => payment.status === 'PAID'),
-  );
-  const canStartOpening =
-    hasPaidSale ||
-    ['Documentos pendentes', 'Em abertura'].includes(lead.pipelineStage.name);
+  const hasPaidSale = lead.sales?.some((sale) => sale.paymentStatus === 'PAID');
   const meetingCompleted =
     lead.pipelineStage.name === 'Reunião realizada' ||
     lead.appointments?.some(
@@ -352,59 +333,56 @@ export default function LeadDetailsPage() {
                 >
                   Reagendar
                 </button>
-                {scheduledAppointmentHasStarted ? (
-                  <>
-                    <button
-                      className="primary-button"
-                      onClick={() =>
-                        void completeAppointment(scheduledAppointment.id)
-                      }
-                      type="button"
-                    >
-                      Reunião realizada
-                    </button>
-                    <button
-                      className="secondary-button"
-                      onClick={() => void markNoShow(scheduledAppointment.id)}
-                      type="button"
-                    >
-                      Não compareceu
-                    </button>
-                    <button
-                      className="danger-button"
-                      onClick={() =>
-                        void markAppointmentLost(scheduledAppointment.id)
-                      }
-                      type="button"
-                    >
-                      Perdido
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    className="danger-button"
-                    onClick={() =>
-                      void cancelAppointment(scheduledAppointment.id)
-                    }
-                    type="button"
-                  >
-                    Cancelar
-                  </button>
-                )}
+                <button
+                  className="primary-button"
+                  onClick={() =>
+                    void completeAppointment(scheduledAppointment.id)
+                  }
+                  type="button"
+                >
+                  Reunião realizada
+                </button>
+                <button
+                  className="secondary-button"
+                  onClick={() => void markNoShow(scheduledAppointment.id)}
+                  type="button"
+                >
+                  Não compareceu
+                </button>
+                <button
+                  className="danger-button"
+                  onClick={() =>
+                    void markAppointmentLost(scheduledAppointment.id)
+                  }
+                  type="button"
+                >
+                  Perdido
+                </button>
+                <button
+                  className="danger-button"
+                  onClick={() =>
+                    void cancelAppointment(scheduledAppointment.id)
+                  }
+                  type="button"
+                >
+                  Cancelar
+                </button>
               </>
             )}
-            {canWrite && canStartOpening && !activeProcess && (
-              <button
-                className="secondary-button"
-                onClick={() => void startOpeningProcess()}
-                type="button"
-              >
-                {hasPaidSale
-                  ? 'Criar processo de abertura'
-                  : 'Iniciar processo manualmente'}
-              </button>
-            )}
-            {canWrite && canStartOpening && activeProcess && (
+            {canWrite &&
+              hasPaidSale &&
+              (!activeProcess || !activeProcess.saleId) && (
+                <button
+                  className="secondary-button"
+                  onClick={() => void startOpeningProcess()}
+                  type="button"
+                >
+                  {activeProcess
+                    ? 'Associar pagamento ao processo'
+                    : 'Recuperar processo pago'}
+                </button>
+              )}
+            {canWrite && activeProcess?.saleId && (
               <button
                 className="secondary-button"
                 onClick={() => void requestNextDocument(activeProcess.id)}
@@ -416,8 +394,8 @@ export default function LeadDetailsPage() {
           </div>
           <p className="muted section-gap">
             Após concluir a reunião, crie e envie a proposta abaixo. O aceite
-            gera uma cobrança; o processo é liberado após confirmação do
-            pagamento ou por liberação manual auditada.
+            gera uma cobrança; somente a confirmação do pagamento cria o
+            processo e solicita o primeiro documento automaticamente.
           </p>
         </article>
         <article className="panel">
@@ -609,17 +587,11 @@ export default function LeadDetailsPage() {
                   {sale.paymentStatus}
                 </small>
               </span>
-              {canWrite &&
-                sale.payments?.[0] &&
-                sale.payments[0].status !== 'PAID' && (
-                  <button
-                    className="primary-button"
-                    onClick={() => void markPaymentPaid(sale.payments![0]!.id)}
-                    type="button"
-                  >
-                    Confirmar pagamento mock
-                  </button>
-                )}
+              {sale.payments?.[0]?.status === 'PENDING' && (
+                <small className="muted">
+                  A confirmação é feita somente no checkout enviado ao cliente.
+                </small>
+              )}
             </div>
           ))}
         </article>
@@ -629,9 +601,9 @@ export default function LeadDetailsPage() {
             {lead.businessProcesses?.map((process) => (
               <div key={process.id}>
                 <span>
-                  <strong>{process.type.replaceAll('_', ' ')}</strong>
+                  <strong>{getProcessTypeLabel(process.type)}</strong>
                   <small>
-                    {process.status.replaceAll('_', ' ')} · responsável{' '}
+                    {businessProcessStatusLabels[process.status]} · responsável{' '}
                     {process.responsible?.name ?? 'não atribuído'}
                   </small>
                 </span>
@@ -744,7 +716,7 @@ export default function LeadDetailsPage() {
                     {document.messageMedia?.fileName ??
                       document.messageMedia?.mimeType ??
                       'Sem arquivo'}{' '}
-                    · OCR {document.ocrStatus}
+                    · OCR: {ocrStatusLabels[document.ocrStatus]}
                   </small>
                 </span>
                 <div className="actions">
@@ -753,7 +725,7 @@ export default function LeadDetailsPage() {
                       document.status === 'REJECTED' ? 'badge danger' : 'badge'
                     }
                   >
-                    {document.status}
+                    {leadDocumentStatusLabels[document.status]}
                   </span>
                   {canWrite && document.status === 'RECEIVED' && (
                     <>

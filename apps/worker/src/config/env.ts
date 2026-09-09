@@ -17,8 +17,8 @@ const workerEnvironmentSchema = z
       .number()
       .int()
       .min(5_000)
-      .max(300_000)
-      .default(120_000),
+      .max(900_000)
+      .default(600_000),
     STORAGE_PROVIDER: z.enum(['local', 'r2']).default('local'),
     LOCAL_STORAGE_PATH: z.string().trim().min(1).default('.data/documents'),
     R2_ENDPOINT: z.string().trim().url().optional(),

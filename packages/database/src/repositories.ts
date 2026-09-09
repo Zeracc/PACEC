@@ -23,6 +23,7 @@ import type {
   WhatsAppProvider,
 } from '../generated/prisma/client.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { CompanyOnboardingRepository } from './onboarding-repository.js';
 
 export type DatabaseClient = PrismaClient | Prisma.TransactionClient;
 export type OrganizationScope = { organizationId: string };
@@ -450,6 +451,7 @@ export class ServiceRepository {
     data: {
       name: string;
       description?: string;
+      processType?: string;
       isActive?: boolean;
       qualificationFields?: Prisma.InputJsonValue;
       requiresMeeting?: boolean;
@@ -468,6 +470,7 @@ export class ServiceRepository {
     data: {
       name?: string;
       description?: string | null;
+      processType?: string;
       isActive?: boolean;
       qualificationFields?: Prisma.InputJsonValue;
       requiresMeeting?: boolean;
@@ -1073,6 +1076,20 @@ export class LeadDocumentRepository {
       data: { ocrStatus: 'PENDING' },
     });
   }
+
+  retryFailedOcr(scope: OrganizationScope, id: string) {
+    return this.client.leadDocument.updateMany({
+      where: { id, organizationId: scope.organizationId, ocrStatus: 'FAILED' },
+      data: {
+        ocrStatus: 'PENDING',
+        ocrProvider: null,
+        extractedText: null,
+        extractedData: Prisma.DbNull,
+        confidence: null,
+        ocrProcessedAt: null,
+      },
+    });
+  }
 }
 
 export class BusinessProcessRepository {
@@ -1141,6 +1158,20 @@ export class BusinessProcessRepository {
           include: { user: { select: { id: true, name: true } } },
           orderBy: { createdAt: 'desc' },
         },
+        companyOnboarding: {
+          include: {
+            partners: {
+              include: {
+                documents: {
+                  where: { isCurrent: true },
+                  include: { leadDocument: true },
+                },
+              },
+              orderBy: { position: 'asc' },
+            },
+            issues: { orderBy: { createdAt: 'desc' } },
+          },
+        },
       },
     });
   }
@@ -1162,6 +1193,13 @@ export class BusinessProcessRepository {
     });
   }
 
+  linkPaidSale(scope: OrganizationScope, id: string, saleId: string) {
+    return this.client.businessProcess.updateMany({
+      where: { id, organizationId: scope.organizationId, saleId: null },
+      data: { saleId, lastActivityAt: new Date() },
+    });
+  }
+
   createWithChecklist(
     scope: OrganizationScope,
     data: {
@@ -1170,6 +1208,7 @@ export class BusinessProcessRepository {
       serviceId: string;
       responsibleId?: string;
       type?: string;
+      status?: BusinessProcessStatus;
       deadlineAt?: Date;
       requirements: Array<{
         id?: string;
@@ -1190,7 +1229,8 @@ export class BusinessProcessRepository {
         saleId: data.saleId,
         serviceId: data.serviceId,
         responsibleId: data.responsibleId,
-        type: data.type ?? 'ABERTURA_DE_EMPRESA',
+        type: data.type ?? 'GENERAL',
+        status: data.status,
         deadlineAt: data.deadlineAt,
         checklist: {
           create: data.requirements.map((requirement) => ({
@@ -1234,19 +1274,41 @@ export class BusinessProcessRepository {
     });
   }
 
-  findRequestedItemForLead(scope: OrganizationScope, leadId: string) {
+  async findRequestedItemForLead(scope: OrganizationScope, leadId: string) {
+    const process = await this.client.businessProcess.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        leadId,
+        status: { notIn: ['COMPLETED', 'CANCELED'] },
+        sale: { paymentStatus: 'PAID' },
+      },
+      orderBy: { lastActivityAt: 'desc' },
+      select: { id: true },
+    });
+    if (!process) return [];
     return this.client.processChecklistItem.findMany({
       where: {
         organizationId: scope.organizationId,
+        processId: process.id,
         status: 'REQUESTED',
-        process: {
-          leadId,
-          status: { notIn: ['COMPLETED', 'CANCELED'] },
-        },
       },
       include: { process: true, requirement: true },
-      orderBy: { requestedAt: 'asc' },
-      take: 2,
+      orderBy: [{ position: 'asc' }, { requestedAt: 'asc' }],
+    });
+  }
+
+  requestPendingItems(
+    scope: OrganizationScope,
+    processId: string,
+    dueAt?: Date,
+  ) {
+    return this.client.processChecklistItem.updateMany({
+      where: {
+        organizationId: scope.organizationId,
+        processId,
+        status: 'PENDING',
+      },
+      data: { status: 'REQUESTED', requestedAt: new Date(), dueAt },
     });
   }
 
@@ -1829,6 +1891,7 @@ export class LeadRepository {
         },
         businessProcesses: {
           include: {
+            sale: true,
             responsible: { select: { id: true, name: true, email: true } },
             checklist: { orderBy: { position: 'asc' } },
           },
@@ -2387,6 +2450,8 @@ export class ConversationRepository {
         automationPausedAt: null,
         automationPausedById: null,
         automationPauseReason: null,
+        humanRequestedAt: null,
+        humanRequestReason: null,
       },
     });
   }
@@ -2696,6 +2761,8 @@ export class MessageMediaRepository {
       fileName?: string;
       sizeBytes?: number;
       errorCode?: string;
+      sha256?: string;
+      source?: string;
     },
   ) {
     return this.client.messageMedia.create({
@@ -3420,6 +3487,18 @@ export class OutboxRepository {
     });
   }
 
+  findDeadLetterOcrForDocument(scope: OrganizationScope, documentId: string) {
+    return this.client.outboxMessage.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        type: 'OCR_PROCESS',
+        status: 'DEAD_LETTER',
+        payload: { path: ['documentId'], equals: documentId },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+
   claimNext(workerId: string) {
     return this.client
       .$queryRaw<
@@ -3502,9 +3581,10 @@ export class OutboxRepository {
     maxAttempts: number,
     error: string,
     retryable: boolean,
+    baseBackoffMs = 1_000,
   ) {
     const deadLetter = !retryable || attempts >= maxAttempts;
-    const backoffMs = Math.min(60 * 60 * 1_000, 1_000 * 2 ** attempts);
+    const backoffMs = Math.min(60 * 60 * 1_000, baseBackoffMs * 2 ** attempts);
     return this.client.outboxMessage.update({
       where: { id },
       data: {
@@ -3529,6 +3609,8 @@ export class OutboxRepository {
         attempts: 0,
         availableAt: new Date(),
         processedAt: null,
+        lockedAt: null,
+        lockedBy: null,
         lastError: null,
       },
     });
@@ -4132,6 +4214,7 @@ export type Repositories = {
   processedWebhooks: ProcessedWebhookRepository;
   dashboard: DashboardRepository;
   notifications: NotificationRepository;
+  companyOnboardings: CompanyOnboardingRepository;
 };
 
 export function createRepositories(client: DatabaseClient): Repositories {
@@ -4166,5 +4249,6 @@ export function createRepositories(client: DatabaseClient): Repositories {
     processedWebhooks: new ProcessedWebhookRepository(client),
     dashboard: new DashboardRepository(client),
     notifications: new NotificationRepository(client),
+    companyOnboardings: new CompanyOnboardingRepository(client),
   };
 }

@@ -46,6 +46,7 @@ jobs:
       - run: bun run test:platform
       - run: bun run test:whatsapp
       - run: bun run test:commercial
+      - run: bun run test:processes
       - run: bun run test:worker
 
   containers:
@@ -55,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [api, worker, web]
+        component: [api, worker, web, ocr]
     steps:
       - uses: actions/checkout@v6
       - name: Normalize container repository
