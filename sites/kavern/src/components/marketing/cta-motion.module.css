@@ -1,0 +1,65 @@
+.card.card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 24px;
+  background: #15313e;
+  background-size: auto;
+  transition:
+    border-color 350ms ease,
+    box-shadow 350ms ease;
+}
+.card.card::before,
+.card.card::after {
+  position: absolute;
+  z-index: -1;
+  width: 460px;
+  height: 460px;
+  border-radius: 50%;
+  pointer-events: none;
+  content: '';
+}
+.card::before {
+  right: -100px;
+  top: -220px;
+  background: radial-gradient(circle, #70ddf22c, transparent 68%);
+  animation: drift 14s ease-in-out infinite alternate;
+}
+.card::after {
+  right: -90px;
+  bottom: -310px;
+  border: 1px solid #70ddf250;
+  box-shadow:
+    0 0 0 38px #70ddf209,
+    0 0 0 76px #70ddf205;
+  transition: transform 850ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.card:hover,
+.card:focus-within {
+  border-color: #a5ecf8;
+  box-shadow: 0 20px 70px -40px #70ddf280;
+}
+.card:hover::after,
+.card:focus-within::after {
+  transform: translate(-55px, -35px) scale(1.08);
+}
+@keyframes drift {
+  from {
+    transform: translate(0, 0);
+  }
+  to {
+    transform: translate(-180px, 120px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .card::before,
+  .card::after {
+    animation: none;
+    transition: none;
+  }
+  .card:hover::after,
+  .card:focus-within::after {
+    transform: none;
+  }
+}

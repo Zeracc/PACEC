@@ -1,0 +1,151 @@
+.headerWithContact.headerWithContact {
+  grid-template-columns: 1fr auto 1fr;
+}
+.contactButton {
+  position: relative;
+  display: inline-flex;
+  justify-self: end;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 44px;
+  padding: 10px 22px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: #08202b;
+  background:
+    linear-gradient(#a5ecf8, #a5ecf8) padding-box,
+    linear-gradient(90deg, #70ddf255 20%, #ffffff 50%, #70ddf255 80%) border-box;
+  background-size: 200% 100%;
+  animation: contactShine 4s linear infinite;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: box-shadow 200ms ease;
+}
+.contactButton:hover {
+  box-shadow: 0 0 28px #70ddf250;
+}
+.headerWithContact.headerWithContact nav a,
+.headerWithContact.headerWithContact summary {
+  color: #edfaff;
+}
+.headerWithContact.headerWithContact > a:first-child small {
+  color: #c9e6ee;
+}
+.contactButton:disabled {
+  cursor: default;
+}
+.contactButton:focus-visible {
+  outline: 2px solid var(--m-accent);
+  outline-offset: 4px;
+}
+@keyframes contactShine {
+  from {
+    background-position:
+      200% 0,
+      200% 0;
+  }
+  to {
+    background-position:
+      -200% 0,
+      -200% 0;
+  }
+}
+.footerGrid.footerGrid {
+  grid-template-columns: 1.2fr 1fr 1.2fr 1fr;
+  gap: 32px;
+}
+.footerGrid.footerGrid strong {
+  font-size: 14px;
+}
+.footerGrid.footerGrid a {
+  color: var(--m-muted);
+  font-size: 13px;
+}
+.legalPage {
+  padding-top: 160px;
+  padding-bottom: 100px;
+}
+.legalPage h1 {
+  font-size: clamp(38px, 6vw, 68px);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+.intro {
+  max-width: 65ch;
+  color: var(--m-muted);
+  line-height: 1.8;
+}
+.legalNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 36px 0 60px;
+}
+.legalPage a {
+  color: var(--m-accent);
+}
+.legalPage section {
+  max-width: 820px;
+  padding: 36px 0;
+  border-top: 1px solid var(--m-line);
+  scroll-margin-top: 120px;
+}
+.legalPage h2 {
+  font-size: 28px;
+  font-weight: 500;
+}
+.legalPage h3 {
+  font-size: 18px;
+  margin-top: 28px;
+}
+.legalPage section p {
+  color: var(--m-muted);
+  line-height: 1.8;
+}
+@media (max-width: 1080px) {
+  .headerWithContact.headerWithContact {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .contactButton {
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 700px) {
+  .footerGrid.footerGrid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .headerWithContact.headerWithContact {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .headerWithContact.headerWithContact > a:first-child small {
+    display: none;
+  }
+  .headerWithContact.headerWithContact > a:first-child strong {
+    font-size: 15px;
+    letter-spacing: 0.05em;
+  }
+  .headerWithContact.headerWithContact > a:first-child > span {
+    gap: 6px;
+  }
+  .contactButton {
+    padding-inline: 10px;
+    font-size: 11px;
+    gap: 5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .contactButton {
+    animation: none;
+    transition: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .headerWithContact.headerWithContact > a:first-child > span > img {
+    display: none;
+  }
+}
