@@ -1,0 +1,75 @@
+.space {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.space i {
+  position: absolute;
+  left: var(--x);
+  top: 100%;
+  width: var(--size);
+  height: var(--size);
+  border: 1px solid #a0e9f775;
+  border-radius: 50%;
+  background: #70ddf22b;
+  animation: rise var(--duration) var(--delay) linear infinite;
+}
+@keyframes rise {
+  from {
+    transform: translate3d(0, 15px, 0);
+  }
+  to {
+    transform: translate3d(35px, calc(-100vh - 30px), 0);
+  }
+}
+.globe {
+  position: relative;
+  min-width: 0;
+  align-self: center;
+  background: radial-gradient(circle, #70ddf216, transparent 66%);
+}
+.globe canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.globe canvas:active {
+  cursor: grabbing;
+}
+.globeControls {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.globeControls button {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 6px 10px;
+  border: 1px solid #70ddf233;
+  border-radius: 20px;
+  background: #10232d;
+  color: #b0c4cb;
+  font-size: 11px;
+  cursor: pointer;
+}
+.globeControls button:hover {
+  color: #f0f7f8;
+  border-color: #70ddf2;
+}
+.globeControls button:focus-visible {
+  outline: 2px solid #70ddf2;
+  outline-offset: 3px;
+}
+:global(body):has(.globe[data-paused='true']) .space i {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .space i {
+    animation: none;
+    top: calc(var(--x));
+  }
+}
