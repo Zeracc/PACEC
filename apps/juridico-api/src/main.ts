@@ -24,7 +24,7 @@ if (process.env.NODE_ENV === 'production') {
     'JURIDICO_PILOT_ONLY: homologação e infraestrutura de produção pendentes.',
   );
 }
-const app = await NestFactory.create(JudicialAppModule);
+const app = await NestFactory.create(JudicialAppModule, { rawBody: true });
 app.useGlobalFilters(new JudicialErrorFilter());
 app.use(helmet());
 app.use(cookieParser());
@@ -33,7 +33,11 @@ app.enableCors({ origin, credentials: true });
 app.use((req: Request, res: Response, next: NextFunction) => {
   if (
     !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
-    req.headers.origin !== origin
+    req.headers.origin !== origin &&
+    !(
+      req.method === 'POST' &&
+      /^\/webhooks\/juridico\/uazapi\/[^/]+\/[^/]+\/?$/.test(req.path)
+    )
   ) {
     res.status(403).json({ message: 'Origem não autorizada.' });
     return;

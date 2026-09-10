@@ -11,7 +11,7 @@ import {
 import { ApiBody, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type AuthenticatedUser, CurrentUser, Public } from '@pacec/auth';
 import { createRepositories, getPrismaClient } from '@pacec/database';
-import { JudicialStore } from '@pacec/judicial-store';
+import { JudicialMessagingStore, JudicialStore } from '@pacec/judicial-store';
 import { z } from 'zod';
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -39,6 +39,17 @@ export class JudicialController {
   @ApiOperation({ summary: 'Lista processos do escritório autenticado' })
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.store.listCases(user.organizationId);
+  }
+
+  @Get('deliveries')
+  @ApiOperation({
+    summary:
+      'Lista aceitação, cancelamento e envios incertos do WhatsApp jurídico',
+  })
+  deliveries(@CurrentUser() user: AuthenticatedUser) {
+    return new JudicialMessagingStore(this.store).listDeliveries(
+      user.organizationId,
+    );
   }
 
   @Get('contacts')
