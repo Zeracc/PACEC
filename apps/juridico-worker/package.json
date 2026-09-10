@@ -15,6 +15,7 @@
   "dependencies": {
     "@pacec/judicial-store": "workspace:*",
     "@pacec/judicial": "workspace:*",
-    "@pacec/tjmg-collector": "workspace:*"
+    "@pacec/tjmg-collector": "workspace:*",
+    "@pacec/judicial-whatsapp": "workspace:*"
   }
 }

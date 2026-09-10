@@ -124,35 +124,49 @@ export class JudicialStore {
       )
     ).rows[0];
   }
-  async request(org: string, actor: string, grantId: string, key: string) {
-    return this.transaction(async (db) => {
-      const grant = await this.activeGrant(db, org, grantId);
-      if (!grant) throw new Error('JUDICIAL_ACCESS_DENIED');
-      await db.query(
-        'SELECT id FROM judicial.cases WHERE organization_id=$1 AND id=$2 FOR UPDATE',
-        [org, grant.case_id],
-      );
-      const existing = await db.query(
-        'SELECT * FROM judicial.queries WHERE organization_id=$1 AND request_key=$2',
-        [org, key],
-      );
-      if (existing.rowCount) {
-        if (existing.rows[0].grant_id !== grantId)
-          throw new Error('IDEMPOTENCY_CONFLICT');
-        return existing.rows[0];
-      }
-      const pending = await db.query(
-        "SELECT id FROM judicial.queries WHERE organization_id=$1 AND case_id=$2 AND status IN ('PENDING','PROCESSING')",
-        [org, grant.case_id],
-      );
-      if (pending.rowCount) throw new Error('QUERY_ALREADY_PENDING');
-      const result = await db.query(
-        'INSERT INTO judicial.queries(id,organization_id,case_id,grant_id,request_key,requested_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
-        [randomUUID(), org, grant.case_id, grantId, key, actor],
-      );
-      await this.audit(db, org, actor, 'QUERY_REQUESTED', result.rows[0].id);
-      return result.rows[0];
-    });
+  async request(
+    org: string,
+    actor: string | null,
+    grantId: string,
+    key: string,
+  ) {
+    return this.transaction((db) =>
+      this.requestUsing(db, org, actor, grantId, key),
+    );
+  }
+  async requestUsing(
+    db: pg.PoolClient,
+    org: string,
+    actor: string | null,
+    grantId: string,
+    key: string,
+  ) {
+    const grant = await this.activeGrant(db, org, grantId);
+    if (!grant) throw new Error('JUDICIAL_ACCESS_DENIED');
+    await db.query(
+      'SELECT id FROM judicial.cases WHERE organization_id=$1 AND id=$2 FOR UPDATE',
+      [org, grant.case_id],
+    );
+    const existing = await db.query(
+      'SELECT * FROM judicial.queries WHERE organization_id=$1 AND request_key=$2',
+      [org, key],
+    );
+    if (existing.rowCount) {
+      if (existing.rows[0].grant_id !== grantId)
+        throw new Error('IDEMPOTENCY_CONFLICT');
+      return existing.rows[0];
+    }
+    const pending = await db.query(
+      "SELECT id FROM judicial.queries WHERE organization_id=$1 AND case_id=$2 AND status IN ('PENDING','PROCESSING')",
+      [org, grant.case_id],
+    );
+    if (pending.rowCount) throw new Error('QUERY_ALREADY_PENDING');
+    const result = await db.query(
+      'INSERT INTO judicial.queries(id,organization_id,case_id,grant_id,request_key,requested_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
+      [randomUUID(), org, grant.case_id, grantId, key, actor],
+    );
+    await this.audit(db, org, actor, 'QUERY_REQUESTED', result.rows[0].id);
+    return result.rows[0];
   }
   async claim(): Promise<QueryJob | null> {
     return this.transaction(async (db) => {
@@ -279,3 +293,5 @@ export class JudicialStore {
     );
   }
 }
+
+export * from './messaging.js';

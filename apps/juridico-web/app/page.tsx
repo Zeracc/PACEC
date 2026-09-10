@@ -16,6 +16,19 @@ type Query = {
   created_at: string;
   error_code: string | null;
 };
+type Delivery = {
+  id: string;
+  query_id: string | null;
+  status: string;
+  created_at: string;
+};
+const deliveryLabels: Record<string, string> = {
+  PENDING: 'Aguardando',
+  SENDING: 'Enviando',
+  ACCEPTED: 'Aceita pelo WhatsApp',
+  UNKNOWN: 'Envio incerto — conferir no WhatsApp',
+  CANCELED: 'Cancelada',
+};
 type Latest = {
   snapshot: {
     collectedAt: string;
@@ -37,6 +50,7 @@ export default function Page() {
   const [selected, setSelected] = useState('');
   const [grants, setGrants] = useState<Grant[]>([]);
   const [queries, setQueries] = useState<Query[]>([]);
+  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [latest, setLatest] = useState<Latest>(null);
   async function request<T>(path: string, body?: unknown): Promise<T> {
     const response = await fetch(api + path, {
@@ -60,12 +74,14 @@ export default function Page() {
     return response.status === 204 ? (undefined as T) : response.json();
   }
   async function loadBase() {
-    const [c, people] = await Promise.all([
+    const [c, people, messages] = await Promise.all([
       request<Case[]>('/judicial/cases'),
       request<Contact[]>('/judicial/contacts'),
+      request<Delivery[]>('/judicial/deliveries'),
     ]);
     setCases(c);
     setContacts(people);
+    setDeliveries(messages);
   }
   async function loadCase(id: string) {
     if (!id) return;
@@ -120,6 +136,7 @@ export default function Page() {
                 setGrants([]);
                 setQueries([]);
                 setSelected('');
+                setDeliveries([]);
               })
             }
           >
@@ -133,7 +150,8 @@ export default function Page() {
       </p>
       <p className="pilot">
         Ambiente de homologação · consultas TJMG de primeiro grau · envio por
-        WhatsApp ainda não integrado.
+        WhatsApp disponível mediante configuração e homologação da instância
+        jurídica.
       </p>
       {error && (
         <p role="alert" className="error">
@@ -275,6 +293,36 @@ export default function Page() {
                 </select>
               </label>
             )}
+          </section>
+          <section className="card">
+            <h2>Respostas pelo WhatsApp</h2>
+            <button
+              disabled={busy}
+              onClick={() =>
+                void action(async () =>
+                  setDeliveries(
+                    await request<Delivery[]>('/judicial/deliveries'),
+                  ),
+                )
+              }
+            >
+              Atualizar envios
+            </button>
+            {!deliveries.length ? (
+              <p>Nenhuma resposta registrada.</p>
+            ) : (
+              deliveries.map((d) => (
+                <p key={d.id}>
+                  {new Date(d.created_at).toLocaleString('pt-BR')} ·{' '}
+                  {deliveryLabels[d.status] ?? d.status}
+                  {d.query_id ? ` · Consulta ${d.query_id}` : ''}
+                </p>
+              ))
+            )}
+            <p>
+              Aceitação pelo provedor não confirma leitura. Envios incertos
+              precisam de conferência antes de qualquer reenvio.
+            </p>
           </section>
           {selected && (
             <>

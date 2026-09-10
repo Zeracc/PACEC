@@ -8,8 +8,10 @@ identidade/telefone, revoga vínculos e solicita consultas. O worker consulta
 a fonte pública por número CNJ e persiste snapshots completos e comparações.
 Não usa CPF como prova de identidade.
 
-O atendimento WhatsApp jurídico, geração de resumo, envio automático,
-agenda/OCR no painel jurídico e publicação de produção ainda estão pendentes.
+A consulta por WhatsApp e o resumo factual estão implementados e aguardam
+homologação real. Veja [entrega 002](entregas/002-juridico-whatsapp.md) para
+configuração, critérios de aceite e reversão. Agenda/OCR no painel jurídico,
+atendimento geral e publicação de produção ainda estão pendentes.
 O worker deste produto não consome a outbox contábil nem inicia OCR contábil.
 NODE_ENV=production é recusado nesta fase de homologação.
 
@@ -88,8 +90,8 @@ substitui o histórico. Apenas snapshots completos viram referência.
 Documentos ficam como texto no snapshot JSONB nesta fase. Ainda não há ciclo de
 retenção nem armazenamento documental externo jurídico; definir ambos antes
 da produção. A API de leitura atual é exclusiva para equipe autenticada.
-Uma futura resposta ao cliente deve revalidar sua concessão imediatamente
-antes de enviar e manter estado de entrega separado do estado de coleta.
+O envio ao cliente revalida a concessão imediatamente antes da tentativa e
+mantém estado de entrega separado do estado de coleta.
 
 ## Verificações
 
