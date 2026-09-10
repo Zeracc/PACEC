@@ -124,6 +124,10 @@
         "typescript-eslint": "^8.0.0",
       },
     },
+    "packages/judicial": {
+      "name": "@pacec/judicial",
+      "version": "0.0.0",
+    },
     "packages/logger": {
       "name": "@pacec/logger",
       "version": "0.0.0",
@@ -365,6 +369,8 @@
     "@pacec/database": ["@pacec/database@workspace:packages/database"],
 
     "@pacec/eslint-config": ["@pacec/eslint-config@workspace:packages/eslint-config"],
+
+    "@pacec/judicial": ["@pacec/judicial@workspace:packages/judicial"],
 
     "@pacec/logger": ["@pacec/logger@workspace:packages/logger"],
 
