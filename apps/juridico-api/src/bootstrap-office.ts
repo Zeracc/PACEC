@@ -15,7 +15,7 @@ if (!email || !password || password.length < 12 || !name)
 try {
   const prisma = getPrismaClient();
   const passwordHash = await new PasswordService().hash(password);
-  await prisma.$transaction(async (tx) => {
+  const organizationId = await prisma.$transaction(async (tx) => {
     const org = await tx.organization.create({
       data: { name, slug: 'juridico-' + crypto.randomUUID() },
     });
@@ -28,8 +28,10 @@ try {
         role: 'OWNER',
       },
     });
+    return org.id;
   });
   console.log('Escritório jurídico e administrador criados.');
+  console.log(`JURIDICO_ORGANIZATION_ID=${organizationId}`);
 } finally {
   await disconnectPrisma();
 }

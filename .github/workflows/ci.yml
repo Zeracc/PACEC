@@ -48,6 +48,7 @@ jobs:
       - run: bun run test:commercial
       - run: bun run test:processes
       - run: bun run test:worker
+      - run: bun run test:juridico
 
   containers:
     name: Container ${{ matrix.component }}

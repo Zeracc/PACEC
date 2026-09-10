@@ -13,6 +13,14 @@ COPY packages/scheduling/package.json packages/scheduling/package.json
 COPY packages/typescript-config/package.json packages/typescript-config/package.json
 COPY packages/ui/package.json packages/ui/package.json
 COPY packages/whatsapp/package.json packages/whatsapp/package.json
+COPY apps/juridico-api/package.json apps/juridico-api/package.json
+COPY apps/juridico-web/package.json apps/juridico-web/package.json
+COPY apps/juridico-worker/package.json apps/juridico-worker/package.json
+COPY packages/auth/package.json packages/auth/package.json
+COPY packages/judicial/package.json packages/judicial/package.json
+COPY packages/judicial-store/package.json packages/judicial-store/package.json
+COPY packages/judicial-whatsapp/package.json packages/judicial-whatsapp/package.json
+COPY packages/tjmg-collector/package.json packages/tjmg-collector/package.json
 RUN bun install --frozen-lockfile --ignore-scripts
 
 FROM dependencies AS builder

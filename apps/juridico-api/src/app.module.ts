@@ -14,9 +14,15 @@ import {
 } from '@pacec/judicial-store';
 
 import { JudicialController, StatusController } from './judicial.controller.js';
+import { JudicialWhatsAppController } from './whatsapp.controller.js';
 
 @Module({
-  controllers: [AuthController, JudicialController, StatusController],
+  controllers: [
+    AuthController,
+    JudicialController,
+    StatusController,
+    JudicialWhatsAppController,
+  ],
   providers: [
     AuthService,
     PasswordService,
