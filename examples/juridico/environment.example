@@ -14,3 +14,15 @@ JURIDICO_HEADLESS=false
 JURIDICO_ADMIN_EMAIL=admin@seu-escritorio.example
 JURIDICO_ADMIN_PASSWORD=SUBSTITUA_POR_SENHA_FORTE
 JURIDICO_OFFICE_NAME=Escritório de homologação jurídica
+
+# WhatsApp jurídico: desativado até configurar sua instância de homologação.
+JURIDICO_ENABLE_WHATSAPP=false
+# UUID do escritório criado pelo bootstrap (ou organizationId em /auth/me).
+JURIDICO_ORGANIZATION_ID=
+JURIDICO_UAZAPI_INSTANCE_ID=
+JURIDICO_UAZAPI_BASE_URL=https://SUA_INSTANCIA.uazapi.com
+JURIDICO_UAZAPI_TOKEN=
+# 32+ caracteres aleatórios: letras, números, _ ou -; nunca reutilize o contábil.
+JURIDICO_UAZAPI_WEBHOOK_SECRET=
+# Opcional: habilitar somente com assinatura real do corpo bruto no provedor.
+# JURIDICO_UAZAPI_HMAC_SECRET=
