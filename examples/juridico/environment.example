@@ -1,0 +1,16 @@
+# Copie para .env.juridico na raiz. Não use o banco/credenciais do Contábil.
+NODE_ENV=development
+JURIDICO_DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico
+# Prisma base migrations and shared repositories use DATABASE_URL.
+DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico
+JURIDICO_JWT_SECRET=SUBSTITUA_POR_UM_SEGREDO_ALEATORIO_DE_32_OU_MAIS_CARACTERES
+JURIDICO_WEB_ORIGIN=http://localhost:3100
+NEXT_PUBLIC_JURIDICO_API_URL=http://localhost:3101
+JURIDICO_API_PORT=3101
+COOKIE_SECURE=false
+# Ativação explícita da consulta real para homologação:
+JURIDICO_ENABLE_TJMG=true
+JURIDICO_HEADLESS=false
+JURIDICO_ADMIN_EMAIL=admin@seu-escritorio.example
+JURIDICO_ADMIN_PASSWORD=SUBSTITUA_POR_SENHA_FORTE
+JURIDICO_OFFICE_NAME=Escritório de homologação jurídica

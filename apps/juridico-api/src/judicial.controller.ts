@@ -1,0 +1,215 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+} from '@nestjs/common';
+import { ApiBody, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { type AuthenticatedUser, CurrentUser, Public } from '@pacec/auth';
+import { createRepositories, getPrismaClient } from '@pacec/database';
+import { JudicialStore } from '@pacec/judicial-store';
+import { z } from 'zod';
+
+function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+  const result = schema.safeParse(body);
+  if (!result.success) throw new BadRequestException('Dados inválidos.');
+  return result.data;
+}
+function writer(user: AuthenticatedUser) {
+  if (!['OWNER', 'ADMIN', 'MANAGER'].includes(user.role))
+    throw new ForbiddenException();
+}
+const caseSchema = z
+  .object({
+    number: z.string().regex(/^\d{7}-\d{2}\.\d{4}\.8\.13\.\d{4}$/),
+    title: z.string().trim().min(1).max(200),
+  })
+  .strict();
+
+@ApiTags('juridico')
+@ApiCookieAuth('access_token')
+@Controller('judicial')
+export class JudicialController {
+  constructor(private readonly store: JudicialStore) {}
+  @Get('cases')
+  @ApiOperation({ summary: 'Lista processos do escritório autenticado' })
+  list(@CurrentUser() user: AuthenticatedUser) {
+    return this.store.listCases(user.organizationId);
+  }
+
+  @Get('contacts')
+  @ApiOperation({ summary: 'Lista contatos do escritório para vinculação' })
+  contacts(@CurrentUser() user: AuthenticatedUser) {
+    return this.store.listContacts(user.organizationId);
+  }
+
+  @Post('contacts')
+  @ApiOperation({
+    summary: 'Cadastra contato; o cadastro não concede acesso a processos',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['name', 'phone'],
+      properties: { name: { type: 'string' }, phone: { type: 'string' } },
+    },
+  })
+  contact(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    writer(user);
+    const input = parse(
+      z
+        .object({
+          name: z.string().trim().min(2).max(120),
+          phone: z.string().regex(/^\+[1-9]\d{9,14}$/),
+        })
+        .strict(),
+      body,
+    );
+    return createRepositories(getPrismaClient()).contacts.upsert(
+      { organizationId: user.organizationId },
+      input,
+    );
+  }
+
+  @Post('cases')
+  @ApiOperation({ summary: 'Cadastra processo judicial TJMG de primeiro grau' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['number', 'title'],
+      properties: { number: { type: 'string' }, title: { type: 'string' } },
+    },
+  })
+  create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    writer(user);
+    const input = parse(caseSchema, body);
+    return this.store.createCase(
+      user.organizationId,
+      user.id,
+      input.number,
+      input.title,
+    );
+  }
+  @Get('cases/:id/grants')
+  @ApiOperation({ summary: 'Lista autorizações do processo' })
+  grants(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.store.listGrants(user.organizationId, id);
+  }
+
+  @Post('cases/:id/grants')
+  @ApiOperation({
+    summary:
+      'Aprova contato cuja identidade e telefone foram verificados pelo escritório',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['contactId', 'identityVerified'],
+      properties: {
+        contactId: { type: 'string', format: 'uuid' },
+        identityVerified: { type: 'boolean', enum: [true] },
+      },
+    },
+  })
+  approve(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    writer(user);
+    const input = parse(
+      z
+        .object({
+          contactId: z.string().uuid(),
+          identityVerified: z.literal(true),
+        })
+        .strict(),
+      body,
+    );
+    return this.store.approve(
+      user.organizationId,
+      user.id,
+      id,
+      input.contactId,
+    );
+  }
+  @Post('grants/:id/revoke')
+  @ApiOperation({ summary: 'Revoga acesso e cancela consultas pendentes' })
+  revoke(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    writer(user);
+    return this.store.revoke(user.organizationId, user.id, id);
+  }
+  @Post('queries')
+  @ApiOperation({
+    summary: 'Solicita consulta assíncrona para uma autorização vigente',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['grantId', 'requestKey'],
+      properties: {
+        grantId: { type: 'string', format: 'uuid' },
+        requestKey: { type: 'string', format: 'uuid' },
+      },
+    },
+  })
+  request(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    writer(user);
+    const input = parse(
+      z
+        .object({ grantId: z.string().uuid(), requestKey: z.string().uuid() })
+        .strict(),
+      body,
+    );
+    return this.store.request(
+      user.organizationId,
+      user.id,
+      input.grantId,
+      input.requestKey,
+    );
+  }
+  @Get('cases/:id/queries')
+  @ApiOperation({ summary: 'Lista execução e falhas das consultas' })
+  queries(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.store.listQueries(user.organizationId, id);
+  }
+  @Get('cases/:id/latest')
+  @ApiOperation({
+    summary: 'Retorna última coleta completa para a equipe do escritório',
+  })
+  latest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.store.latest(user.organizationId, id);
+  }
+}
+@Controller()
+export class StatusController {
+  constructor(private readonly store: JudicialStore) {}
+  @Public()
+  @Get('health')
+  @ApiOperation({ summary: 'Verifica processo da API jurídica' })
+  health() {
+    return { status: 'ok', product: 'juridico' };
+  }
+  @Get('ready')
+  @ApiOperation({ summary: 'Verifica banco jurídico autenticado' })
+  async ready() {
+    await this.store.pool.query('SELECT id FROM judicial.cases LIMIT 0');
+    return { status: 'ok' };
+  }
+}

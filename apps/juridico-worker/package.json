@@ -1,0 +1,20 @@
+{
+  "name": "@pacec/juridico-worker",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {},
+  "scripts": {
+    "dev": "bun --watch src/main.ts",
+    "start": "bun src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test src/*.test.ts"
+  },
+  "dependencies": {
+    "@pacec/judicial-store": "workspace:*",
+    "@pacec/judicial": "workspace:*",
+    "@pacec/tjmg-collector": "workspace:*"
+  }
+}
