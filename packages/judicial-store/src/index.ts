@@ -1,0 +1,281 @@
+import { randomUUID } from 'node:crypto';
+
+import { compareSnapshots, type JudicialSnapshot } from '@pacec/judicial';
+import pg from 'pg';
+
+export type QueryJob = {
+  id: string;
+  organization_id: string;
+  case_id: string;
+  grant_id: string;
+  lease_token: string;
+  attempts: number;
+  process_number: string;
+};
+type Db = pg.Pool | pg.PoolClient;
+
+export function configureJudicialDatabase() {
+  const url = process.env.JURIDICO_DATABASE_URL;
+  if (!url) throw new Error('JURIDICO_DATABASE_URL_REQUIRED');
+  if (process.env.DATABASE_URL && process.env.DATABASE_URL !== url)
+    throw new Error('DATABASE_URL_MUST_MATCH_JURIDICO_DATABASE_URL');
+  process.env.DATABASE_URL = url;
+  return url;
+}
+export class JudicialStore {
+  readonly pool: pg.Pool;
+  constructor(url: string) {
+    this.pool = new pg.Pool({ connectionString: url, max: 5 });
+  }
+  async close() {
+    await this.pool.end();
+  }
+  private async transaction<T>(operation: (db: pg.PoolClient) => Promise<T>) {
+    const db = await this.pool.connect();
+    try {
+      await db.query('BEGIN');
+      const result = await operation(db);
+      await db.query('COMMIT');
+      return result;
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    } finally {
+      db.release();
+    }
+  }
+  private async audit(
+    db: Db,
+    org: string,
+    actor: string | null,
+    action: string,
+    entityId: string,
+  ) {
+    await db.query(
+      'INSERT INTO judicial.audit(id,organization_id,actor_id,action,entity_id) VALUES($1,$2,$3,$4,$5)',
+      [randomUUID(), org, actor, action, entityId],
+    );
+  }
+  async listCases(org: string) {
+    return (
+      await this.pool.query(
+        'SELECT * FROM judicial.cases WHERE organization_id=$1 ORDER BY created_at DESC',
+        [org],
+      )
+    ).rows;
+  }
+  async listContacts(org: string) {
+    return (
+      await this.pool.query(
+        'SELECT id,name,phone FROM "Contact" WHERE "organizationId"=$1 AND "optedOutAt" IS NULL ORDER BY name LIMIT 200',
+        [org],
+      )
+    ).rows;
+  }
+  async createCase(org: string, actor: string, number: string, title: string) {
+    return this.transaction(async (db) => {
+      const id = randomUUID();
+      const result = await db.query(
+        'INSERT INTO judicial.cases(id,organization_id,process_number,title) VALUES($1,$2,$3,$4) RETURNING *',
+        [id, org, number, title],
+      );
+      await this.audit(db, org, actor, 'CASE_CREATED', id);
+      return result.rows[0];
+    });
+  }
+  async listGrants(org: string, caseId: string) {
+    return (
+      await this.pool.query(
+        'SELECT g.*, c.name FROM judicial.grants g JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id WHERE g.organization_id=$1 AND g.case_id=$2 ORDER BY g.approved_at DESC',
+        [org, caseId],
+      )
+    ).rows;
+  }
+  async approve(org: string, actor: string, caseId: string, contactId: string) {
+    return this.transaction(async (db) => {
+      const id = randomUUID();
+      const result = await db.query(
+        'INSERT INTO judicial.grants(id,organization_id,case_id,contact_id,verified_phone,approved_by) SELECT $1,$2,k.id,c.id,c.phone,$3 FROM judicial.cases k JOIN "Contact" c ON c."organizationId"=k.organization_id WHERE k.organization_id=$2 AND k.id=$4 AND c.id=$5 AND c."optedOutAt" IS NULL RETURNING *',
+        [id, org, actor, caseId, contactId],
+      );
+      if (!result.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
+      await this.audit(db, org, actor, 'GRANT_APPROVED', id);
+      return result.rows[0];
+    });
+  }
+  async revoke(org: string, actor: string, grantId: string) {
+    return this.transaction(async (db) => {
+      await db.query(
+        'UPDATE judicial.grants SET revoked_at=COALESCE(revoked_at,now()) WHERE organization_id=$1 AND id=$2',
+        [org, grantId],
+      );
+      await db.query(
+        "UPDATE judicial.queries SET status='CANCELED',error_code='ACCESS_REVOKED' WHERE organization_id=$1 AND grant_id=$2 AND status IN ('PENDING','PROCESSING')",
+        [org, grantId],
+      );
+      await this.audit(db, org, actor, 'GRANT_REVOKED', grantId);
+    });
+  }
+  private async activeGrant(db: Db, org: string, grantId: string) {
+    return (
+      await db.query(
+        'SELECT g.* FROM judicial.grants g JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id WHERE g.organization_id=$1 AND g.id=$2 AND g.revoked_at IS NULL AND c.phone=g.verified_phone AND c."optedOutAt" IS NULL FOR UPDATE OF g,c',
+        [org, grantId],
+      )
+    ).rows[0];
+  }
+  async request(org: string, actor: string, grantId: string, key: string) {
+    return this.transaction(async (db) => {
+      const grant = await this.activeGrant(db, org, grantId);
+      if (!grant) throw new Error('JUDICIAL_ACCESS_DENIED');
+      await db.query(
+        'SELECT id FROM judicial.cases WHERE organization_id=$1 AND id=$2 FOR UPDATE',
+        [org, grant.case_id],
+      );
+      const existing = await db.query(
+        'SELECT * FROM judicial.queries WHERE organization_id=$1 AND request_key=$2',
+        [org, key],
+      );
+      if (existing.rowCount) {
+        if (existing.rows[0].grant_id !== grantId)
+          throw new Error('IDEMPOTENCY_CONFLICT');
+        return existing.rows[0];
+      }
+      const pending = await db.query(
+        "SELECT id FROM judicial.queries WHERE organization_id=$1 AND case_id=$2 AND status IN ('PENDING','PROCESSING')",
+        [org, grant.case_id],
+      );
+      if (pending.rowCount) throw new Error('QUERY_ALREADY_PENDING');
+      const result = await db.query(
+        'INSERT INTO judicial.queries(id,organization_id,case_id,grant_id,request_key,requested_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
+        [randomUUID(), org, grant.case_id, grantId, key, actor],
+      );
+      await this.audit(db, org, actor, 'QUERY_REQUESTED', result.rows[0].id);
+      return result.rows[0];
+    });
+  }
+  async claim(): Promise<QueryJob | null> {
+    return this.transaction(async (db) => {
+      await db.query(
+        "UPDATE judicial.queries SET status='FAILED',error_code='LEASE_EXHAUSTED' WHERE status='PROCESSING' AND lease_until<now() AND attempts>=3",
+      );
+      const rows = await db.query(
+        "SELECT q.* FROM judicial.queries q WHERE ((status='PENDING' AND available_at<=now()) OR (status='PROCESSING' AND lease_until<now())) AND attempts<3 ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",
+      );
+      if (!rows.rowCount) return null;
+      const job = rows.rows[0];
+      const grant = await db.query(
+        'SELECT g.id FROM judicial.grants g JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id WHERE g.id=$1 AND g.organization_id=$2 AND g.revoked_at IS NULL AND c.phone=g.verified_phone AND c."optedOutAt" IS NULL',
+        [job.grant_id, job.organization_id],
+      );
+      if (!grant.rowCount) {
+        await db.query(
+          "UPDATE judicial.queries SET status='CANCELED',error_code='ACCESS_REVOKED' WHERE id=$1",
+          [job.id],
+        );
+        return null;
+      }
+      const token = randomUUID();
+      await db.query(
+        "UPDATE judicial.queries SET status='PROCESSING',attempts=attempts+1,lease_token=$2,lease_until=now()+interval '60 seconds' WHERE id=$1",
+        [job.id, token],
+      );
+      const record = await db.query(
+        'SELECT process_number FROM judicial.cases WHERE organization_id=$1 AND id=$2',
+        [job.organization_id, job.case_id],
+      );
+      return {
+        ...job,
+        lease_token: token,
+        attempts: job.attempts + 1,
+        process_number: record.rows[0].process_number,
+      };
+    });
+  }
+  async renew(job: QueryJob) {
+    const result = await this.pool.query(
+      "UPDATE judicial.queries SET lease_until=now()+interval '60 seconds' WHERE id=$1 AND lease_token=$2 AND status='PROCESSING' AND lease_until>now()",
+      [job.id, job.lease_token],
+    );
+    return result.rowCount === 1;
+  }
+  async complete(job: QueryJob, snapshot: JudicialSnapshot) {
+    return this.transaction(async (db) => {
+      if (!(await this.activeGrant(db, job.organization_id, job.grant_id)))
+        throw new Error('JUDICIAL_ACCESS_DENIED');
+      const query = await db.query(
+        "SELECT id FROM judicial.queries WHERE id=$1 AND organization_id=$2 AND lease_token=$3 AND status='PROCESSING' AND lease_until>now() FOR UPDATE",
+        [job.id, job.organization_id, job.lease_token],
+      );
+      if (!query.rowCount) throw new Error('LEASE_LOST');
+      if (
+        snapshot.caseId !== job.case_id ||
+        snapshot.organizationId !== job.organization_id ||
+        snapshot.processNumber !== job.process_number
+      )
+        throw new Error('SNAPSHOT_SCOPE_MISMATCH');
+      await db.query('SELECT id FROM judicial.cases WHERE id=$1 FOR UPDATE', [
+        job.case_id,
+      ]);
+      const previous = await db.query(
+        'SELECT snapshot FROM judicial.snapshots WHERE organization_id=$1 AND case_id=$2 ORDER BY created_at DESC LIMIT 1',
+        [job.organization_id, job.case_id],
+      );
+      const comparison = compareSnapshots(
+        snapshot,
+        previous.rows[0]?.snapshot ?? null,
+      );
+      await db.query(
+        'INSERT INTO judicial.snapshots(id,organization_id,case_id,query_id,snapshot,comparison) VALUES($1,$2,$3,$4,$5,$6)',
+        [
+          randomUUID(),
+          job.organization_id,
+          job.case_id,
+          job.id,
+          JSON.stringify(snapshot),
+          JSON.stringify(comparison),
+        ],
+      );
+      await db.query(
+        "UPDATE judicial.queries SET status='COMPLETED',completed_at=now(),lease_token=NULL,lease_until=NULL,error_code=NULL WHERE id=$1",
+        [job.id],
+      );
+      await this.audit(
+        db,
+        job.organization_id,
+        null,
+        'QUERY_COMPLETED',
+        job.id,
+      );
+    });
+  }
+  async fail(job: QueryJob, code: string, retryable: boolean) {
+    await this.pool.query(
+      "UPDATE judicial.queries SET status=$3,error_code=$4,available_at=now()+interval '30 seconds',lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2 AND status='PROCESSING'",
+      [
+        job.id,
+        job.lease_token,
+        retryable && job.attempts < 3 ? 'PENDING' : 'FAILED',
+        code,
+      ],
+    );
+  }
+  async listQueries(org: string, caseId: string) {
+    return (
+      await this.pool.query(
+        'SELECT id,status,attempts,error_code,created_at,completed_at FROM judicial.queries WHERE organization_id=$1 AND case_id=$2 ORDER BY created_at DESC LIMIT 50',
+        [org, caseId],
+      )
+    ).rows;
+  }
+  async latest(org: string, caseId: string) {
+    return (
+      (
+        await this.pool.query(
+          'SELECT snapshot,comparison,created_at FROM judicial.snapshots WHERE organization_id=$1 AND case_id=$2 ORDER BY created_at DESC LIMIT 1',
+          [org, caseId],
+        )
+      ).rows[0] ?? null
+    );
+  }
+}

@@ -1,0 +1,106 @@
+# PACEC Jurídico — piloto independente
+
+## O que esta entrega permite
+
+Instâncias próprias de painel (3100), API (3101) e worker. O painel autentica a
+equipe, cadastra contatos e processos TJMG, registra autorização manual de
+identidade/telefone, revoga vínculos e solicita consultas. O worker consulta
+a fonte pública por número CNJ e persiste snapshots completos e comparações.
+Não usa CPF como prova de identidade.
+
+O atendimento WhatsApp jurídico, geração de resumo, envio automático,
+agenda/OCR no painel jurídico e publicação de produção ainda estão pendentes.
+O worker deste produto não consome a outbox contábil nem inicia OCR contábil.
+NODE_ENV=production é recusado nesta fase de homologação.
+
+## Estrutura
+
+- apps/api, apps/web, apps/worker: produto contábil existente.
+- apps/juridico-api: composição jurídica NestJS, sem módulos contábeis.
+- apps/juridico-web: painel jurídico Next.js.
+- apps/juridico-worker: fila exclusiva de consultas.
+- packages/auth: autenticação compartilhada; arquivos antigos são reexports.
+- packages/judicial: contratos, autorização e comparação.
+- packages/judicial-store: tabelas e repositório judicial no PostgreSQL.
+- packages/tjmg-collector: navegador Playwright, sem runner de testes.
+
+Cada produto deve ter banco, domínio, instância WhatsApp e segredos próprios.
+O schema public do banco jurídico recebe as migrações existentes para reutilizar
+Organization, User, Session, Contact e auditoria. Isso cria também tabelas
+operacionais atualmente não utilizadas pelo Jurídico; não registra APIs
+contábeis nem compartilha os registros com o banco contábil.
+A separação futura do schema comum é uma migração própria, não está implícita
+nesta entrega. As tabelas novas ficam no schema judicial, instalado apenas no
+banco jurídico.
+
+## Inicialização local (PowerShell)
+
+Crie antes um PostgreSQL exclusivo para o Jurídico. Exemplo de porta: 5544.
+Não aponte os comandos seguintes ao banco do PACEC Contábil.
+
+1. Copie examples/juridico/environment.example para .env.juridico.
+2. Preencha as duas URLs com o mesmo banco jurídico e escolha segredos próprios.
+3. Execute na raiz:
+
+```powershell
+bun install
+bun --env-file=.env.juridico run db:deploy
+bun run juridico:migrate
+bun run juridico:bootstrap
+bunx playwright install chromium
+bun run dev:juridico
+```
+
+O bootstrap cria um escritório e um administrador; use uma única vez.
+Não use o seed contábil para configurar este produto.
+Acesse http://localhost:3100. O Swagger está em http://localhost:3101/docs.
+O dev contábil continua usando bun run dev; ele não inicia as apps jurídicas.
+Para evitar conflito de cookies em desenvolvimento, use os painéis em perfis
+de navegador diferentes. Na implantação futura, use domínios distintos.
+
+## Homologação
+
+1. Entre com o administrador criado.
+2. Cadastre um contato e um processo autorizado para teste.
+3. Após verificar por meio confiável a identidade e o telefone, marque a
+   confirmação e aprove o vínculo no processo.
+4. Clique em Consultar e atualize os resultados após o worker terminar.
+5. Repita: sem mudança da fonte, a comparação deve indicar Sem novidades.
+6. Revogue o vínculo e confirme que não permite outra consulta.
+7. Confira isolamento entre escritórios e rejeição de leitura sem sessão.
+
+O formulário permite registrar a confirmação feita pela equipe; não executa
+verificação documental automática. Não ofereça essa aprovação ao cliente final.
+A consulta por número ainda requer homologação real no TJMG; o protótipo
+anterior foi homologado pelo usuário com pesquisa inicial por CPF.
+Se o portal apresentar CAPTCHA, a coleta pode falhar/aguardar interação no modo
+visível. Falhas nunca são gravadas como ausência de novidades.
+
+## Persistência e execução
+
+Solicitações têm chave idempotente, até três tentativas, intervalo de retry,
+lease de 60 segundos renovado a cada 15 segundos e timeout de 180 segundos.
+O worker executa uma consulta por vez. Só pode persistir resultado com lease
+vigente e autorização válida. Mudança do telefone ou opt-out bloqueia o vínculo.
+Revogação cancela solicitações pendentes/em execução; resultado cancelado não
+substitui o histórico. Apenas snapshots completos viram referência.
+
+Documentos ficam como texto no snapshot JSONB nesta fase. Ainda não há ciclo de
+retenção nem armazenamento documental externo jurídico; definir ambos antes
+da produção. A API de leitura atual é exclusiva para equipe autenticada.
+Uma futura resposta ao cliente deve revalidar sua concessão imediatamente
+antes de enviar e manter estado de entrega separado do estado de coleta.
+
+## Verificações
+
+```powershell
+bun run --filter @pacec/judicial test
+bun run --filter @pacec/juridico-worker test
+bun run --filter @pacec/judicial-store test
+bun run --filter @pacec/auth test
+bun run check
+```
+
+Os testes SQL usam PGlite em memória e aplicam as migrações reais, sem exigir
+banco externo. Ainda é necessário homologar concorrência
+entre processos em PostgreSQL real, CAPTCHA e coleta com outros processos.
