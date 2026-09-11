@@ -560,27 +560,22 @@ export default function ProcessDetailPage() {
                     ? 'Alterações detectadas'
                     : 'Sem novidades'}
               </p>
-              <h3 className="section-gap">
-                Movimentações ({latest.snapshot.movements.length})
-              </h3>
-              {!latest.snapshot.movements.length && (
-                <p className="muted">Nenhuma movimentação coletada.</p>
-              )}
-              {latest.snapshot.movements.map((m, i) => (
-                <details className="judicial-movement" key={i}>
-                  <summary>
+              <details className="judicial-collapsible section-gap">
+                <summary>
+                  <h3>Movimentações ({latest.snapshot.movements.length})</h3>
+                </summary>
+                {!latest.snapshot.movements.length && (
+                  <p className="muted">Nenhuma movimentação coletada.</p>
+                )}
+                {latest.snapshot.movements.map((m, i) => (
+                  <div className="judicial-movement" key={i}>
                     <span className="judicial-movement-date">
                       {m.occurredAt}
                     </span>
-                    <span className="judicial-movement-preview">
-                      {m.description.length > 90
-                        ? `${m.description.slice(0, 90)}…`
-                        : m.description}
-                    </span>
-                  </summary>
-                  <div className="judicial-document-text">{m.description}</div>
-                </details>
-              ))}
+                    <p>{m.description}</p>
+                  </div>
+                ))}
+              </details>
               <h3 className="section-gap">Documentos</h3>
               {!latest.snapshot.documents.length && (
                 <p className="muted">Nenhum documento coletado.</p>
