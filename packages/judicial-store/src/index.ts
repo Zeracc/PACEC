@@ -88,6 +88,36 @@ export class JudicialStore {
       return result.rows[0];
     });
   }
+  // Cadastra o processo E aprova o acesso do contato num único commit —
+  // usado pelo atalho "cadastrar processo jurídico" a partir de um lead já
+  // existente do CRM (Lead.contactId já aponta pra essa mesma tabela
+  // "Contact"). Evita a janela de inconsistência de criar o caso e depois
+  // aprovar o grant como duas chamadas HTTP separadas (a segunda podendo
+  // falhar sozinha e deixar um processo cadastrado sem ninguém autorizado).
+  async createCaseWithGrant(
+    org: string,
+    actor: string,
+    number: string,
+    title: string,
+    contactId: string,
+  ) {
+    return this.transaction(async (db) => {
+      const caseId = randomUUID();
+      const created = await db.query(
+        'INSERT INTO judicial.cases(id,organization_id,process_number,title) VALUES($1,$2,$3,$4) RETURNING *',
+        [caseId, org, number, title],
+      );
+      await this.audit(db, org, actor, 'CASE_CREATED', caseId);
+      const grantId = randomUUID();
+      const grant = await db.query(
+        'INSERT INTO judicial.grants(id,organization_id,case_id,contact_id,verified_phone,approved_by) SELECT $1,$2,$3,c.id,c.phone,$4 FROM "Contact" c WHERE c."organizationId"=$2 AND c.id=$5 AND c."optedOutAt" IS NULL RETURNING *',
+        [grantId, org, caseId, actor, contactId],
+      );
+      if (!grant.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
+      await this.audit(db, org, actor, 'GRANT_APPROVED', grantId);
+      return { case: created.rows[0], grant: grant.rows[0] };
+    });
+  }
   async listGrants(org: string, caseId: string) {
     return (
       await this.pool.query(
