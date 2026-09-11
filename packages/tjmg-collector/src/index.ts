@@ -1,7 +1,9 @@
 import {
+  extrairTextoDocumentoViaOcr,
   JUDICIAL_PROCESS_NOT_FOUND,
   type JudicialCollector,
   type JudicialMovement,
+  tipoSuportadoPeloOcr,
 } from '@pacec/judicial';
 import { chromium, type Locator } from 'playwright';
 
@@ -175,20 +177,60 @@ export class TjmgCollector implements JudicialCollector {
           throw new Error('INVALID_DOCUMENT_URL');
         const id = url.searchParams.get('idProcessoDoc');
         if (!id || !/^\d+$/.test(id)) throw new Error('INVALID_DOCUMENT_ID');
-        const doc = await context.newPage();
-        try {
-          const response = await doc.goto(url.href, {
-            waitUntil: 'domcontentloaded',
-            timeout: 60_000,
-          });
-          if (!response?.ok()) throw new Error('DOCUMENT_HTTP_FAILURE');
-          const text = await doc.locator('body').innerText();
-          if (!text.includes(processNumber) || text.trim().length < 100)
-            throw new Error('INVALID_DOCUMENT_CONTENT');
-          documents.push({ id, title: link.title, text });
-        } finally {
-          await doc.close();
+
+        // O nome do endpoint ("documentoSemLoginHTML") sugere que o PJe
+        // sempre serve isso como HTML de texto, mas não é uma garantia
+        // documentada — checa o content-type de verdade em vez de confiar
+        // no nome da URL. Requisição via `context.request` reaproveita os
+        // cookies da sessão sem gastar tempo abrindo/renderizando uma aba à
+        // toa quando o resultado for um PDF (jogado fora de qualquer jeito
+        // no caminho HTML).
+        const respostaBruta = await context.request.get(url.href, {
+          timeout: 60_000,
+        });
+        if (!respostaBruta.ok()) throw new Error('DOCUMENT_HTTP_FAILURE');
+        const contentType = (respostaBruta.headers()['content-type'] ?? '')
+          .split(';')[0]!
+          .trim()
+          .toLowerCase();
+
+        let text: string;
+        if (contentType === 'text/html') {
+          const doc = await context.newPage();
+          try {
+            await doc.goto(url.href, {
+              waitUntil: 'domcontentloaded',
+              timeout: 60_000,
+            });
+            text = await doc.locator('body').innerText();
+          } finally {
+            await doc.close();
+          }
+        } else if (tipoSuportadoPeloOcr(contentType)) {
+          // Documento não veio como HTML de texto (PDF escaneado, imagem)
+          // — cai pro PaddleOCR (mesmo serviço compartilhado do captcha do
+          // eproc) em vez de falhar direto. Ainda não testado ao vivo
+          // contra um documento real assim.
+          const bytes = await respostaBruta.body();
+          try {
+            const reconhecido = await extrairTextoDocumentoViaOcr(
+              bytes,
+              contentType,
+              `${processNumber}-${id}`,
+            );
+            text = reconhecido.text;
+          } catch (error) {
+            throw new Error(
+              `DOCUMENT_OCR_FAILED: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        } else {
+          throw new Error('UNSUPPORTED_DOCUMENT_CONTENT_TYPE');
         }
+
+        if (!text.includes(processNumber) || text.trim().length < 100)
+          throw new Error('INVALID_DOCUMENT_CONTENT');
+        documents.push({ id, title: link.title, text });
       }
       return {
         tribunal: 'TJMG_1G' as const,

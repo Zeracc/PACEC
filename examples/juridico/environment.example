@@ -17,15 +17,20 @@ JURIDICO_HEADLESS=false
 # Ativa o EprocCollector (captcha resolvido via PaddleOCR) e o despacho
 # automático PJe->eproc para casos com tribunal='TJMG_AUTO'.
 JURIDICO_ENABLE_EPROC=false
-# Captcha do eproc reaproveita o MESMO container "ocr" do PACEC Contábil
-# (docker-compose.yml, `docker compose --profile ocr up -d ocr`) — não sobe
-# instância própria. Como o jurídico roda fora do docker-compose (turbo
-# dev), aponte pra porta publicada no host, não pro hostname "ocr" da rede
-# interna. O token precisa ser IDÊNTICO ao PADDLEOCR_API_TOKEN do .env da
-# raiz (é o mesmo container respondendo pros dois produtos).
+# Captcha do eproc E extração de documentos que não vêm como HTML de texto
+# (PDF escaneado, imagem — ver packages/judicial/src/document-ocr.ts)
+# reaproveitam o MESMO container "ocr" do PACEC Contábil (docker-compose.yml,
+# `docker compose --profile ocr up -d ocr`) — não sobe instância própria.
+# Como o jurídico roda fora do docker-compose (turbo dev), aponte pra porta
+# publicada no host, não pro hostname "ocr" da rede interna. O token precisa
+# ser IDÊNTICO ao PADDLEOCR_API_TOKEN do .env da raiz (é o mesmo container
+# respondendo pros dois produtos).
 PADDLEOCR_API_URL=http://localhost:8088
 PADDLEOCR_API_TOKEN=SUBSTITUA_PELO_MESMO_TOKEN_DO_ENV_DA_RAIZ
+# Timeout curto: o captcha é uma imagem de 4 caracteres.
 PADDLEOCR_TIMEOUT_MS=20000
+# Timeout maior: documentos podem ter várias páginas.
+PADDLEOCR_DOCUMENT_TIMEOUT_MS=600000
 JURIDICO_ADMIN_EMAIL=admin@seu-escritorio.example
 JURIDICO_ADMIN_PASSWORD=SUBSTITUA_POR_SENHA_FORTE
 JURIDICO_OFFICE_NAME=Escritório de homologação jurídica

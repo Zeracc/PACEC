@@ -1,4 +1,8 @@
-import { JUDICIAL_PROCESS_NOT_FOUND } from '@pacec/judicial';
+import {
+  extrairTextoDocumentoViaOcr,
+  JUDICIAL_PROCESS_NOT_FOUND,
+  tipoSuportadoPeloOcr,
+} from '@pacec/judicial';
 import type { Page } from 'playwright';
 
 import { JudicialCollectorError } from './errors.js';
@@ -255,40 +259,87 @@ export async function baixarDocumentos(
     if (vistos.has(id)) continue;
 
     const url = new URL(doc.url, page.url());
-    const aba = await page.context().newPage();
 
-    try {
-      const resposta = await aba.goto(url.href, {
-        waitUntil: 'domcontentloaded',
-        timeout: 60_000,
-      });
-      if (!resposta || !resposta.ok()) {
-        throw new JudicialCollectorError(
-          'INCOMPLETE_DOCUMENTS',
-          `Falha HTTP ao baixar documento "${doc.nome}": ${resposta?.status()}`,
-        );
-      }
-
-      const corpo = aba.locator('body');
-      const texto = await corpo.innerText();
-
-      if (texto.trim().length < 20) {
-        throw new JudicialCollectorError(
-          'INCOMPLETE_DOCUMENTS',
-          `Documento "${doc.nome}" veio vazio ou incompleto.`,
-        );
-      }
-      if (!texto.includes(processNumber)) {
-        throw new JudicialCollectorError(
-          'INCOMPLETE_DOCUMENTS',
-          `Documento "${doc.nome}" não cita o número do processo — pode ter vindo errado.`,
-        );
-      }
-
-      vistos.set(id, { id, title: doc.nome, text: texto });
-    } finally {
-      await aba.close();
+    // Pede primeiro por fora do navegador (sem abrir aba) só pra inspecionar
+    // o content-type — a maioria dos documentos do eproc vem como página
+    // HTML de texto selecionável (innerText resolve com mais fidelidade do
+    // que OCR), mas processos mais antigos ou anexos digitalizados às vezes
+    // só existem como PDF/imagem de verdade. Requisição via
+    // `context().request` reaproveita os mesmos cookies da sessão do
+    // browser, sem gastar tempo renderizando uma aba à toa quando o
+    // resultado vai ser jogado fora de qualquer jeito (caso do PDF).
+    const respostaBruta = await page
+      .context()
+      .request.get(url.href, { timeout: 60_000 });
+    if (!respostaBruta.ok()) {
+      throw new JudicialCollectorError(
+        'INCOMPLETE_DOCUMENTS',
+        `Falha HTTP ao baixar documento "${doc.nome}": ${respostaBruta.status()}`,
+      );
     }
+    const contentType = (respostaBruta.headers()['content-type'] ?? '')
+      .split(';')[0]!
+      .trim()
+      .toLowerCase();
+
+    let texto: string;
+    if (contentType === 'text/html') {
+      // Abre uma aba de verdade só nesse caso: innerText já lida com
+      // whitespace/estilo do jeito que o eproc realmente apresenta o
+      // documento — reimplementar isso a partir do HTML bruto seria
+      // reinventar o que o próprio navegador já faz melhor.
+      const aba = await page.context().newPage();
+      try {
+        await aba.goto(url.href, {
+          waitUntil: 'domcontentloaded',
+          timeout: 60_000,
+        });
+        texto = await aba.locator('body').innerText();
+      } finally {
+        await aba.close();
+      }
+    } else if (tipoSuportadoPeloOcr(contentType)) {
+      // Documento não veio como HTML de texto — cai pro PaddleOCR (mesmo
+      // serviço compartilhado do captcha) em vez de falhar direto. Ainda
+      // não testado ao vivo contra um documento real assim; se acontecer
+      // com frequência, vale revisitar a validação de conteúdo abaixo (o
+      // OCR pode não reproduzir o número do processo caractere por
+      // caractere igual ao original).
+      const bytes = await respostaBruta.body();
+      try {
+        const reconhecido = await extrairTextoDocumentoViaOcr(
+          bytes,
+          contentType,
+          `${processNumber}-${id}`,
+        );
+        texto = reconhecido.text;
+      } catch (error) {
+        throw new JudicialCollectorError(
+          'INCOMPLETE_DOCUMENTS',
+          `OCR falhou pro documento "${doc.nome}" (${contentType}): ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    } else {
+      throw new JudicialCollectorError(
+        'INCOMPLETE_DOCUMENTS',
+        `Documento "${doc.nome}" veio num formato não suportado (${contentType || 'desconhecido'}).`,
+      );
+    }
+
+    if (texto.trim().length < 20) {
+      throw new JudicialCollectorError(
+        'INCOMPLETE_DOCUMENTS',
+        `Documento "${doc.nome}" veio vazio ou incompleto.`,
+      );
+    }
+    if (!texto.includes(processNumber)) {
+      throw new JudicialCollectorError(
+        'INCOMPLETE_DOCUMENTS',
+        `Documento "${doc.nome}" não cita o número do processo — pode ter vindo errado.`,
+      );
+    }
+
+    vistos.set(id, { id, title: doc.nome, text: texto });
   }
 
   return [...vistos.values()];
