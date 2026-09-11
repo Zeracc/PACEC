@@ -37,7 +37,11 @@ export default function LoginPage() {
     <main className="login-page">
       <section className="login-aside">
         <div className="brand brand-light">
-          <span className="brand-mark">P</span>
+          <img
+            alt="PACEC Jurídico"
+            className="brand-mark"
+            src="/brand-mark.png"
+          />
           <strong>PACEC Jurídico</strong>
         </div>
         <div>

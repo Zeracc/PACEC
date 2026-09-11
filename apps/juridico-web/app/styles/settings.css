@@ -590,11 +590,6 @@ legend {
   color: white;
 }
 
-.brand-light .brand-mark {
-  color: var(--brand-dark);
-  background: white;
-}
-
 .login-aside h1 {
   max-width: 650px;
   margin: 12px 0 18px;

@@ -221,11 +221,6 @@ html[data-theme='dark'] .login-form {
 }
 
 @media (max-width: 720px) {
-  .theme-toggle-mobile {
-    display: grid;
-    margin-left: auto;
-  }
-
   .dashboard-topbar {
     align-items: stretch;
     flex-direction: column;

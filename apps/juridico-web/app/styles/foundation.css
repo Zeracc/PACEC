@@ -80,16 +80,12 @@ a {
 }
 
 .brand-mark {
-  display: grid;
+  display: block;
   width: 35px;
   height: 35px;
-  place-items: center;
+  flex: 0 0 35px;
   border-radius: 10px;
-  color: white;
-  background: var(--brand);
-  font-family: Georgia, serif;
-  font-size: 20px;
-  font-weight: 700;
+  object-fit: cover;
 }
 
 .brand div,
