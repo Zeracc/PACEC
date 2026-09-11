@@ -75,6 +75,11 @@ export default function ProcessDetailPage() {
   const [queries, setQueries] = useState<Query[]>([]);
   const [latest, setLatest] = useState<Latest>(null);
   const [showNewContact, setShowNewContact] = useState(false);
+  // Formulário de "autorizar contato" (existente ou novo) fica escondido
+  // por padrão assim que já existe alguém autorizado — o próximo passo
+  // relevante nesse ponto já está visível na lista logo acima, não faz
+  // sentido manter o formulário de cadastro em destaque pra sempre.
+  const [showAddContact, setShowAddContact] = useState(false);
   const [lawyers, setLawyers] = useState<Lawyer[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [showNewAlert, setShowNewAlert] = useState(false);
@@ -283,97 +288,15 @@ export default function ProcessDetailPage() {
               verificados pelo escritório recebe informação do processo.
             </p>
           </div>
+          {!!activeGrants.length && (
+            <button
+              className="secondary-button"
+              onClick={() => setShowAddContact((current) => !current)}
+            >
+              {showAddContact ? 'Fechar' : '+ Autorizar outro contato'}
+            </button>
+          )}
         </div>
-        <form
-          className="section-gap"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            void action(async () => {
-              await api(`/judicial/cases/${caseId}/grants`, {
-                method: 'POST',
-                body: JSON.stringify({
-                  contactId: f.get('contact'),
-                  identityVerified: true,
-                }),
-              });
-              await load();
-              setNotice('Contato autorizado. Já é possível consultar.');
-            });
-          }}
-        >
-          <label>
-            Contato já cadastrado
-            <select name="contact" required>
-              <option value="">Selecione</option>
-              {contacts.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} · {c.phone}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="check">
-            <input type="checkbox" required /> Confirmei a identidade, o
-            telefone e a autorização deste contato para acompanhar o processo.
-          </label>
-          <button disabled={busy}>Aprovar acesso</button>
-        </form>
-        <button
-          className="secondary-button section-gap"
-          onClick={() => setShowNewContact((current) => !current)}
-        >
-          {showNewContact ? 'Fechar' : 'Cadastrar um novo contato'}
-        </button>
-        {showNewContact && (
-          <form
-            className="section-gap"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const form = e.currentTarget;
-              const f = new FormData(form);
-              void action(async () => {
-                await api('/judicial/contacts', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name: f.get('name'),
-                    phone: f.get('phone'),
-                    email: f.get('email') || undefined,
-                  }),
-                });
-                form.reset();
-                setShowNewContact(false);
-                await load();
-                setNotice(
-                  'Contato cadastrado. Selecione-o acima para autorizar o acesso.',
-                );
-              });
-            }}
-          >
-            <label>
-              Nome
-              <input name="name" required minLength={2} />
-            </label>
-            <label>
-              WhatsApp com país e DDD
-              <input
-                name="phone"
-                type="tel"
-                required
-                placeholder="+5531999999999"
-              />
-            </label>
-            <label>
-              E-mail (opcional)
-              <input
-                name="email"
-                type="email"
-                placeholder="cliente@exemplo.com"
-              />
-            </label>
-            <button disabled={busy}>Cadastrar contato</button>
-          </form>
-        )}
         {!grants.length && (
           <p className="muted section-gap">
             Nenhum contato autorizado ainda — sem isso o processo fica
@@ -492,6 +415,102 @@ export default function ProcessDetailPage() {
             )}
           </div>
         ))}
+        {(!activeGrants.length || showAddContact) && (
+          <>
+            <form
+              className="section-gap"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                void action(async () => {
+                  await api(`/judicial/cases/${caseId}/grants`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      contactId: f.get('contact'),
+                      identityVerified: true,
+                    }),
+                  });
+                  setShowAddContact(false);
+                  await load();
+                  setNotice('Contato autorizado. Já é possível consultar.');
+                });
+              }}
+            >
+              <label>
+                Contato já cadastrado
+                <select name="contact" required>
+                  <option value="">Selecione</option>
+                  {contacts.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} · {c.phone}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="check">
+                <input type="checkbox" required /> Confirmei a identidade, o
+                telefone e a autorização deste contato para acompanhar o
+                processo.
+              </label>
+              <button disabled={busy}>Aprovar acesso</button>
+            </form>
+            <button
+              className="secondary-button section-gap"
+              onClick={() => setShowNewContact((current) => !current)}
+            >
+              {showNewContact ? 'Fechar' : 'Cadastrar um novo contato'}
+            </button>
+            {showNewContact && (
+              <form
+                className="section-gap"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const f = new FormData(form);
+                  void action(async () => {
+                    await api('/judicial/contacts', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        name: f.get('name'),
+                        phone: f.get('phone'),
+                        email: f.get('email') || undefined,
+                      }),
+                    });
+                    form.reset();
+                    setShowNewContact(false);
+                    await load();
+                    setNotice(
+                      'Contato cadastrado. Selecione-o acima para autorizar o acesso.',
+                    );
+                  });
+                }}
+              >
+                <label>
+                  Nome
+                  <input name="name" required minLength={2} />
+                </label>
+                <label>
+                  WhatsApp com país e DDD
+                  <input
+                    name="phone"
+                    type="tel"
+                    required
+                    placeholder="+5531999999999"
+                  />
+                </label>
+                <label>
+                  E-mail (opcional)
+                  <input
+                    name="email"
+                    type="email"
+                    placeholder="cliente@exemplo.com"
+                  />
+                </label>
+                <button disabled={busy}>Cadastrar contato</button>
+              </form>
+            )}
+          </>
+        )}
       </section>
       {!!activeGrants.length && (
         <section className="panel section-gap">
