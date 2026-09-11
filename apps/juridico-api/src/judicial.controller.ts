@@ -27,8 +27,19 @@ const caseSchema = z
   .object({
     number: z.string().regex(/^\d{7}-\d{2}\.\d{4}\.8\.13\.\d{4}$/),
     title: z.string().trim().min(1).max(200),
+    // Atalho "cadastrar processo jurídico" a partir de um lead do CRM já
+    // existente: quando presentes, cria o caso e já aprova o acesso desse
+    // contato num único commit (ver JudicialStore.createCaseWithGrant).
+    // identityVerified precisa vir explicitamente true — mesma exigência
+    // de POST /judicial/cases/:id/grants, não é dado como certo só porque
+    // o contato veio de um lead comercial.
+    contactId: z.string().uuid().optional(),
+    identityVerified: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => !v.contactId || v.identityVerified, {
+    message: 'identityVerified é obrigatório junto de contactId.',
+  });
 
 @ApiTags('juridico')
 @ApiCookieAuth('access_token')
@@ -87,17 +98,34 @@ export class JudicialController {
   }
 
   @Post('cases')
-  @ApiOperation({ summary: 'Cadastra processo judicial TJMG de primeiro grau' })
+  @ApiOperation({
+    summary:
+      'Cadastra processo judicial TJMG de primeiro grau; opcionalmente já aprova o acesso de um contato (ex.: a partir de um lead do CRM)',
+  })
   @ApiBody({
     schema: {
       type: 'object',
       required: ['number', 'title'],
-      properties: { number: { type: 'string' }, title: { type: 'string' } },
+      properties: {
+        number: { type: 'string' },
+        title: { type: 'string' },
+        contactId: { type: 'string', format: 'uuid' },
+        identityVerified: { type: 'boolean', enum: [true] },
+      },
     },
   })
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     writer(user);
     const input = parse(caseSchema, body);
+    if (input.contactId) {
+      return this.store.createCaseWithGrant(
+        user.organizationId,
+        user.id,
+        input.number,
+        input.title,
+        input.contactId,
+      );
+    }
     return this.store.createCase(
       user.organizationId,
       user.id,

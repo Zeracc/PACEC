@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
 import { api, jsonBody } from '../../../src/lib/api';
@@ -33,6 +33,15 @@ export default function LeadsPage() {
     page: 1,
   });
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  // Cadastro rápido de processo jurídico direto da lista de leads: o lead
+  // já tem contato (nome/telefone) no funil comercial, então só falta o
+  // número CNJ e o título — evita reabrir a tela de Processos e redigitar
+  // nome/telefone que já existem aqui (Lead.contact é a MESMA Contact que
+  // os grants jurídicos usam).
+  const [expandedLeadId, setExpandedLeadId] = useState<string | null>(null);
+  const [caseBusy, setCaseBusy] = useState(false);
+  const [caseError, setCaseError] = useState('');
 
   async function load() {
     const parameters = new URLSearchParams({
@@ -77,6 +86,33 @@ export default function LeadsPage() {
       setError(
         caught instanceof Error ? caught.message : 'Falha ao atualizar.',
       );
+    }
+  }
+
+  async function registerCase(lead: Lead, form: HTMLFormElement) {
+    setCaseBusy(true);
+    setCaseError('');
+    try {
+      const data = new FormData(form);
+      await api('/judicial/cases', {
+        method: 'POST',
+        ...jsonBody({
+          number: data.get('number'),
+          title: data.get('title'),
+          contactId: lead.contact.id,
+          identityVerified: true,
+        }),
+      });
+      setExpandedLeadId(null);
+      setNotice(
+        `Processo cadastrado e acesso de ${lead.contact.name ?? lead.contact.phone} autorizado. Veja em Processos.`,
+      );
+    } catch (caught) {
+      setCaseError(
+        caught instanceof Error ? caught.message : 'Falha ao cadastrar.',
+      );
+    } finally {
+      setCaseBusy(false);
     }
   }
 
@@ -189,6 +225,7 @@ export default function LeadsPage() {
         </select>
       </div>
       {error && <p className="form-error">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
       <div className="table-wrap lead-table">
         <table>
           <thead>
@@ -200,79 +237,144 @@ export default function LeadsPage() {
               <th>Status</th>
               <th>Automação</th>
               <th>Próxima ação</th>
+              {canWrite && <th>Processo jurídico</th>}
             </tr>
           </thead>
           <tbody>
             {result?.items.map((lead) => (
-              <tr key={lead.id}>
-                <td>
-                  <Link className="table-link" href={`/leads/${lead.id}`}>
-                    <strong>{lead.contact.name ?? 'Sem nome'}</strong>
-                    <small>{lead.contact.phone}</small>
-                  </Link>
-                </td>
-                <td>{lead.service?.name ?? '—'}</td>
-                <td>
-                  {canWrite ? (
-                    <select
-                      onChange={(event) =>
-                        void patch(lead.id, 'stage', {
-                          pipelineStageId: event.target.value,
-                        })
+              <Fragment key={lead.id}>
+                <tr>
+                  <td>
+                    <Link className="table-link" href={`/leads/${lead.id}`}>
+                      <strong>{lead.contact.name ?? 'Sem nome'}</strong>
+                      <small>{lead.contact.phone}</small>
+                    </Link>
+                  </td>
+                  <td>{lead.service?.name ?? '—'}</td>
+                  <td>
+                    {canWrite ? (
+                      <select
+                        onChange={(event) =>
+                          void patch(lead.id, 'stage', {
+                            pipelineStageId: event.target.value,
+                          })
+                        }
+                        value={lead.pipelineStageId}
+                      >
+                        {stages.map((stage) => (
+                          <option key={stage.id} value={stage.id}>
+                            {stage.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      lead.pipelineStage.name
+                    )}
+                  </td>
+                  <td>
+                    {canWrite ? (
+                      <select
+                        onChange={(event) =>
+                          void patch(lead.id, 'owner', {
+                            ownerId: event.target.value || undefined,
+                          })
+                        }
+                        value={lead.ownerId ?? ''}
+                      >
+                        <option value="">Não atribuído</option>
+                        {users.map((user) => (
+                          <option key={user.id} value={user.id}>
+                            {user.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      (lead.owner?.name ?? 'Não atribuído')
+                    )}
+                  </td>
+                  <td>
+                    <span
+                      className={
+                        lead.status === 'LOST'
+                          ? 'badge danger'
+                          : lead.status === 'WON'
+                            ? 'badge'
+                            : 'badge warning'
                       }
-                      value={lead.pipelineStageId}
                     >
-                      {stages.map((stage) => (
-                        <option key={stage.id} value={stage.id}>
-                          {stage.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    lead.pipelineStage.name
+                      {lead.status}
+                    </span>
+                  </td>
+                  <td>{lead.automationActive ? 'Ativa' : 'Pausada'}</td>
+                  <td>
+                    {lead.nextActionAt
+                      ? new Date(lead.nextActionAt).toLocaleString('pt-BR')
+                      : '—'}
+                  </td>
+                  {canWrite && (
+                    <td>
+                      <button
+                        className="secondary-button"
+                        onClick={() =>
+                          setExpandedLeadId((current) =>
+                            current === lead.id ? null : lead.id,
+                          )
+                        }
+                      >
+                        {expandedLeadId === lead.id
+                          ? 'Fechar'
+                          : 'Cadastrar processo'}
+                      </button>
+                    </td>
                   )}
-                </td>
-                <td>
-                  {canWrite ? (
-                    <select
-                      onChange={(event) =>
-                        void patch(lead.id, 'owner', {
-                          ownerId: event.target.value || undefined,
-                        })
-                      }
-                      value={lead.ownerId ?? ''}
-                    >
-                      <option value="">Não atribuído</option>
-                      {users.map((user) => (
-                        <option key={user.id} value={user.id}>
-                          {user.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    (lead.owner?.name ?? 'Não atribuído')
-                  )}
-                </td>
-                <td>
-                  <span
-                    className={
-                      lead.status === 'LOST'
-                        ? 'badge danger'
-                        : lead.status === 'WON'
-                          ? 'badge'
-                          : 'badge warning'
-                    }
-                  >
-                    {lead.status}
-                  </span>
-                </td>
-                <td>{lead.automationActive ? 'Ativa' : 'Pausada'}</td>
-                <td>
-                  {lead.nextActionAt
-                    ? new Date(lead.nextActionAt).toLocaleString('pt-BR')
-                    : '—'}
-                </td>
-              </tr>
+                </tr>
+                {canWrite && expandedLeadId === lead.id && (
+                  <tr>
+                    <td colSpan={8}>
+                      <form
+                        className="card"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void registerCase(lead, event.currentTarget);
+                        }}
+                      >
+                        <h3>
+                          Cadastrar processo jurídico para{' '}
+                          {lead.contact.name ?? lead.contact.phone}
+                        </h3>
+                        <label>
+                          Nome para identificação
+                          <input
+                            name="title"
+                            required
+                            maxLength={200}
+                            defaultValue={lead.contact.name ?? ''}
+                          />
+                        </label>
+                        <label>
+                          Número CNJ
+                          <input
+                            name="number"
+                            required
+                            placeholder="0000000-00.0000.8.13.0000"
+                            pattern="[0-9]{7}-[0-9]{2}\.[0-9]{4}\.8\.13\.[0-9]{4}"
+                          />
+                        </label>
+                        <p>
+                          Ao cadastrar, o acesso deste contato (
+                          {lead.contact.phone}) ao processo é aprovado
+                          automaticamente — confirme que a identidade e o
+                          vínculo já foram verificados antes de prosseguir.
+                        </p>
+                        {caseError && <p className="form-error">{caseError}</p>}
+                        <button disabled={caseBusy}>
+                          Cadastrar processo e autorizar contato
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>
