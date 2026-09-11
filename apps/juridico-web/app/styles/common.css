@@ -404,7 +404,7 @@ tbody tr:hover {
 }
 
 .section-gap-lg {
-  margin-top: 32px;
+  margin-top: 40px;
 }
 
 .panel-heading {
@@ -571,10 +571,17 @@ tbody tr:hover {
    acompanha o tema do app. */
 /* Cada consulta (data/hora + status) e a "última coleta completa" viram
    um card pequeno — só a largura que o conteúdo pede (inline-flex), não
-   a largura inteira do painel pra mostrar duas informações curtas. */
+   a largura inteira do painel pra mostrar duas informações curtas.
+   .judicial-info-cards precisa ser flex (não grid): um item de grid
+   estica pra preencher a célula mesmo sendo display:inline-flex por
+   conta própria — é o "grid" do container que manda na largura do
+   item, não o display dele. Com flex-column + align-items:flex-start
+   cada card fica do tamanho do próprio conteúdo, como devia. */
 .judicial-info-cards {
-  display: grid;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
 }
 
 .judicial-info-card {
@@ -695,16 +702,18 @@ tbody tr:hover {
   border-top: 1px solid var(--line);
 }
 
-/* Nada de tabela com cabeçalho/grade aqui dentro — só a linha vertical à
-   esquerda marcando "isto pertence ao bloco que abre e fecha", com
-   data + descrição soltas ao lado, sem caixa nenhuma por trás. */
-.judicial-movement-list {
-  border-left: 2px solid var(--line);
-  padding-left: 16px;
+/* Nada de tabela com cabeçalho/grade, nem linha vertical extra por
+   dentro — o contorno de "isto pertence ao bloco que abre e fecha" já é
+   o do próprio card (.judicial-collapsible). Cada movimentação só
+   precisa de um separador simples da anterior. */
+.judicial-movement {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
 }
 
-.judicial-movement + .judicial-movement {
-  margin-top: 12px;
+.judicial-movement:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .judicial-movement-date {
