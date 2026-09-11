@@ -78,6 +78,10 @@ export default function ProcessDetailPage() {
   const [lawyers, setLawyers] = useState<Lawyer[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [showNewAlert, setShowNewAlert] = useState(false);
+  // id do grant com o formulário de "trocar número" aberto — no máximo um
+  // por vez, evita abrir vários e confundir qual contato está sendo
+  // trocado.
+  const [replacingGrantId, setReplacingGrantId] = useState<string | null>(null);
 
   async function load() {
     const [cases, people, g, q, l, users, a] = await Promise.all([
@@ -408,6 +412,17 @@ export default function ProcessDetailPage() {
                   className="secondary-button"
                   disabled={busy}
                   onClick={() =>
+                    setReplacingGrantId((current) =>
+                      current === g.id ? null : g.id,
+                    )
+                  }
+                >
+                  {replacingGrantId === g.id ? 'Fechar' : 'Trocar número'}
+                </button>
+                <button
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() =>
                     void action(async () => {
                       await api(`/judicial/grants/${g.id}/revoke`, {
                         method: 'POST',
@@ -420,6 +435,60 @@ export default function ProcessDetailPage() {
                   Revogar
                 </button>
               </div>
+            )}
+            {replacingGrantId === g.id && (
+              <form
+                className="section-gap"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const f = new FormData(form);
+                  void action(async () => {
+                    await api(`/judicial/grants/${g.id}/replace`, {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        name: f.get('name'),
+                        phone: f.get('phone'),
+                        identityVerified: true,
+                      }),
+                    });
+                    setReplacingGrantId(null);
+                    await load();
+                    setNotice(
+                      'Número trocado — o acesso anterior foi revogado e o novo já está autorizado.',
+                    );
+                  });
+                }}
+              >
+                <p className="muted">
+                  O acesso pelo número atual ({g.verified_phone}) será revogado
+                  e um novo contato, aprovado — mesma verificação de identidade
+                  de um cadastro novo.
+                </p>
+                <label>
+                  Nome do cliente
+                  <input
+                    name="name"
+                    required
+                    minLength={2}
+                    defaultValue={g.name}
+                  />
+                </label>
+                <label>
+                  Novo WhatsApp, com país e DDD
+                  <input
+                    name="phone"
+                    type="tel"
+                    required
+                    placeholder="+5531999999999"
+                  />
+                </label>
+                <label className="check">
+                  <input type="checkbox" required /> Confirmei a identidade e o
+                  novo telefone deste contato.
+                </label>
+                <button disabled={busy}>Confirmar troca</button>
+              </form>
             )}
           </div>
         ))}
