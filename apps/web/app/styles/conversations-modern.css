@@ -85,7 +85,7 @@
 .search-field input {
   padding-left: 35px;
   border-color: transparent;
-  background: #f1f5f3;
+  background: #f1f5f4;
 }
 
 .conversation-item {
@@ -94,12 +94,12 @@
   gap: 11px;
   padding: 14px 13px;
   border-top: 0;
-  border-bottom: 1px solid #edf1ef;
+  border-bottom: 1px solid #edf1f0;
   transition: background 140ms ease;
 }
 
 .conversation-item.selected {
-  background: linear-gradient(90deg, #e0f0e9, #f0f7f4);
+  background: linear-gradient(90deg, #e0f0ee, #f0f7f6);
 }
 
 .conversation-item.selected::before {
@@ -114,7 +114,7 @@
 }
 
 .conversation-item.unread .conversation-preview > strong {
-  color: #0d513d;
+  color: #0d5151;
 }
 
 .conversation-avatar {
@@ -137,7 +137,7 @@
 }
 
 .presence-dot.status-success {
-  background: #35a675;
+  background: #35a697;
 }
 
 .presence-dot.status-warning {
@@ -160,7 +160,7 @@
 }
 
 .conversation-item time b {
-  box-shadow: 0 4px 10px rgba(23, 107, 82, 0.24);
+  box-shadow: 0 4px 10px rgba(23, 107, 107, 0.24);
 }
 
 .chat-header {
@@ -204,7 +204,7 @@
   gap: 11px;
   padding: 24px;
   background-color: #f3f7f5;
-  background-image: radial-gradient(#d9e4df 0.7px, transparent 0.7px);
+  background-image: radial-gradient(#d9e4e2 0.7px, transparent 0.7px);
   background-size: 15px 15px;
 }
 
@@ -212,13 +212,13 @@
   padding: 11px 13px;
   border: 0;
   border-radius: 14px 14px 14px 4px;
-  box-shadow: 0 4px 14px rgba(24, 51, 43, 0.08);
+  box-shadow: 0 4px 14px rgba(24, 51, 51, 0.08);
 }
 
 .message.outbound {
   border: 0;
   border-radius: 14px 14px 4px 14px;
-  background: linear-gradient(145deg, #dff2ea, #eaf7f1);
+  background: linear-gradient(145deg, #dff2f0, #eaf7f5);
 }
 
 .composer {
@@ -235,7 +235,7 @@
 .composer-field textarea {
   min-height: 54px;
   border: 0;
-  background: #f1f5f3;
+  background: #f1f5f4;
   box-shadow: none;
 }
 
@@ -248,12 +248,12 @@
 .composer .primary-button {
   min-width: 88px;
   border-radius: 11px;
-  box-shadow: 0 7px 15px rgba(23, 107, 82, 0.22);
+  box-shadow: 0 7px 15px rgba(23, 107, 107, 0.22);
 }
 
 .lead-sidebar {
   background:
-    linear-gradient(180deg, rgba(228, 242, 236, 0.42), transparent 135px), white;
+    linear-gradient(180deg, rgba(228, 242, 240, 0.42), transparent 135px), white;
 }
 
 .stage-tag,
@@ -264,8 +264,8 @@
   gap: 6px;
   padding: 4px 8px;
   border-radius: 999px;
-  color: #4f5e58;
-  background: #eef2f0;
+  color: #4f5e5d;
+  background: #eef2f1;
   font-size: 10px;
   font-weight: 750;
   line-height: 1.2;
@@ -294,8 +294,8 @@
 }
 
 .status-tag.status-success {
-  color: #236d4c;
-  background: #e3f3ea;
+  color: #236d62;
+  background: #e3f3ef;
 }
 
 .status-tag.status-danger {

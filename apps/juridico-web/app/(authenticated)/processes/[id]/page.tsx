@@ -117,11 +117,12 @@ export default function ProcessDetailPage() {
 
   return (
     <main>
+      <Link className="back-link" href="/processes">
+        ← Voltar para Processos
+      </Link>
       <header className="page-header">
         <div>
-          <p className="eyebrow">
-            <Link href="/processes">Processos</Link> · Detalhe
-          </p>
+          <p className="eyebrow">PACEC · JURÍDICO · Detalhe do processo</p>
           <h1>{caseInfo?.title ?? 'Processo'}</h1>
           {caseInfo && (
             <p>

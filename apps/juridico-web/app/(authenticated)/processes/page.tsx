@@ -60,6 +60,7 @@ export default function ProcessesPage() {
   const [showNewCase, setShowNewCase] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [filter, setFilter] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function loadBase() {
@@ -85,6 +86,15 @@ export default function ProcessesPage() {
   useEffect(() => {
     void action(loadBase);
   }, []);
+
+  const normalizedFilter = filter.trim().toLowerCase();
+  const filteredCases = normalizedFilter
+    ? cases.filter(
+        (c) =>
+          c.title.toLowerCase().includes(normalizedFilter) ||
+          c.process_number.toLowerCase().includes(normalizedFilter),
+      )
+    : cases;
 
   return (
     <main>
@@ -256,9 +266,22 @@ export default function ProcessesPage() {
         )}
       </section>
       <section className="panel section-gap">
-        <h2>Processos do escritório</h2>
+        <div className="panel-heading">
+          <h2>Processos do escritório</h2>
+          <label className="filter-field">
+            Buscar
+            <input
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Nome ou número CNJ"
+              type="search"
+              value={filter}
+            />
+          </label>
+        </div>
         {!cases.length ? (
           <p>Nenhum processo cadastrado.</p>
+        ) : !filteredCases.length ? (
+          <p>Nenhum processo encontrado para &quot;{filter}&quot;.</p>
         ) : (
           <div className="table-wrap section-gap">
             <table>
@@ -272,7 +295,7 @@ export default function ProcessesPage() {
                 </tr>
               </thead>
               <tbody>
-                {cases.map((c) => (
+                {filteredCases.map((c) => (
                   <tr key={c.id}>
                     <td>{c.title}</td>
                     <td>{c.process_number}</td>

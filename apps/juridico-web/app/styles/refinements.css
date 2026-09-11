@@ -19,11 +19,11 @@
   width: 28px;
   height: 28px;
   place-items: center;
-  border: 1px solid rgba(209, 232, 221, 0.2);
+  border: 1px solid rgba(209, 232, 228, 0.2);
   border-radius: 50%;
-  color: #d7eee4;
-  background: #174a3b;
-  box-shadow: 0 6px 15px rgba(1, 20, 14, 0.26);
+  color: #d7eeeb;
+  background: #174a4a;
+  box-shadow: 0 6px 15px rgba(1, 20, 20, 0.26);
   cursor: pointer;
   font-size: 21px;
   line-height: 1;
@@ -33,8 +33,56 @@
 }
 
 .sidebar-collapse-toggle:hover {
-  background: #23654f;
+  background: #236563;
   transform: scale(1.08);
+}
+
+/* Alternância de tema, deslocada do cabeçalho da marca para o mesmo
+   "rail" flutuante da borda do drawer — junto do botão de recolher,
+   fora do fluxo de navegação principal. */
+.sidebar-theme-toggle {
+  position: absolute;
+  z-index: 20;
+  top: 140px;
+  right: -14px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid rgba(209, 232, 228, 0.2);
+  border-radius: 50%;
+  color: #f4d39b;
+  background: #174a4a;
+  box-shadow: 0 6px 15px rgba(1, 20, 20, 0.26);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  transition:
+    transform 150ms ease,
+    background 150ms ease;
+}
+
+.sidebar-theme-toggle:hover {
+  background: #236563;
+  transform: scale(1.08);
+}
+
+.nav-section {
+  display: grid;
+  gap: 4px;
+}
+
+.nav-section + .nav-section {
+  margin-top: 14px;
+}
+
+.nav-group-label {
+  margin: 0 0 4px 12px;
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
 
 .app-shell.sidebar-collapsed {
@@ -55,13 +103,6 @@
 .sidebar-collapsed .organization-card > div,
 .sidebar-collapsed .profile-card > div {
   display: none;
-}
-
-.sidebar-collapsed .brand .theme-toggle {
-  width: 28px;
-  height: 28px;
-  margin-left: 0;
-  font-size: 14px;
 }
 
 .sidebar-collapsed .organization-card,
@@ -103,8 +144,8 @@
   height: 24px;
   place-items: center;
   border-radius: 50%;
-  color: #d7eee4;
-  background: #174a3b;
+  color: #d7eeeb;
+  background: #174a4a;
 }
 
 .sidebar-collapsed .profile-card {
@@ -195,6 +236,10 @@
 
 @media (max-width: 720px) {
   .sidebar-collapse-toggle {
+    display: none;
+  }
+
+  .sidebar-theme-toggle {
     display: none;
   }
 
