@@ -569,6 +569,42 @@ tbody tr:hover {
    dezenas delas, então cada uma fecha por padrão mostrando só data +
    prévia, e o advogado abre uma por uma o que interessa em vez de rolar
    um parágrafo corrido atrás do outro. */
+/* Seção inteira de movimentações fecha atrás de um único <details> — um
+   processo real acumula dezenas (às vezes centenas), e ninguém quer
+   rolar isso toda vez que só quer ver os documentos. Fica fechada por
+   padrão; o advogado abre quando realmente precisa do histórico. */
+.judicial-collapsible summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.judicial-collapsible summary::-webkit-details-marker {
+  display: none;
+}
+
+.judicial-collapsible summary h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.judicial-collapsible summary h3::before {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 12px;
+  transition: transform 150ms ease;
+  content: '▸';
+}
+
+.judicial-collapsible[open] summary h3::before {
+  transform: rotate(90deg);
+}
+
 .judicial-movement {
   padding: 10px 0;
   border-top: 1px solid var(--line);
@@ -578,28 +614,17 @@ tbody tr:hover {
   border-top: 0;
 }
 
-.judicial-movement summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 10px;
-  cursor: pointer;
-}
-
 .judicial-movement-date {
-  flex: 0 0 auto;
+  display: block;
   color: var(--muted);
   font-size: 12px;
   font-weight: 650;
-  white-space: nowrap;
 }
 
-.judicial-movement-preview {
-  overflow: hidden;
-  min-width: 0;
-  color: var(--ink);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.judicial-movement p {
+  margin: 4px 0 0;
+  overflow-wrap: break-word;
+  line-height: 1.6;
 }
 
 .judicial-document {
