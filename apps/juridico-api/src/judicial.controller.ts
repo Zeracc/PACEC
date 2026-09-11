@@ -41,15 +41,17 @@ const caseSchema = z
   .object({
     number: z.string().regex(/^\d{7}-\d{2}\.\d{4}\.8\.13\.\d{4}$/),
     title: z.string().trim().min(1).max(200),
-    // Todo processo cadastrado por aqui (fora da importação em lote, que
-    // tem seu próprio endpoint e deliberadamente não vincula ninguém) já
-    // nasce com um contato autorizado — cria o caso e aprova o acesso num
-    // único commit (ver JudicialStore.createCaseWithGrant). Sem isso o
-    // processo ficava "morto": cadastrado mas sem ninguém pra consultá-lo
-    // até um segundo passo manual, o que não fazia sentido pro fluxo do
-    // escritório. identityVerified precisa vir explicitamente true — quem
-    // está enviando (MANAGER/ADMIN/OWNER, ver writer()) é quem responde
-    // pela verificação, o mesmo padrão de POST /judicial/cases/:id/grants.
+    // Todo processo cadastrado por este endpoint já nasce com um contato
+    // autorizado — cria o caso e aprova o acesso num único commit (ver
+    // JudicialStore.createCaseWithGrant). Sem isso o processo ficava
+    // "morto": cadastrado mas sem ninguém pra consultá-lo até um segundo
+    // passo manual, o que não fazia sentido pro fluxo do escritório. A
+    // importação em lote (POST cases/import) segue a mesma regra, mas
+    // resolve o contato linha a linha antes de chegar aqui — ver
+    // importCases() abaixo. identityVerified precisa vir explicitamente
+    // true — quem está enviando (MANAGER/ADMIN/OWNER, ver writer()) é quem
+    // responde pela verificação, o mesmo padrão de POST
+    // /judicial/cases/:id/grants.
     contactId: z.string().uuid(),
     identityVerified: z.literal(true),
   })
