@@ -41,15 +41,17 @@ const importFailureLabels: Record<string, string> = {
   ERRO_INESPERADO: 'Erro inesperado',
 };
 
-// Lista + cadastro de processos. Contatos, autorizações, consultas e o
+// Lista + cadastro de processos. Autorizações extras, consultas e o
 // resultado da última coleta ficam na tela de detalhe (processes/[id]) —
-// evita empilhar tudo numa página só. Um processo recém-cadastrado aqui
-// (avulso ou importado) ainda NÃO tem ninguém autorizado a consultá-lo —
-// isso é deliberado (registrar o número e autorizar acesso são passos
-// separados, pra não travar quem só quer lançar vários processos em
-// sequência) — a tela de detalhe deixa claro o próximo passo. O jeito mais
-// rápido de já sair com o acesso aprovado é pela tela de Leads (ação
-// "Cadastrar processo" por linha).
+// evita empilhar tudo numa página só. Um processo cadastrado avulso aqui
+// já nasce com o cliente vinculado e autorizado a consultar (nome +
+// WhatsApp do cliente são obrigatórios no formulário abaixo) — um número
+// de processo sem ninguém pra consultá-lo não serve pra nada, então não
+// existe mais o caminho de cadastrar só o número e deixar pra depois.
+// Já é um lead do CRM? É mais rápido pela tela de Leads (ação "Cadastrar
+// processo" por linha), que reaproveita o contato existente sem pedir os
+// dados de novo. A importação em lote por CSV é a única exceção: ela não
+// vincula contato — ver aviso no próprio formulário de importação.
 export default function ProcessesPage() {
   useCurrentUser();
   const [busy, setBusy] = useState(false);
@@ -128,8 +130,9 @@ export default function ProcessesPage() {
           <div>
             <h2>Novo processo</h2>
             <p className="muted">
-              Cadastro avulso, sem ligação com um lead comercial. Vinculado a um
-              lead já existente? É mais rápido pela tela de Leads.
+              Cadastro avulso — peça o nome e o WhatsApp do cliente, o processo
+              já sai com o acesso dele autorizado. Já é um lead? É mais rápido
+              pela tela de Leads.
             </p>
           </div>
           <div className="inline-actions">
@@ -161,24 +164,40 @@ export default function ProcessesPage() {
               const form = e.currentTarget;
               const f = new FormData(form);
               void action(async () => {
+                // Sem contato vinculado o processo fica sem ninguém
+                // autorizado a consultá-lo — por isso o contato é criado
+                // (ou reaproveitado, se o WhatsApp já existir) antes do
+                // processo, no mesmo envio.
+                const contact = await api<{ id: string }>(
+                  '/judicial/contacts',
+                  {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      name: f.get('clientName'),
+                      phone: f.get('clientPhone'),
+                    }),
+                  },
+                );
                 await api('/judicial/cases', {
                   method: 'POST',
                   body: JSON.stringify({
                     number: f.get('number'),
                     title: f.get('title'),
+                    contactId: contact.id,
+                    identityVerified: true,
                   }),
                 });
                 form.reset();
                 setShowNewCase(false);
                 await loadBase();
                 setNotice(
-                  'Processo cadastrado. Abra-o na lista abaixo para autorizar o acesso de um contato.',
+                  'Processo cadastrado com o acesso do cliente já autorizado.',
                 );
               });
             }}
           >
             <label>
-              Nome para identificação
+              Nome para identificação do processo
               <input name="title" required maxLength={200} />
             </label>
             <label>
@@ -190,6 +209,23 @@ export default function ProcessesPage() {
                 pattern="[0-9]{7}-[0-9]{2}\.[0-9]{4}\.8\.13\.[0-9]{4}"
               />
             </label>
+            <label>
+              Nome do cliente
+              <input name="clientName" required minLength={2} maxLength={120} />
+            </label>
+            <label>
+              WhatsApp do cliente, com país e DDD
+              <input
+                name="clientPhone"
+                type="tel"
+                required
+                placeholder="+5531999999999"
+              />
+            </label>
+            <p className="muted">
+              Sem nome e número vinculados o processo não é cadastrado — não faz
+              sentido registrar um número sem ninguém autorizado a consultá-lo.
+            </p>
             <button disabled={busy}>Cadastrar processo</button>
           </form>
         )}

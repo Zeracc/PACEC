@@ -42,24 +42,15 @@ beforeAll(async () => {
       await readFile(new URL(name + '/migration.sql', directory), 'utf8'),
     );
   }
-  await db.exec(
-    await readFile(
-      new URL('../migrations/001_initial.sql', import.meta.url),
-      'utf8',
-    ),
-  );
-  await db.exec(
-    await readFile(
-      new URL('../migrations/002_whatsapp.sql', import.meta.url),
-      'utf8',
-    ),
-  );
-  await db.exec(
-    await readFile(
-      new URL('../migrations/003_eproc_dispatch.sql', import.meta.url),
-      'utf8',
-    ),
-  );
+  // Lido dinamicamente (mesmo padrão do migrate.ts real) em vez de listar
+  // cada arquivo à mão — do contrário toda migração nova (ex.:
+  // 004_case_alerts.sql) precisaria ser lembrada aqui separadamente, e o
+  // teste passaria a rodar contra um schema desatualizado sem avisar.
+  const judicialMigrationsDir = new URL('../migrations/', import.meta.url);
+  for (const name of (await readdir(judicialMigrationsDir))
+    .filter((entry) => entry.endsWith('.sql'))
+    .sort())
+    await db.exec(await readFile(new URL(name, judicialMigrationsDir), 'utf8'));
   for (const id of [org, other])
     await db.query(
       'INSERT INTO "Organization"(id,name,slug,"updatedAt") VALUES($1,$2,$3,now())',

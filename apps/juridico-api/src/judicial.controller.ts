@@ -41,19 +41,19 @@ const caseSchema = z
   .object({
     number: z.string().regex(/^\d{7}-\d{2}\.\d{4}\.8\.13\.\d{4}$/),
     title: z.string().trim().min(1).max(200),
-    // Atalho "cadastrar processo jurídico" a partir de um lead do CRM já
-    // existente: quando presentes, cria o caso e já aprova o acesso desse
-    // contato num único commit (ver JudicialStore.createCaseWithGrant).
-    // identityVerified precisa vir explicitamente true — mesma exigência
-    // de POST /judicial/cases/:id/grants, não é dado como certo só porque
-    // o contato veio de um lead comercial.
-    contactId: z.string().uuid().optional(),
-    identityVerified: z.literal(true).optional(),
+    // Todo processo cadastrado por aqui (fora da importação em lote, que
+    // tem seu próprio endpoint e deliberadamente não vincula ninguém) já
+    // nasce com um contato autorizado — cria o caso e aprova o acesso num
+    // único commit (ver JudicialStore.createCaseWithGrant). Sem isso o
+    // processo ficava "morto": cadastrado mas sem ninguém pra consultá-lo
+    // até um segundo passo manual, o que não fazia sentido pro fluxo do
+    // escritório. identityVerified precisa vir explicitamente true — quem
+    // está enviando (MANAGER/ADMIN/OWNER, ver writer()) é quem responde
+    // pela verificação, o mesmo padrão de POST /judicial/cases/:id/grants.
+    contactId: z.string().uuid(),
+    identityVerified: z.literal(true),
   })
-  .strict()
-  .refine((v) => !v.contactId || v.identityVerified, {
-    message: 'identityVerified é obrigatório junto de contactId.',
-  });
+  .strict();
 
 @ApiTags('juridico')
 @ApiCookieAuth('access_token')
@@ -128,12 +128,12 @@ export class JudicialController {
   @Post('cases')
   @ApiOperation({
     summary:
-      'Cadastra processo judicial TJMG de primeiro grau; opcionalmente já aprova o acesso de um contato (ex.: a partir de um lead do CRM)',
+      'Cadastra processo judicial TJMG de primeiro grau e já aprova o acesso do contato vinculado (ex.: a partir de um lead do CRM ou de um contato cadastrado na hora)',
   })
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['number', 'title'],
+      required: ['number', 'title', 'contactId', 'identityVerified'],
       properties: {
         number: { type: 'string' },
         title: { type: 'string' },
@@ -145,20 +145,12 @@ export class JudicialController {
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     writer(user);
     const input = parse(caseSchema, body);
-    if (input.contactId) {
-      return this.store.createCaseWithGrant(
-        user.organizationId,
-        user.id,
-        input.number,
-        input.title,
-        input.contactId,
-      );
-    }
-    return this.store.createCase(
+    return this.store.createCaseWithGrant(
       user.organizationId,
       user.id,
       input.number,
       input.title,
+      input.contactId,
     );
   }
 
