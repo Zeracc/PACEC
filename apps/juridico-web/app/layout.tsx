@@ -1,11 +1,30 @@
-import './style.css';
+import './globals.css';
 
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
-export const metadata = { title: 'PACEC Jurídico' };
-export default function Layout({ children }: { children: ReactNode }) {
+export const metadata: Metadata = {
+  title: {
+    default: 'PACEC Jurídico',
+    template: '%s | PACEC Jurídico',
+  },
+  description:
+    'Gerencie contatos, atendimentos e processos jurídicos no PACEC.',
+  robots: { index: false, follow: false },
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var saved=localStorage.getItem('pacec-theme');var theme=saved==='light'||saved==='dark'?saved:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=theme;document.documentElement.style.colorScheme=theme;}catch(e){}})();`,
+          }}
+        />
+      </head>
       <body>{children}</body>
     </html>
   );

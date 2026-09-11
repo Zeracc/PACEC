@@ -1,0 +1,164 @@
+/* Controles de leitura e navegação do funil. */
+.pipeline-page {
+  --pipeline-title-size: clamp(42px, 4vw, 56px);
+  --pipeline-subtitle-size: 18px;
+  --pipeline-toolbar-label-size: 14px;
+  --pipeline-toolbar-value-size: 18px;
+  --pipeline-stage-order-size: 11px;
+  --pipeline-stage-title-size: 17px;
+  --pipeline-card-name-size: 16px;
+  --pipeline-card-detail-size: 12px;
+  --pipeline-card-tag-size: 11px;
+}
+
+.pipeline-page .page-header h1 {
+  font-size: var(--pipeline-title-size);
+}
+
+.pipeline-page .page-header p:not(.eyebrow) {
+  font-size: var(--pipeline-subtitle-size);
+}
+
+.pipeline-summary strong {
+  font-size: var(--pipeline-toolbar-value-size);
+}
+
+.pipeline-summary small,
+.pipeline-filters label,
+.pipeline-filters select,
+.filter-clear {
+  font-size: var(--pipeline-toolbar-label-size);
+}
+
+.kanban-navigation-frame {
+  position: relative;
+  isolation: isolate;
+}
+
+.kanban-edge-navigation {
+  position: absolute;
+  z-index: 3;
+  top: calc(50% + 9px);
+  display: grid;
+  width: 58px;
+  height: 104px;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+  border-radius: 15px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  box-shadow: 0 10px 28px rgba(10, 40, 31, 0.14);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  transform: translateY(-50%);
+  transition:
+    color 150ms ease,
+    background 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
+}
+
+.kanban-edge-navigation-previous {
+  left: -30px;
+}
+
+.kanban-edge-navigation-next {
+  right: -30px;
+}
+
+.kanban-edge-navigation:hover,
+.kanban-edge-navigation:focus-visible {
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+  box-shadow: 0 14px 32px rgba(10, 40, 31, 0.22);
+  outline: 0;
+}
+
+.kanban-edge-navigation:active {
+  transform: translateY(-50%) scale(0.96);
+}
+
+.kanban-edge-navigation > span {
+  font-size: 36px;
+  font-weight: 350;
+  line-height: 0.8;
+}
+
+.kanban-edge-navigation > small {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pipeline-page .kanban {
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+}
+
+.pipeline-page .kanban::-webkit-scrollbar {
+  display: none;
+}
+
+.pipeline-page .kanban-column > header small {
+  font-size: var(--pipeline-stage-order-size);
+}
+
+.pipeline-page .kanban-column > header strong {
+  font-size: var(--pipeline-stage-title-size);
+}
+
+.pipeline-page .kanban-column > header span {
+  min-width: 32px;
+  height: 30px;
+  font-size: 13px;
+}
+
+.pipeline-page .lead-card-heading strong {
+  font-size: var(--pipeline-card-name-size);
+}
+
+.pipeline-page .lead-card-heading small,
+.pipeline-page .lead-owner,
+.pipeline-page .lead-service-tag,
+.pipeline-page .lead-card-footer .status-tag,
+.pipeline-page .column-empty {
+  font-size: var(--pipeline-card-detail-size);
+}
+
+.pipeline-page .lead-service-tag,
+.pipeline-page .lead-card-footer .status-tag {
+  font-size: var(--pipeline-card-tag-size);
+}
+
+@media (max-width: 720px) {
+  .pipeline-page {
+    --pipeline-title-size: clamp(34px, 10vw, 48px);
+    --pipeline-subtitle-size: 16px;
+    --pipeline-card-name-size: 15px;
+  }
+
+  .kanban-edge-navigation {
+    width: 46px;
+    height: 76px;
+  }
+
+  .kanban-edge-navigation-previous {
+    left: -8px;
+  }
+
+  .kanban-edge-navigation-next {
+    right: -8px;
+  }
+
+  .kanban-edge-navigation > span {
+    font-size: 30px;
+  }
+
+  .kanban-edge-navigation > small {
+    display: none;
+  }
+}

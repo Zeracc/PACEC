@@ -1,0 +1,656 @@
+'use client';
+
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+
+import { useCurrentUser } from '../../../src/components/app-shell';
+import { api, apiBaseUrl, jsonBody } from '../../../src/lib/api';
+import {
+  getAutomationStatus,
+  getLeadStatus,
+  getMessageStatusLabel,
+} from '../../../src/lib/display-labels';
+import type {
+  Conversation,
+  PaginatedConversations,
+} from '../../../src/lib/types';
+
+const PAGE_SIZE = 10;
+const MESSAGE_PAGE_SIZE = 12;
+
+export default function ConversationsPage() {
+  const currentUser = useCurrentUser();
+  const canWrite = currentUser.role !== 'VIEWER';
+  const canManageSettings = ['OWNER', 'ADMIN'].includes(currentUser.role);
+  const [items, setItems] = useState<Conversation[]>([]);
+  const [selected, setSelected] = useState<Conversation | null>(null);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    pageSize: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+  });
+  const [messagePage, setMessagePage] = useState(1);
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [deletingMessageId, setDeletingMessageId] = useState<string | null>(
+    null,
+  );
+  const [retryingMessageId, setRetryingMessageId] = useState<string | null>(
+    null,
+  );
+  const messagesRef = useRef<HTMLDivElement>(null);
+
+  const loadList = useCallback(async () => {
+    const query = new URLSearchParams({
+      page: String(page),
+      pageSize: String(PAGE_SIZE),
+    });
+    if (search.trim()) query.set('search', search.trim());
+    const result = await api<PaginatedConversations>(
+      `/conversations?${query.toString()}`,
+    );
+    setItems(result.items);
+    setPagination(result.pagination);
+    if (page > result.pagination.totalPages) {
+      setPage(result.pagination.totalPages);
+    }
+    return result.items;
+  }, [page, search]);
+
+  const open = useCallback(async (id: string, requestedMessagePage = 1) => {
+    const query = new URLSearchParams({
+      messagePage: String(requestedMessagePage),
+      messagePageSize: String(MESSAGE_PAGE_SIZE),
+    });
+    const conversation = await api<Conversation>(
+      `/conversations/${id}?${query.toString()}`,
+    );
+    setSelected(conversation);
+    setMessagePage(
+      conversation.messagePagination?.page ?? requestedMessagePage,
+    );
+  }, []);
+
+  const openConversation = useCallback(
+    (id: string) => {
+      setMessagePage(1);
+      return open(id, 1);
+    },
+    [open],
+  );
+
+  useEffect(() => {
+    document.body.classList.add('conversation-body');
+    return () => document.body.classList.remove('conversation-body');
+  }, []);
+
+  useEffect(() => {
+    loadList()
+      .then((conversations) => {
+        if (!conversations.length) {
+          setSelected(null);
+        } else if (
+          !selected ||
+          !conversations.some((conversation) => conversation.id === selected.id)
+        ) {
+          void openConversation(conversations[0]!.id);
+        }
+      })
+      .catch((caught) =>
+        setError(
+          caught instanceof Error ? caught.message : 'Falha ao carregar.',
+        ),
+      );
+  }, [loadList, openConversation, selected]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      void loadList();
+      if (selected) void open(selected.id, messagePage);
+    }, 10_000);
+    return () => clearInterval(interval);
+  }, [loadList, messagePage, open, selected]);
+
+  useEffect(() => {
+    if (messagePage === 1 && messagesRef.current) {
+      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+    }
+  }, [messagePage, selected?.id, selected?.messages?.length]);
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    setSending(true);
+    setError('');
+    try {
+      await api(`/conversations/${selected.id}/messages`, {
+        method: 'POST',
+        ...jsonBody({ text: data.get('text') }),
+      });
+      form.reset();
+      setMessagePage(1);
+      await open(selected.id, 1);
+      await loadList();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Falha ao enviar.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function action(
+    path: string,
+    method: 'POST' | 'PATCH',
+    body?: unknown,
+  ) {
+    if (!selected) return;
+    setError('');
+    try {
+      await api(path, { method, ...(body ? jsonBody(body) : {}) });
+      await open(selected.id, messagePage);
+      await loadList();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Falha na operação.');
+    }
+  }
+
+  async function retryMessage(messageId: string) {
+    if (!selected) return;
+    setRetryingMessageId(messageId);
+    setError('');
+    try {
+      await api(`/messages/${messageId}/retry`, { method: 'POST' });
+      await open(selected.id, messagePage);
+      await loadList();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : 'Falha ao tentar reenviar.',
+      );
+    } finally {
+      setRetryingMessageId(null);
+    }
+  }
+
+  async function deleteInboundMessage(messageId: string) {
+    if (!selected) return;
+    const confirmed = window.confirm(
+      'Excluir esta mensagem recebida? Esta ação não poderá ser desfeita.',
+    );
+    if (!confirmed) return;
+
+    setDeletingMessageId(messageId);
+    setError('');
+    try {
+      await api(`/messages/${messageId}`, { method: 'DELETE' });
+      setMessagePage(1);
+      await open(selected.id, 1);
+      await loadList();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : 'Falha ao excluir mensagem.',
+      );
+    } finally {
+      setDeletingMessageId(null);
+    }
+  }
+
+  async function changeMessagePage(nextPage: number) {
+    if (!selected || nextPage === messagePage) return;
+    setError('');
+    try {
+      await open(selected.id, nextPage);
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : 'Falha ao carregar mensagens.',
+      );
+    }
+  }
+
+  async function recordOptIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    await action(`/contacts/${selected.contact.id}/whatsapp-opt-in`, 'POST', {
+      source: data.get('source'),
+      evidence: data.get('evidence'),
+      categories: ['SERVICE'],
+      occurredAt: new Date().toISOString(),
+    });
+    form.reset();
+  }
+
+  function disqualify() {
+    if (!selected) return;
+    const reason = window.prompt('Informe o motivo da desqualificação:');
+    if (!reason?.trim()) return;
+    void action(`/conversations/${selected.id}/disqualify`, 'POST', {
+      lostReason: reason.trim(),
+    });
+  }
+
+  const unreadTotal = items.reduce(
+    (total, conversation) => total + conversation.unreadCount,
+    0,
+  );
+  const selectedAutomation = selected
+    ? getAutomationStatus(selected.automationState)
+    : null;
+  const selectedLeadStatus = selected?.lead
+    ? getLeadStatus(selected.lead.status)
+    : null;
+
+  return (
+    <div className="conversation-page">
+      <header className="page-header conversation-page-header">
+        <div>
+          <p className="eyebrow">Atendimento</p>
+          <h1>Conversas</h1>
+          <p>Responda contatos e acompanhe a qualificação em tempo real.</p>
+        </div>
+        <div className="conversation-overview">
+          <span className="live-status">
+            <i /> Atualização em tempo real
+          </span>
+          <strong>{unreadTotal}</strong>
+          <small>não lidas</small>
+        </div>
+      </header>
+      {error && <p className="form-error">{error}</p>}
+      <section className="conversation-layout">
+        <aside className="conversation-list panel">
+          <div className="conversation-list-header">
+            <div className="conversation-list-title">
+              <div>
+                <strong>Caixa de entrada</strong>
+                <small>{pagination.total} conversas</small>
+              </div>
+              {unreadTotal > 0 && <span>{unreadTotal} novas</span>}
+            </div>
+            <label className="search-field">
+              <span aria-hidden="true">⌕</span>
+              <input
+                aria-label="Buscar conversas"
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Buscar nome ou telefone"
+                value={search}
+              />
+            </label>
+          </div>
+          <div className="conversation-list-items">
+            {items.map((conversation) => {
+              const automation = getAutomationStatus(
+                conversation.automationState,
+              );
+              const contactName =
+                conversation.contact.name ?? conversation.contact.phone;
+              return (
+                <button
+                  className={`conversation-item${
+                    selected?.id === conversation.id ? ' selected' : ''
+                  }${conversation.unreadCount ? ' unread' : ''}`}
+                  key={conversation.id}
+                  onClick={() => void openConversation(conversation.id)}
+                >
+                  <span className="avatar conversation-avatar">
+                    {contactName[0]?.toUpperCase()}
+                    <i className={`presence-dot status-${automation.tone}`} />
+                  </span>
+                  <span className="conversation-preview">
+                    <strong>{contactName}</strong>
+                    <small>
+                      {conversation.messages?.[0]?.content ?? 'Sem mensagem'}
+                    </small>
+                    <em>{automation.label}</em>
+                  </span>
+                  <time>
+                    {conversation.lastMessageAt
+                      ? new Date(conversation.lastMessageAt).toLocaleTimeString(
+                          'pt-BR',
+                          { hour: '2-digit', minute: '2-digit' },
+                        )
+                      : ''}
+                    {!!conversation.unreadCount && (
+                      <b>{conversation.unreadCount}</b>
+                    )}
+                  </time>
+                </button>
+              );
+            })}
+            {!items.length && (
+              <div className="empty-state">Nenhuma conversa encontrada.</div>
+            )}
+          </div>
+          <nav
+            aria-label="Paginação das conversas"
+            className="conversation-pagination"
+          >
+            <button
+              className="secondary-button"
+              disabled={page <= 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              type="button"
+            >
+              Anterior
+            </button>
+            <span>
+              Página {pagination.page} de {pagination.totalPages}
+              <small>{pagination.total} conversa(s)</small>
+            </span>
+            <button
+              className="secondary-button"
+              disabled={page >= pagination.totalPages}
+              onClick={() =>
+                setPage((current) =>
+                  Math.min(pagination.totalPages, current + 1),
+                )
+              }
+              type="button"
+            >
+              Próxima
+            </button>
+          </nav>
+        </aside>
+        <article className="chat-panel panel">
+          {!selected ? (
+            <div className="empty-state">Selecione uma conversa.</div>
+          ) : (
+            <>
+              <header className="chat-header">
+                <div className="chat-contact">
+                  <span className="avatar">
+                    {(selected.contact.name ??
+                      selected.contact.phone)[0]?.toUpperCase()}
+                  </span>
+                  <span>
+                    <strong>
+                      {selected.contact.name ?? selected.contact.phone}
+                    </strong>
+                    <small>WhatsApp · {selected.contact.phone}</small>
+                  </span>
+                </div>
+                <div className="chat-actions">
+                  <span
+                    className={`status-tag status-${selectedAutomation?.tone ?? 'neutral'}`}
+                  >
+                    <i /> {selectedAutomation?.label}
+                  </span>
+                  <div className="actions">
+                    {canWrite && (
+                      <>
+                        <button
+                          className="secondary-button"
+                          onClick={() =>
+                            void action(
+                              `/conversations/${selected.id}/assume`,
+                              'POST',
+                            )
+                          }
+                        >
+                          Assumir
+                        </button>
+                        <button
+                          className="secondary-button"
+                          onClick={() =>
+                            void action(
+                              `/conversations/${selected.id}/automation`,
+                              'PATCH',
+                              {
+                                paused: selected.automationState !== 'PAUSED',
+                                reason: 'Alterado pelo painel',
+                              },
+                            )
+                          }
+                        >
+                          {selected.automationState === 'PAUSED'
+                            ? 'Retomar automação'
+                            : 'Pausar automação'}
+                        </button>
+                        <button
+                          className="secondary-button"
+                          onClick={() =>
+                            void action(
+                              `/conversations/${selected.id}/follow-ups`,
+                              'POST',
+                              {},
+                            )
+                          }
+                        >
+                          Agendar follow-up
+                        </button>
+                        {selected.lead?.status !== 'WON' &&
+                          selected.lead?.status !== 'LOST' && (
+                            <button
+                              className="danger-button"
+                              onClick={disqualify}
+                            >
+                              Desqualificar
+                            </button>
+                          )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              </header>
+              <div className="chat-history">
+                <nav
+                  aria-label="Paginação das mensagens do chat"
+                  className="message-pagination"
+                >
+                  <button
+                    className="secondary-button"
+                    disabled={
+                      messagePage >=
+                      (selected.messagePagination?.totalPages ?? 1)
+                    }
+                    onClick={() => void changeMessagePage(messagePage + 1)}
+                    type="button"
+                  >
+                    ← Mais antigas
+                  </button>
+                  <span>
+                    Página {selected.messagePagination?.page ?? 1} de{' '}
+                    {selected.messagePagination?.totalPages ?? 1}
+                    <small>
+                      {selected.messagePagination?.total ?? 0} mensagem(ns)
+                    </small>
+                  </span>
+                  <button
+                    className="secondary-button"
+                    disabled={messagePage <= 1}
+                    onClick={() => void changeMessagePage(messagePage - 1)}
+                    type="button"
+                  >
+                    Mais recentes →
+                  </button>
+                </nav>
+                <div className="messages" ref={messagesRef}>
+                  {selected.messages?.map((message) => (
+                    <div
+                      className={`message ${message.direction.toLowerCase()}`}
+                      key={message.id}
+                    >
+                      {message.type === 'IMAGE' && message.media?.[0] && (
+                        <img
+                          alt={message.media[0].fileName ?? 'Imagem recebida'}
+                          src={`${apiBaseUrl}/media/${message.media[0].id}`}
+                        />
+                      )}
+                      {message.type === 'AUDIO' && message.media?.[0] && (
+                        <audio
+                          controls
+                          src={`${apiBaseUrl}/media/${message.media[0].id}`}
+                        />
+                      )}
+                      {message.content && <p>{message.content}</p>}
+                      <div className="message-meta">
+                        <small>
+                          {new Date(message.createdAt).toLocaleString('pt-BR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                          {' · '}
+                          {getMessageStatusLabel(message.status)}
+                        </small>
+                        {message.direction === 'INBOUND' && canWrite && (
+                          <button
+                            aria-label="Excluir mensagem recebida"
+                            className="message-delete"
+                            disabled={deletingMessageId === message.id}
+                            onClick={() =>
+                              void deleteInboundMessage(message.id)
+                            }
+                            type="button"
+                          >
+                            {deletingMessageId === message.id
+                              ? 'Excluindo…'
+                              : 'Excluir'}
+                          </button>
+                        )}
+                      </div>
+                      {message.status === 'FAILED' && (
+                        <div className="message-failure">
+                          <span className="message-error">
+                            Falha no envio
+                            {message.failureCode
+                              ? `: ${message.failureCode}`
+                              : ''}
+                          </span>
+                          {message.direction === 'OUTBOUND' && canWrite && (
+                            <button
+                              className="message-retry"
+                              disabled={retryingMessageId === message.id}
+                              onClick={() => void retryMessage(message.id)}
+                              type="button"
+                            >
+                              {retryingMessageId === message.id
+                                ? 'Reenviando…'
+                                : 'Tentar novamente'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {!selected.messages?.length && (
+                    <div className="empty-state">
+                      Nenhuma mensagem nesta página.
+                    </div>
+                  )}
+                </div>
+              </div>
+              {canWrite && (
+                <form className="composer" onSubmit={send}>
+                  <div className="composer-field">
+                    <textarea
+                      aria-label="Mensagem"
+                      maxLength={4096}
+                      name="text"
+                      placeholder="Escreva uma mensagem…"
+                      required
+                      rows={2}
+                    />
+                    <small>Enter para nova linha · até 4.096 caracteres</small>
+                  </div>
+                  <button
+                    className="primary-button"
+                    disabled={sending || Boolean(selected.contact.optedOutAt)}
+                    type="submit"
+                  >
+                    {sending ? 'Enviando…' : 'Enviar ↗'}
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </article>
+        <aside className="lead-sidebar panel">
+          {!selected?.lead ? (
+            <div className="empty-state">Lead ainda não qualificado.</div>
+          ) : (
+            <>
+              <p className="eyebrow">Dados comerciais</p>
+              <h3>{selected.lead.service?.name ?? 'Serviço não definido'}</h3>
+              <dl>
+                <dt>Etapa</dt>
+                <dd>
+                  <span className="stage-tag">
+                    {selected.lead.pipelineStage?.name}
+                  </span>
+                </dd>
+                <dt>Status</dt>
+                <dd>
+                  <span
+                    className={`status-tag status-${selectedLeadStatus?.tone ?? 'neutral'}`}
+                  >
+                    {selectedLeadStatus?.label}
+                  </span>
+                </dd>
+                <dt>Responsável</dt>
+                <dd>{selected.lead.owner?.name ?? 'Não atribuído'}</dd>
+              </dl>
+              {selected.contact.optedOutAt && (
+                <p className="form-error">Contato em opt-out.</p>
+              )}
+              <dl>
+                <dt>Consentimento WhatsApp</dt>
+                <dd>
+                  {selected.contact.whatsappConsents?.[0]?.action === 'GRANTED'
+                    ? `Ativo · ${selected.contact.whatsappConsents[0].source}`
+                    : 'Não registrado ou revogado'}
+                </dd>
+              </dl>
+              {canManageSettings &&
+                selected.contact.whatsappConsents?.[0]?.action !==
+                  'GRANTED' && (
+                  <form className="grid section-gap" onSubmit={recordOptIn}>
+                    <label>
+                      Origem do opt-in
+                      <input
+                        maxLength={100}
+                        name="source"
+                        placeholder="Formulário, contrato, atendimento..."
+                        required
+                      />
+                    </label>
+                    <label>
+                      Evidência
+                      <textarea
+                        maxLength={2000}
+                        name="evidence"
+                        placeholder="Identificador ou descrição da autorização"
+                        required
+                        rows={2}
+                      />
+                    </label>
+                    <button className="secondary-button" type="submit">
+                      Registrar opt-in de serviço
+                    </button>
+                    <small>
+                      O opt-in não reabre a janela: o contato ainda precisa
+                      enviar uma mensagem para autorizar respostas por 24 horas.
+                    </small>
+                  </form>
+                )}
+            </>
+          )}
+        </aside>
+      </section>
+    </div>
+  );
+}

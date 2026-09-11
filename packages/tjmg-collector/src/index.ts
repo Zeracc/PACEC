@@ -1,4 +1,8 @@
-import type { JudicialCollector, JudicialMovement } from '@pacec/judicial';
+import {
+  JUDICIAL_PROCESS_NOT_FOUND,
+  type JudicialCollector,
+  type JudicialMovement,
+} from '@pacec/judicial';
 import { chromium, type Locator } from 'playwright';
 
 const base = 'https://pje-consulta-publica.tjmg.jus.br/';
@@ -47,9 +51,31 @@ export class TjmgCollector implements JudicialCollector {
         .locator('tr')
         .filter({ hasText: processNumber })
         .filter({ has: page.locator('a[title="Ver Detalhes"]') });
-      await row
+      // A busca já respondeu quando chegamos aqui — se a linha do processo
+      // não aparecer em poucos segundos, não é uma página lenta, é porque o
+      // PJe não tem esse processo. Timeout curto e dedicado (bem menor que
+      // o 30s padrão de ação), tratado como resultado de negócio
+      // (JUDICIAL_PROCESS_NOT_FOUND), nunca como falha técnica — só assim o
+      // AutoJudicialCollector pode decidir tentar o eproc em vez de
+      // propagar erro.
+      const found = await row
         .locator('a[title="Ver Detalhes"]')
-        .waitFor({ state: 'visible', timeout: 60_000 });
+        .waitFor({ state: 'visible', timeout: 8_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!found) {
+        // Distingue de falha real checando o próprio formulário de busca
+        // (não a mesma condição "Ver Detalhes" que já sabemos ausente numa
+        // busca por número exato — que sempre daria zero mesmo no caso
+        // legítimo de "não encontrado", e derrubaria esse branch sempre).
+        // Se o botão de busca sumiu, a página real quebrou/navegou pra
+        // outro lugar; se continua lá, a busca só respondeu vazio mesmo.
+        const searchFormIntact = await page
+          .locator('[id="fPP:searchProcessos"]')
+          .count();
+        if (!searchFormIntact) throw new Error('PJE_UNEXPECTED_PAGE');
+        throw new Error(JUDICIAL_PROCESS_NOT_FOUND);
+      }
       const popup = page.waitForEvent('popup');
       await row.locator('a[title="Ver Detalhes"]').click();
       const details = await popup;
