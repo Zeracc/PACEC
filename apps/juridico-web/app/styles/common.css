@@ -616,3 +616,84 @@ tbody tr:hover {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Cada contato autorizado vira um card próprio (nome + número em
+   destaque, status e ações), em vez da linha corrida de texto de antes —
+   fica claro de bater o olho quantos números estão vinculados ao
+   processo e qual é qual. */
+.judicial-contact-cards {
+  display: grid;
+  gap: 10px;
+}
+
+.judicial-contact-card {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+}
+
+.judicial-contact-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.judicial-contact-identity {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.judicial-contact-identity strong {
+  font-size: 14px;
+}
+
+.judicial-contact-identity small {
+  color: var(--muted);
+}
+
+.judicial-contact-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.judicial-contact-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.judicial-contact-status.active {
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+}
+
+.judicial-contact-status.revoked {
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: transparent;
+}
+
+.judicial-contact-card form {
+  margin-top: 14px;
+}
+
+/* Card tracejado pra deixar claro que é uma ação de adicionar, distinta
+   dos cards de contato já autorizado acima. */
+.judicial-contact-add {
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+}

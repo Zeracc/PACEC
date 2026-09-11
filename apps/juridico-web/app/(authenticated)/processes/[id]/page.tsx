@@ -303,122 +303,136 @@ export default function ProcessDetailPage() {
             registrado mas não é possível solicitar consulta ao tribunal.
           </p>
         )}
-        {grants.map((g) => (
-          <div className="dead-letter" key={g.id}>
-            <span>
-              {g.name} · {g.verified_phone} ·{' '}
-              {g.revoked_at ? 'Revogado' : 'Autorizado'}
-            </span>
-            {!g.revoked_at && (
-              <div className="inline-actions">
-                <button
-                  disabled={busy}
-                  onClick={() =>
+        <div className="judicial-contact-cards section-gap">
+          {grants.map((g) => (
+            <div className="judicial-contact-card" key={g.id}>
+              <div className="judicial-contact-row">
+                <div className="judicial-contact-identity">
+                  <strong>{g.name}</strong>
+                  <small>{g.verified_phone}</small>
+                </div>
+                <div className="judicial-contact-meta">
+                  <span
+                    className={
+                      g.revoked_at
+                        ? 'judicial-contact-status revoked'
+                        : 'judicial-contact-status active'
+                    }
+                  >
+                    {g.revoked_at ? 'Revogado' : 'Autorizado'}
+                  </span>
+                  {!g.revoked_at && (
+                    <div className="inline-actions">
+                      <button
+                        className="secondary-button"
+                        disabled={busy}
+                        onClick={() =>
+                          void action(async () => {
+                            await api('/judicial/queries', {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                grantId: g.id,
+                                requestKey: crypto.randomUUID(),
+                              }),
+                            });
+                            await load();
+                            setNotice(
+                              'Consulta solicitada. Atualize os resultados após a execução do worker.',
+                            );
+                          })
+                        }
+                      >
+                        Consultar
+                      </button>
+                      <button
+                        className="secondary-button"
+                        disabled={busy}
+                        onClick={() =>
+                          setReplacingGrantId((current) =>
+                            current === g.id ? null : g.id,
+                          )
+                        }
+                      >
+                        {replacingGrantId === g.id ? 'Fechar' : 'Trocar número'}
+                      </button>
+                      <button
+                        className="secondary-button"
+                        disabled={busy}
+                        onClick={() =>
+                          void action(async () => {
+                            await api(`/judicial/grants/${g.id}/revoke`, {
+                              method: 'POST',
+                              body: '{}',
+                            });
+                            await load();
+                          })
+                        }
+                      >
+                        Revogar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+              {replacingGrantId === g.id && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const f = new FormData(form);
                     void action(async () => {
-                      await api('/judicial/queries', {
+                      await api(`/judicial/grants/${g.id}/replace`, {
                         method: 'POST',
                         body: JSON.stringify({
-                          grantId: g.id,
-                          requestKey: crypto.randomUUID(),
+                          name: f.get('name'),
+                          phone: f.get('phone'),
+                          identityVerified: true,
                         }),
                       });
+                      setReplacingGrantId(null);
                       await load();
                       setNotice(
-                        'Consulta solicitada. Atualize os resultados após a execução do worker.',
+                        'Número trocado — o acesso anterior foi revogado e o novo já está autorizado.',
                       );
-                    })
-                  }
-                >
-                  Consultar
-                </button>
-                <button
-                  className="secondary-button"
-                  disabled={busy}
-                  onClick={() =>
-                    setReplacingGrantId((current) =>
-                      current === g.id ? null : g.id,
-                    )
-                  }
-                >
-                  {replacingGrantId === g.id ? 'Fechar' : 'Trocar número'}
-                </button>
-                <button
-                  className="secondary-button"
-                  disabled={busy}
-                  onClick={() =>
-                    void action(async () => {
-                      await api(`/judicial/grants/${g.id}/revoke`, {
-                        method: 'POST',
-                        body: '{}',
-                      });
-                      await load();
-                    })
-                  }
-                >
-                  Revogar
-                </button>
-              </div>
-            )}
-            {replacingGrantId === g.id && (
-              <form
-                className="section-gap"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const f = new FormData(form);
-                  void action(async () => {
-                    await api(`/judicial/grants/${g.id}/replace`, {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        name: f.get('name'),
-                        phone: f.get('phone'),
-                        identityVerified: true,
-                      }),
                     });
-                    setReplacingGrantId(null);
-                    await load();
-                    setNotice(
-                      'Número trocado — o acesso anterior foi revogado e o novo já está autorizado.',
-                    );
-                  });
-                }}
-              >
-                <p className="muted">
-                  O acesso pelo número atual ({g.verified_phone}) será revogado
-                  e um novo contato, aprovado — mesma verificação de identidade
-                  de um cadastro novo.
-                </p>
-                <label>
-                  Nome do cliente
-                  <input
-                    name="name"
-                    required
-                    minLength={2}
-                    defaultValue={g.name}
-                  />
-                </label>
-                <label>
-                  Novo WhatsApp, com país e DDD
-                  <input
-                    name="phone"
-                    type="tel"
-                    required
-                    placeholder="+5531999999999"
-                  />
-                </label>
-                <label className="check">
-                  <input type="checkbox" required /> Confirmei a identidade e o
-                  novo telefone deste contato.
-                </label>
-                <button disabled={busy}>Confirmar troca</button>
-              </form>
-            )}
-          </div>
-        ))}
+                  }}
+                >
+                  <p className="muted">
+                    O acesso pelo número atual ({g.verified_phone}) será
+                    revogado e um novo contato, aprovado — mesma verificação de
+                    identidade de um cadastro novo.
+                  </p>
+                  <label>
+                    Nome do cliente
+                    <input
+                      name="name"
+                      required
+                      minLength={2}
+                      defaultValue={g.name}
+                    />
+                  </label>
+                  <label>
+                    Novo WhatsApp, com país e DDD
+                    <input
+                      name="phone"
+                      type="tel"
+                      required
+                      placeholder="+5531999999999"
+                    />
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" required /> Confirmei a identidade e
+                    o novo telefone deste contato.
+                  </label>
+                  <button disabled={busy}>Confirmar troca</button>
+                </form>
+              )}
+            </div>
+          ))}
+        </div>
         {(!activeGrants.length || showAddContact) && (
-          <>
+          <div className="judicial-contact-add section-gap">
             <form
-              className="section-gap"
               onSubmit={(e) => {
                 e.preventDefault();
                 const f = new FormData(e.currentTarget);
@@ -509,7 +523,7 @@ export default function ProcessDetailPage() {
                 <button disabled={busy}>Cadastrar contato</button>
               </form>
             )}
-          </>
+          </div>
         )}
       </section>
       {!!activeGrants.length && (
