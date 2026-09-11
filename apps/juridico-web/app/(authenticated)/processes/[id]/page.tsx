@@ -562,19 +562,50 @@ export default function ProcessDetailPage() {
               </p>
               <details className="judicial-collapsible section-gap">
                 <summary>
-                  <h3>Movimentações ({latest.snapshot.movements.length})</h3>
-                </summary>
-                {!latest.snapshot.movements.length && (
-                  <p className="muted">Nenhuma movimentação coletada.</p>
-                )}
-                {latest.snapshot.movements.map((m, i) => (
-                  <div className="judicial-movement" key={i}>
-                    <span className="judicial-movement-date">
-                      {m.occurredAt}
+                  <span className="judicial-collapsible-title">
+                    Movimentações
+                    <span className="judicial-collapsible-count">
+                      {latest.snapshot.movements.length}
                     </span>
-                    <p>{m.description}</p>
-                  </div>
-                ))}
+                  </span>
+                  <span className="judicial-collapsible-hint">
+                    <span
+                      aria-hidden="true"
+                      className="judicial-collapsible-chevron"
+                    >
+                      ›
+                    </span>
+                    Exibir / ocultar
+                  </span>
+                </summary>
+                <div className="judicial-collapsible-body">
+                  {!latest.snapshot.movements.length ? (
+                    <p className="muted">Nenhuma movimentação coletada.</p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Data</th>
+                            <th>Descrição</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {latest.snapshot.movements.map((m, i) => (
+                            <tr key={i}>
+                              <td className="judicial-movement-date-cell">
+                                {m.occurredAt}
+                              </td>
+                              <td className="judicial-movement-description-cell">
+                                {m.description}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </details>
               <h3 className="section-gap">Documentos</h3>
               {!latest.snapshot.documents.length && (
