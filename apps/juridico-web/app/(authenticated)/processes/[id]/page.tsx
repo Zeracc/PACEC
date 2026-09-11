@@ -57,6 +57,20 @@ const alertCategoryLabels: Record<string, string> = {
   RETORNO: 'Aguardando retorno',
   OUTRO: 'Outro',
 };
+const queryStatusLabels: Record<string, string> = {
+  PENDING: 'Aguardando',
+  PROCESSING: 'Processando',
+  COMPLETED: 'Concluída',
+  FAILED: 'Falhou',
+  CANCELED: 'Cancelada',
+};
+const queryStatusTagClass: Record<string, string> = {
+  PENDING: 'status-tag status-info',
+  PROCESSING: 'status-tag status-warning',
+  COMPLETED: 'status-tag status-success',
+  FAILED: 'status-tag status-danger',
+  CANCELED: 'status-tag status-danger',
+};
 
 // Detalhe de um processo: contatos autorizados, histórico de consultas e o
 // resultado da última coleta. Sem endpoint GET /judicial/cases/:id
@@ -541,42 +555,70 @@ export default function ProcessDetailPage() {
           {!queries.length ? (
             <p>Nenhuma consulta solicitada.</p>
           ) : (
-            queries.map((q) => (
-              <p key={q.id}>
-                {new Date(q.created_at).toLocaleString('pt-BR')} · {q.status}
-                {q.error_code && ` · ${q.error_code}`}
-              </p>
-            ))
+            <div className="judicial-info-cards">
+              {queries.map((q) => (
+                <div className="judicial-info-card" key={q.id}>
+                  <strong>
+                    {new Date(q.created_at).toLocaleString('pt-BR')}
+                  </strong>
+                  <div className="judicial-info-card-meta">
+                    <span
+                      className={queryStatusTagClass[q.status] ?? 'status-tag'}
+                    >
+                      {queryStatusLabels[q.status] ?? q.status}
+                    </span>
+                    {q.error_code && (
+                      <span className="muted">{q.error_code}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
           {latest && (
             <>
-              <h3>Última coleta completa</h3>
-              <p>
-                {new Date(latest.snapshot.collectedAt).toLocaleString('pt-BR')}{' '}
-                ·{' '}
-                {latest.comparison.baseline
-                  ? 'Referência inicial'
-                  : latest.comparison.changed
-                    ? 'Alterações detectadas'
-                    : 'Sem novidades'}
-              </p>
+              <h3 className="section-gap">Última coleta completa</h3>
+              <div className="judicial-info-card">
+                <strong>
+                  {new Date(latest.snapshot.collectedAt).toLocaleString(
+                    'pt-BR',
+                  )}
+                </strong>
+                <span
+                  className={
+                    latest.comparison.baseline
+                      ? 'status-tag status-info'
+                      : latest.comparison.changed
+                        ? 'status-tag status-warning'
+                        : 'status-tag status-success'
+                  }
+                >
+                  {latest.comparison.baseline
+                    ? 'Referência inicial'
+                    : latest.comparison.changed
+                      ? 'Alterações detectadas'
+                      : 'Sem novidades'}
+                </span>
+              </div>
               <details className="judicial-collapsible section-gap">
                 <summary>
-                  <span className="judicial-collapsible-title">
-                    Movimentações
-                    <span className="judicial-collapsible-count">
-                      {latest.snapshot.movements.length}
+                  <h3 className="judicial-collapsible-title">
+                    <span className="judicial-collapsible-label">
+                      Movimentações
+                      <span className="judicial-collapsible-count">
+                        {latest.snapshot.movements.length}
+                      </span>
                     </span>
-                  </span>
-                  <span className="judicial-collapsible-hint">
-                    <span
-                      aria-hidden="true"
-                      className="judicial-collapsible-chevron"
-                    >
-                      ›
+                    <span className="judicial-collapsible-hint">
+                      <span
+                        aria-hidden="true"
+                        className="judicial-collapsible-chevron"
+                      >
+                        ›
+                      </span>
+                      Exibir / ocultar
                     </span>
-                    Exibir / ocultar
-                  </span>
+                  </h3>
                 </summary>
                 <div className="judicial-collapsible-body">
                   {!latest.snapshot.movements.length ? (
