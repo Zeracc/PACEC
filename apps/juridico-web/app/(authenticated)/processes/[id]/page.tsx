@@ -577,7 +577,7 @@ export default function ProcessDetailPage() {
           )}
           {latest && (
             <>
-              <h3 className="section-gap">Última coleta completa</h3>
+              <h3 className="section-gap-lg">Última coleta completa</h3>
               <div className="judicial-info-card">
                 <strong>
                   {new Date(latest.snapshot.collectedAt).toLocaleString(
@@ -600,7 +600,7 @@ export default function ProcessDetailPage() {
                       : 'Sem novidades'}
                 </span>
               </div>
-              <details className="judicial-collapsible section-gap">
+              <details className="judicial-collapsible section-gap-lg">
                 <summary>
                   <h3 className="judicial-collapsible-title">
                     <span className="judicial-collapsible-label">
@@ -624,32 +624,20 @@ export default function ProcessDetailPage() {
                   {!latest.snapshot.movements.length ? (
                     <p className="muted">Nenhuma movimentação coletada.</p>
                   ) : (
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Data</th>
-                            <th>Descrição</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {latest.snapshot.movements.map((m, i) => (
-                            <tr key={i}>
-                              <td className="judicial-movement-date-cell">
-                                {m.occurredAt}
-                              </td>
-                              <td className="judicial-movement-description-cell">
-                                {m.description}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                    <div className="judicial-movement-list">
+                      {latest.snapshot.movements.map((m, i) => (
+                        <div className="judicial-movement" key={i}>
+                          <span className="judicial-movement-date">
+                            {m.occurredAt}
+                          </span>
+                          <p>{m.description}</p>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
               </details>
-              <h3 className="section-gap">Documentos</h3>
+              <h3 className="section-gap-lg">Documentos</h3>
               {!latest.snapshot.documents.length && (
                 <p className="muted">Nenhum documento coletado.</p>
               )}
