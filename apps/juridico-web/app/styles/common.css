@@ -107,6 +107,21 @@ label {
   font-weight: 600;
 }
 
+/* Rótulo de checkbox: caixa + texto lado a lado, não empilhados como um
+   campo de texto normal (o "label { display: grid }" acima é pensado pra
+   texto acima de input, não faz sentido pra uma caixa de marcar). */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.check input[type='checkbox'] {
+  width: auto;
+  min-height: 0;
+}
+
 .toolbar,
 .form-row,
 .actions {

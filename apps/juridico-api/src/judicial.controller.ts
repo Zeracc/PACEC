@@ -7,12 +7,25 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBody, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiCookieAuth,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { type AuthenticatedUser, CurrentUser, Public } from '@pacec/auth';
 import { createRepositories, getPrismaClient } from '@pacec/database';
 import { JudicialMessagingStore, JudicialStore } from '@pacec/judicial-store';
 import { z } from 'zod';
+
+import { parseCasesCsv } from './judicial-import.js';
+
+type UploadedCsv = { buffer: Buffer; mimetype: string; originalname: string };
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
@@ -77,7 +90,14 @@ export class JudicialController {
     schema: {
       type: 'object',
       required: ['name', 'phone'],
-      properties: { name: { type: 'string' }, phone: { type: 'string' } },
+      properties: {
+        name: { type: 'string' },
+        phone: { type: 'string' },
+        // Opcional — não usado pra nada ainda, mas guarda caminho pra
+        // follow-up por e-mail no futuro sem precisar de mais um campo
+        // depois.
+        email: { type: 'string', format: 'email' },
+      },
     },
   })
   contact(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
@@ -87,13 +107,20 @@ export class JudicialController {
         .object({
           name: z.string().trim().min(2).max(120),
           phone: z.string().regex(/^\+[1-9]\d{9,14}$/),
+          email: z
+            .string()
+            .trim()
+            .email()
+            .max(200)
+            .optional()
+            .or(z.literal('')),
         })
         .strict(),
       body,
     );
     return createRepositories(getPrismaClient()).contacts.upsert(
       { organizationId: user.organizationId },
-      input,
+      { ...input, email: input.email || null },
     );
   }
 
@@ -132,6 +159,39 @@ export class JudicialController {
       input.number,
       input.title,
     );
+  }
+
+  @Post('cases/import')
+  @ApiOperation({
+    summary:
+      'Importa processos em lote via CSV (2 colunas: número CNJ, título). Não vincula contato — o processo fica pra autorizar acesso depois, um por um ou pela tela de Leads.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 2 * 1024 * 1024, files: 1 },
+    }),
+  )
+  importCases(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file?: UploadedCsv,
+  ) {
+    writer(user);
+    if (!file) throw new BadRequestException('Envie um arquivo CSV.');
+    const rows = parseCasesCsv(file.buffer.toString('utf8'));
+    if (!rows.length) {
+      throw new BadRequestException(
+        'Nenhuma linha válida encontrada no arquivo (esperado: número CNJ, título por linha).',
+      );
+    }
+    return this.store.importCases(user.organizationId, user.id, rows);
   }
   @Get('cases/:id/grants')
   @ApiOperation({ summary: 'Lista autorizações do processo' })
