@@ -16,6 +16,7 @@ test('overlapping ticks share one execution; failed collection never completes',
     lease_token: 'token',
     attempts: 1,
     process_number: 'synthetic',
+    tribunal: 'TJMG_1G',
   } satisfies QueryJob;
   const fake = {
     async claim() {
@@ -38,7 +39,7 @@ test('overlapping ticks share one execution; failed collection never completes',
       throw new Error('synthetic failure');
     },
   };
-  const processor = new JudicialQueryProcessor(fake, collector);
+  const processor = new JudicialQueryProcessor(fake, () => collector);
   await Promise.all([processor.tick(), processor.tick()]);
   expect(claims).toBe(1);
   expect(failures).toBe(1);

@@ -1,0 +1,26 @@
+{
+  "name": "@pacec/crm",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test src/*.test.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "latest",
+    "@nestjs/core": "latest",
+    "@nestjs/swagger": "latest",
+    "@pacec/auth": "workspace:*",
+    "@pacec/config": "workspace:*",
+    "@pacec/contracts": "workspace:*",
+    "@pacec/database": "workspace:*",
+    "@pacec/logger": "workspace:*",
+    "@pacec/scheduling": "workspace:*"
+  }
+}

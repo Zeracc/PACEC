@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { compareSnapshots, type JudicialSnapshot } from '@pacec/judicial';
+import {
+  compareSnapshots,
+  type JudicialCaseTribunal,
+  type JudicialSnapshot,
+} from '@pacec/judicial';
 import pg from 'pg';
 
 export type QueryJob = {
@@ -11,6 +15,7 @@ export type QueryJob = {
   lease_token: string;
   attempts: number;
   process_number: string;
+  tribunal: JudicialCaseTribunal;
 };
 type Db = pg.Pool | pg.PoolClient;
 
@@ -195,7 +200,7 @@ export class JudicialStore {
         [job.id, token],
       );
       const record = await db.query(
-        'SELECT process_number FROM judicial.cases WHERE organization_id=$1 AND id=$2',
+        'SELECT process_number,tribunal FROM judicial.cases WHERE organization_id=$1 AND id=$2',
         [job.organization_id, job.case_id],
       );
       return {
@@ -203,6 +208,7 @@ export class JudicialStore {
         lease_token: token,
         attempts: job.attempts + 1,
         process_number: record.rows[0].process_number,
+        tribunal: record.rows[0].tribunal,
       };
     });
   }
@@ -222,6 +228,10 @@ export class JudicialStore {
         [job.id, job.organization_id, job.lease_token],
       );
       if (!query.rowCount) throw new Error('LEASE_LOST');
+      // Não compara snapshot.tribunal com job.tribunal de propósito: quando
+      // job.tribunal é 'TJMG_AUTO' o snapshot chega com o sistema concreto
+      // que respondeu de verdade (TJMG_1G ou TJMG_1G_EPROC) — são
+      // diferentes por design nesse caso, não um erro de escopo.
       if (
         snapshot.caseId !== job.case_id ||
         snapshot.organizationId !== job.organization_id ||
@@ -231,6 +241,16 @@ export class JudicialStore {
       await db.query('SELECT id FROM judicial.cases WHERE id=$1 FOR UPDATE', [
         job.case_id,
       ]);
+      // Descoberta automática: só grava de volta quando o caso ainda está
+      // em 'TJMG_AUTO' — da próxima consulta em diante vai direto pro
+      // collector certo, sem tentar PJe de novo à toa. Não-op (0 linhas) se
+      // o tribunal já era concreto.
+      if (job.tribunal === 'TJMG_AUTO') {
+        await db.query(
+          "UPDATE judicial.cases SET tribunal=$2 WHERE id=$1 AND tribunal='TJMG_AUTO'",
+          [job.case_id, snapshot.tribunal],
+        );
+      }
       const previous = await db.query(
         'SELECT snapshot FROM judicial.snapshots WHERE organization_id=$1 AND case_id=$2 ORDER BY created_at DESC LIMIT 1',
         [job.organization_id, job.case_id],

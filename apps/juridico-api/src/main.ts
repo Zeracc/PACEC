@@ -18,7 +18,7 @@ configureJudicialDatabase();
 const jwt = process.env.JURIDICO_JWT_SECRET;
 if (!jwt || jwt.length < 32) throw new Error('JURIDICO_JWT_SECRET_REQUIRED');
 process.env.JWT_SECRET = jwt;
-const origin = process.env.JURIDICO_WEB_ORIGIN ?? 'http://localhost:3100';
+const origin = process.env.JURIDICO_WEB_ORIGIN ?? 'http://localhost:3102';
 if (process.env.NODE_ENV === 'production') {
   throw new Error(
     'JURIDICO_PILOT_ONLY: homologação e infraestrutura de produção pendentes.',
