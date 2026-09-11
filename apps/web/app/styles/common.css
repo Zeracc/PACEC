@@ -182,15 +182,28 @@ tbody tr:hover {
 .back-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-  color: var(--muted);
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 9px 16px 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  cursor: pointer;
   font-size: 13px;
   font-weight: 650;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease,
+    transform 150ms ease;
 }
 
 .back-link:hover {
+  border-color: var(--brand);
   color: var(--brand-dark);
+  background: var(--brand-soft);
+  transform: translateX(-2px);
 }
 
 .filter-field {

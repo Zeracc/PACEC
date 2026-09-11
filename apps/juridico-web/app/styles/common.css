@@ -197,15 +197,28 @@ tbody tr:hover {
 .back-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-  color: var(--muted);
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 9px 16px 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  cursor: pointer;
   font-size: 13px;
   font-weight: 650;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease,
+    transform 150ms ease;
 }
 
 .back-link:hover {
+  border-color: var(--brand);
   color: var(--brand-dark);
+  background: var(--brand-soft);
+  transform: translateX(-2px);
 }
 
 .filter-field {
@@ -540,4 +553,66 @@ tbody tr:hover {
   color: #cde5e1;
   background: #102525;
   font-size: 11px;
+}
+
+/* Movimentações e documentos coletados do tribunal — texto extraído,
+   formatado pra leitura como um documento (serifada, largura contida ao
+   painel, quebra de linha garantida) em vez do bloco de código
+   monoespaçado que estourava a largura da tela. O "papel" fica sempre
+   claro mesmo no tema escuro, igual a um PDF/Word de verdade — não
+   acompanha o tema do app. */
+.judicial-movement {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.judicial-movement:first-child {
+  border-top: 0;
+}
+
+.judicial-movement-date {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.judicial-movement p {
+  margin: 4px 0 0;
+  overflow-wrap: break-word;
+  line-height: 1.6;
+}
+
+.judicial-document {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.judicial-document:first-child {
+  border-top: 0;
+}
+
+.judicial-document summary {
+  cursor: pointer;
+  color: var(--brand);
+  font-weight: 700;
+}
+
+.judicial-document-text {
+  box-sizing: border-box;
+  overflow-wrap: break-word;
+  width: 100%;
+  max-width: 100%;
+  margin: 10px 0 0;
+  padding: 22px 26px;
+  border: 1px solid #e3e1d9;
+  border-radius: 10px;
+  background: #fdfcf8;
+  color: #1c1c1a;
+  font:
+    15px/1.8 Georgia,
+    'Times New Roman',
+    serif;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
