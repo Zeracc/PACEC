@@ -57,6 +57,7 @@ export default function ProcessDetailPage() {
   const [grants, setGrants] = useState<Grant[]>([]);
   const [queries, setQueries] = useState<Query[]>([]);
   const [latest, setLatest] = useState<Latest>(null);
+  const [showNewContact, setShowNewContact] = useState(false);
 
   async function load() {
     const [cases, people, g, q, l] = await Promise.all([
@@ -88,9 +89,11 @@ export default function ProcessDetailPage() {
     void action(load);
   }, [caseId]);
 
+  const activeGrants = grants.filter((g) => !g.revoked_at);
+
   return (
     <main>
-      <header>
+      <header className="page-header">
         <div>
           <p className="eyebrow">
             <Link href="/processes">Processos</Link> · Detalhe
@@ -105,14 +108,28 @@ export default function ProcessDetailPage() {
         </div>
       </header>
       {error && (
-        <p role="alert" className="error">
+        <p role="alert" className="form-error section-gap">
           {error}
         </p>
       )}
-      {notice && <p role="status">{notice}</p>}
-      <section className="card">
-        <h2>Contatos autorizados</h2>
+      {notice && (
+        <p role="status" className="section-gap">
+          {notice}
+        </p>
+      )}
+      <section className="panel section-gap">
+        <div className="panel-heading">
+          <div>
+            <h2>Contatos autorizados</h2>
+            <p className="muted">
+              Sem um contato autorizado a consulta ao tribunal não fica
+              disponível — é a garantia de que só quem teve identidade e vínculo
+              verificados pelo escritório recebe informação do processo.
+            </p>
+          </div>
+        </div>
         <form
+          className="section-gap"
           onSubmit={(e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
@@ -125,7 +142,7 @@ export default function ProcessDetailPage() {
                 }),
               });
               await load();
-              setNotice('Contato autorizado.');
+              setNotice('Contato autorizado. Já é possível consultar.');
             });
           }}
         >
@@ -146,9 +163,15 @@ export default function ProcessDetailPage() {
           </label>
           <button disabled={busy}>Aprovar acesso</button>
         </form>
-        <details>
-          <summary>Cadastrar um novo contato</summary>
+        <button
+          className="secondary-button section-gap"
+          onClick={() => setShowNewContact((current) => !current)}
+        >
+          {showNewContact ? 'Fechar' : 'Cadastrar um novo contato'}
+        </button>
+        {showNewContact && (
           <form
+            className="section-gap"
             onSubmit={(e) => {
               e.preventDefault();
               const form = e.currentTarget;
@@ -159,9 +182,11 @@ export default function ProcessDetailPage() {
                   body: JSON.stringify({
                     name: f.get('name'),
                     phone: f.get('phone'),
+                    email: f.get('email') || undefined,
                   }),
                 });
                 form.reset();
+                setShowNewContact(false);
                 await load();
                 setNotice(
                   'Contato cadastrado. Selecione-o acima para autorizar o acesso.',
@@ -182,18 +207,31 @@ export default function ProcessDetailPage() {
                 placeholder="+5531999999999"
               />
             </label>
+            <label>
+              E-mail (opcional)
+              <input
+                name="email"
+                type="email"
+                placeholder="cliente@exemplo.com"
+              />
+            </label>
             <button disabled={busy}>Cadastrar contato</button>
           </form>
-        </details>
-        {!grants.length && <p>Nenhum contato autorizado.</p>}
+        )}
+        {!grants.length && (
+          <p className="muted section-gap">
+            Nenhum contato autorizado ainda — sem isso o processo fica
+            registrado mas não é possível solicitar consulta ao tribunal.
+          </p>
+        )}
         {grants.map((g) => (
-          <div className="row" key={g.id}>
+          <div className="dead-letter" key={g.id}>
             <span>
               {g.name} · {g.verified_phone} ·{' '}
               {g.revoked_at ? 'Revogado' : 'Autorizado'}
             </span>
             {!g.revoked_at && (
-              <div>
+              <div className="inline-actions">
                 <button
                   disabled={busy}
                   onClick={() =>
@@ -213,8 +251,9 @@ export default function ProcessDetailPage() {
                   }
                 >
                   Consultar
-                </button>{' '}
+                </button>
                 <button
+                  className="secondary-button"
                   disabled={busy}
                   onClick={() =>
                     void action(async () => {
@@ -233,48 +272,57 @@ export default function ProcessDetailPage() {
           </div>
         ))}
       </section>
-      <section className="card">
-        <h2>Consultas</h2>
-        <button disabled={busy} onClick={() => void action(load)}>
-          Atualizar resultados
-        </button>
-        {!queries.length ? (
-          <p>Nenhuma consulta solicitada.</p>
-        ) : (
-          queries.map((q) => (
-            <p key={q.id}>
-              {new Date(q.created_at).toLocaleString('pt-BR')} · {q.status}
-              {q.error_code && ` · ${q.error_code}`}
-            </p>
-          ))
-        )}
-        {latest && (
-          <>
-            <h3>Última coleta completa</h3>
-            <p>
-              {new Date(latest.snapshot.collectedAt).toLocaleString('pt-BR')} ·{' '}
-              {latest.comparison.baseline
-                ? 'Referência inicial'
-                : latest.comparison.changed
-                  ? 'Alterações detectadas'
-                  : 'Sem novidades'}
-            </p>
-            <h3>Movimentações ({latest.snapshot.movements.length})</h3>
-            {latest.snapshot.movements.map((m, i) => (
-              <p key={i}>
-                {m.occurredAt} — {m.description}
+      {!!activeGrants.length && (
+        <section className="panel section-gap">
+          <div className="panel-heading">
+            <h2>Consultas</h2>
+            <button
+              className="secondary-button"
+              disabled={busy}
+              onClick={() => void action(load)}
+            >
+              Atualizar resultados
+            </button>
+          </div>
+          {!queries.length ? (
+            <p>Nenhuma consulta solicitada.</p>
+          ) : (
+            queries.map((q) => (
+              <p key={q.id}>
+                {new Date(q.created_at).toLocaleString('pt-BR')} · {q.status}
+                {q.error_code && ` · ${q.error_code}`}
               </p>
-            ))}
-            <h3>Documentos</h3>
-            {latest.snapshot.documents.map((d) => (
-              <details key={d.id}>
-                <summary>{d.title}</summary>
-                <pre>{d.text}</pre>
-              </details>
-            ))}
-          </>
-        )}
-      </section>
+            ))
+          )}
+          {latest && (
+            <>
+              <h3>Última coleta completa</h3>
+              <p>
+                {new Date(latest.snapshot.collectedAt).toLocaleString('pt-BR')}{' '}
+                ·{' '}
+                {latest.comparison.baseline
+                  ? 'Referência inicial'
+                  : latest.comparison.changed
+                    ? 'Alterações detectadas'
+                    : 'Sem novidades'}
+              </p>
+              <h3>Movimentações ({latest.snapshot.movements.length})</h3>
+              {latest.snapshot.movements.map((m, i) => (
+                <p key={i}>
+                  {m.occurredAt} — {m.description}
+                </p>
+              ))}
+              <h3>Documentos</h3>
+              {latest.snapshot.documents.map((d) => (
+                <details key={d.id}>
+                  <summary>{d.title}</summary>
+                  <pre>{d.text}</pre>
+                </details>
+              ))}
+            </>
+          )}
+        </section>
+      )}
     </main>
   );
 }

@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
-import { api } from '../../../src/lib/api';
+import { api, apiBaseUrl } from '../../../src/lib/api';
 
 type Case = {
   id: string;
@@ -19,6 +19,10 @@ type Delivery = {
   status: string;
   created_at: string;
 };
+type ImportResult = {
+  created: Case[];
+  failed: { number: string; title: string; reason: string }[];
+};
 const deliveryLabels: Record<string, string> = {
   PENDING: 'Aguardando',
   SENDING: 'Enviando',
@@ -31,14 +35,21 @@ const tribunalLabels: Record<string, string> = {
   TJMG_1G_EPROC: 'Eproc',
   TJMG_AUTO: 'Detectando…',
 };
+const importFailureLabels: Record<string, string> = {
+  FORMATO_INVALIDO: 'Número fora do formato CNJ',
+  JA_CADASTRADO: 'Já cadastrado',
+  ERRO_INESPERADO: 'Erro inesperado',
+};
 
-// Lista + cadastro rápido de processos. Contatos, autorizações, consultas
-// e o resultado da última coleta ficam na tela de detalhe
-// (processes/[id]) — antes tudo isso vivia empilhado aqui numa página só,
-// difícil de escanear. O jeito mais rápido de cadastrar um processo
-// vinculado a um cliente comercial é pela tela de Leads (ação "Cadastrar
-// processo" por linha) — aqui fica o cadastro avulso (sem lead de origem)
-// e o acompanhamento de todos os processos do escritório.
+// Lista + cadastro de processos. Contatos, autorizações, consultas e o
+// resultado da última coleta ficam na tela de detalhe (processes/[id]) —
+// evita empilhar tudo numa página só. Um processo recém-cadastrado aqui
+// (avulso ou importado) ainda NÃO tem ninguém autorizado a consultá-lo —
+// isso é deliberado (registrar o número e autorizar acesso são passos
+// separados, pra não travar quem só quer lançar vários processos em
+// sequência) — a tela de detalhe deixa claro o próximo passo. O jeito mais
+// rápido de já sair com o acesso aprovado é pela tela de Leads (ação
+// "Cadastrar processo" por linha).
 export default function ProcessesPage() {
   useCurrentUser();
   const [busy, setBusy] = useState(false);
@@ -46,6 +57,10 @@ export default function ProcessesPage() {
   const [notice, setNotice] = useState('');
   const [cases, setCases] = useState<Case[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [showNewCase, setShowNewCase] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function loadBase() {
     const [c, messages] = await Promise.all([
@@ -73,72 +88,179 @@ export default function ProcessesPage() {
 
   return (
     <main>
-      <header>
+      <header className="page-header">
         <div>
           <p className="eyebrow">PACEC · JURÍDICO</p>
           <h1>Processos</h1>
+          <p>
+            Cadastre processos, autorize os contatos verificados e acompanhe as
+            consultas do escritório.
+          </p>
         </div>
       </header>
-      <p>
-        Cadastre processos, autorize os contatos verificados e acompanhe as
-        consultas do escritório. Um processo já ligado a um lead comercial é
-        mais rápido de cadastrar direto pela tela de Leads.
-      </p>
-      <p className="pilot">
+      <p className="pilot section-gap">
         Ambiente de homologação · consultas TJMG de primeiro grau (PJe e eproc)
         · envio por WhatsApp disponível mediante configuração e homologação da
         instância jurídica.
       </p>
       {error && (
-        <p role="alert" className="error">
+        <p role="alert" className="form-error section-gap">
           {error}
         </p>
       )}
-      {notice && <p role="status">{notice}</p>}
-      <form
-        className="card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const form = e.currentTarget;
-          const f = new FormData(form);
-          void action(async () => {
-            await api('/judicial/cases', {
-              method: 'POST',
-              body: JSON.stringify({
-                number: f.get('number'),
-                title: f.get('title'),
-              }),
-            });
-            form.reset();
-            await loadBase();
-            setNotice(
-              'Processo cadastrado. Abra-o na lista abaixo para autorizar o acesso de um contato.',
-            );
-          });
-        }}
-      >
-        <h2>Novo processo</h2>
-        <label>
-          Nome para identificação
-          <input name="title" required maxLength={200} />
-        </label>
-        <label>
-          Número CNJ
-          <input
-            name="number"
-            required
-            placeholder="0000000-00.0000.8.13.0000"
-            pattern="[0-9]{7}-[0-9]{2}\.[0-9]{4}\.8\.13\.[0-9]{4}"
-          />
-        </label>
-        <button disabled={busy}>Cadastrar processo</button>
-      </form>
-      <section className="card">
+      {notice && (
+        <p role="status" className="section-gap">
+          {notice}
+        </p>
+      )}
+      <section className="panel section-gap">
+        <div className="panel-heading">
+          <div>
+            <h2>Novo processo</h2>
+            <p className="muted">
+              Cadastro avulso, sem ligação com um lead comercial. Vinculado a um
+              lead já existente? É mais rápido pela tela de Leads.
+            </p>
+          </div>
+          <div className="inline-actions">
+            <button
+              className="secondary-button"
+              onClick={() => {
+                setShowImport((current) => !current);
+                setShowNewCase(false);
+              }}
+            >
+              {showImport ? 'Fechar importação' : 'Importar CSV'}
+            </button>
+            <button
+              className="primary-button"
+              onClick={() => {
+                setShowNewCase((current) => !current);
+                setShowImport(false);
+              }}
+            >
+              {showNewCase ? 'Fechar' : '+ Novo processo'}
+            </button>
+          </div>
+        </div>
+        {showNewCase && (
+          <form
+            className="section-gap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const f = new FormData(form);
+              void action(async () => {
+                await api('/judicial/cases', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    number: f.get('number'),
+                    title: f.get('title'),
+                  }),
+                });
+                form.reset();
+                setShowNewCase(false);
+                await loadBase();
+                setNotice(
+                  'Processo cadastrado. Abra-o na lista abaixo para autorizar o acesso de um contato.',
+                );
+              });
+            }}
+          >
+            <label>
+              Nome para identificação
+              <input name="title" required maxLength={200} />
+            </label>
+            <label>
+              Número CNJ
+              <input
+                name="number"
+                required
+                placeholder="0000000-00.0000.8.13.0000"
+                pattern="[0-9]{7}-[0-9]{2}\.[0-9]{4}\.8\.13\.[0-9]{4}"
+              />
+            </label>
+            <button disabled={busy}>Cadastrar processo</button>
+          </form>
+        )}
+        {showImport && (
+          <form
+            className="section-gap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const input = fileInputRef.current;
+              const file = input?.files?.[0];
+              if (!file) return;
+              void action(async () => {
+                const form = new FormData();
+                form.set('file', file);
+                const result = await fetch(
+                  `${apiBaseUrl}/judicial/cases/import`,
+                  { method: 'POST', credentials: 'include', body: form },
+                );
+                if (!result.ok) {
+                  const body = (await result.json().catch(() => null)) as {
+                    message?: string;
+                  } | null;
+                  throw new Error(
+                    body?.message ?? 'Falha ao importar o arquivo.',
+                  );
+                }
+                const parsed = (await result.json()) as ImportResult;
+                setImportResult(parsed);
+                if (input) input.value = '';
+                await loadBase();
+                setNotice(
+                  `${parsed.created.length} processo(s) importado(s)${parsed.failed.length ? `, ${parsed.failed.length} com falha` : ''}.`,
+                );
+              });
+            }}
+          >
+            <label>
+              Arquivo CSV (2 colunas: número CNJ, título — com ou sem cabeçalho)
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                required
+              />
+            </label>
+            <p className="muted">
+              Exportado do Excel/Planilhas Google como CSV. Outros formatos
+              (ex.: .xlsx nativo) podem ser adicionados depois, se fizer falta.
+            </p>
+            <button disabled={busy}>Importar</button>
+            {importResult && importResult.failed.length > 0 && (
+              <div className="table-wrap section-gap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Número</th>
+                      <th>Título</th>
+                      <th>Motivo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {importResult.failed.map((row, i) => (
+                      <tr key={i}>
+                        <td>{row.number}</td>
+                        <td>{row.title}</td>
+                        <td>{importFailureLabels[row.reason] ?? row.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </form>
+        )}
+      </section>
+      <section className="panel section-gap">
         <h2>Processos do escritório</h2>
         {!cases.length ? (
           <p>Nenhum processo cadastrado.</p>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap section-gap">
             <table>
               <thead>
                 <tr>
@@ -170,18 +292,21 @@ export default function ProcessesPage() {
           </div>
         )}
       </section>
-      <section className="card">
-        <h2>Respostas pelo WhatsApp</h2>
-        <button
-          disabled={busy}
-          onClick={() =>
-            void action(async () =>
-              setDeliveries(await api<Delivery[]>('/judicial/deliveries')),
-            )
-          }
-        >
-          Atualizar envios
-        </button>
+      <section className="panel section-gap">
+        <div className="panel-heading">
+          <h2>Respostas pelo WhatsApp</h2>
+          <button
+            className="secondary-button"
+            disabled={busy}
+            onClick={() =>
+              void action(async () =>
+                setDeliveries(await api<Delivery[]>('/judicial/deliveries')),
+              )
+            }
+          >
+            Atualizar envios
+          </button>
+        </div>
         {!deliveries.length ? (
           <p>Nenhuma resposta registrada.</p>
         ) : (
@@ -193,7 +318,7 @@ export default function ProcessesPage() {
             </p>
           ))
         )}
-        <p>
+        <p className="muted">
           Aceitação pelo provedor não confirma leitura. Envios incertos precisam
           de conferência antes de qualquer reenvio.
         </p>

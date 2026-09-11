@@ -118,6 +118,36 @@ export class JudicialStore {
       return { case: created.rows[0], grant: grant.rows[0] };
     });
   }
+  // Cadastro em lote (ex.: importação de CSV/Excel). Cada linha é
+  // independente: uma linha com número duplicado ou inválida não derruba
+  // as outras — reporta separado em `failed` pra quem chamou decidir o que
+  // fazer (mostrar na tela, deixar corrigir e reenviar só as que falharam).
+  async importCases(
+    org: string,
+    actor: string,
+    rows: { number: string; title: string }[],
+  ) {
+    const created: Awaited<ReturnType<JudicialStore['createCase']>>[] = [];
+    const failed: { number: string; title: string; reason: string }[] = [];
+    for (const row of rows) {
+      if (!/^\d{7}-\d{2}\.\d{4}\.8\.13\.\d{4}$/.test(row.number)) {
+        failed.push({ ...row, reason: 'FORMATO_INVALIDO' });
+        continue;
+      }
+      try {
+        created.push(await this.createCase(org, actor, row.number, row.title));
+      } catch (error) {
+        const duplicate =
+          error instanceof Error &&
+          /duplicate key|unique constraint/i.test(error.message);
+        failed.push({
+          ...row,
+          reason: duplicate ? 'JA_CADASTRADO' : 'ERRO_INESPERADO',
+        });
+      }
+    }
+    return { created, failed };
+  }
   async listGrants(org: string, caseId: string) {
     return (
       await this.pool.query(
