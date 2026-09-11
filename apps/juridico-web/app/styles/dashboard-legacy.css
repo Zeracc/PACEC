@@ -1,0 +1,354 @@
+.dashboard-header-actions {
+  display: grid;
+  grid-template-columns: auto minmax(170px, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.dashboard-header-actions .update-time {
+  grid-column: 1 / -1;
+}
+
+.dashboard-attention-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(180px, 1fr));
+  gap: 13px;
+}
+
+.attention-card {
+  --metric-color: var(--brand);
+  --metric-soft: var(--brand-soft);
+  position: relative;
+  display: grid;
+  min-height: 144px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 13px;
+  overflow: hidden;
+  padding: 18px;
+  border: 1px solid color-mix(in srgb, var(--metric-color) 22%, var(--line));
+  border-radius: 15px;
+  background:
+    radial-gradient(circle at 100% 0%, var(--metric-soft), transparent 48%),
+    white;
+  box-shadow: var(--shadow);
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.attention-card::after {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  background: var(--metric-color);
+  content: '';
+  opacity: 0.7;
+}
+
+.attention-card:hover,
+.performance-card:hover,
+.lead-card:hover {
+  box-shadow: var(--shadow-hover);
+  transform: translateY(-2px);
+}
+
+.metric-tone-brand {
+  --metric-color: #176b52;
+  --metric-soft: #e4f2ec;
+}
+
+.metric-tone-warning {
+  --metric-color: #b87820;
+  --metric-soft: #fff2dc;
+}
+
+.metric-tone-danger {
+  --metric-color: #b54343;
+  --metric-soft: #fbe9e9;
+}
+
+.metric-tone-success {
+  --metric-color: #2a835c;
+  --metric-soft: #e6f4ec;
+}
+
+.metric-tone-info {
+  --metric-color: #3e7195;
+  --metric-soft: #e7f1f7;
+}
+
+.metric-tone-neutral {
+  --metric-color: #697771;
+  --metric-soft: #edf1ef;
+}
+
+.metric-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border-radius: 11px;
+  color: var(--metric-color);
+  background: var(--metric-soft);
+  font-size: 19px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.metric-card-copy {
+  min-width: 0;
+}
+
+.metric-card-copy small,
+.metric-card-copy span,
+.metric-card-copy strong {
+  display: block;
+}
+
+.metric-card-copy small {
+  color: #4d5d57;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.metric-card-copy strong {
+  margin: 7px 0 5px;
+  color: var(--metric-color);
+  font-size: 31px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.metric-card-copy span {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.attention-card > i {
+  color: var(--metric-color);
+  font-style: normal;
+  opacity: 0.7;
+}
+
+.compact-heading {
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.compact-heading h2 {
+  margin-bottom: 0;
+}
+
+.text-link {
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.funnel-panel .bar-row {
+  grid-template-columns: minmax(90px, 130px) minmax(100px, 1fr) 34px;
+}
+
+.funnel-panel .bar-track {
+  height: 10px;
+  background: #edf2ef;
+}
+
+.funnel-panel .bar-track i {
+  background: linear-gradient(90deg, var(--brand), #43a27e);
+  box-shadow: 0 0 12px rgba(23, 107, 82, 0.22);
+}
+
+.conversion-panel {
+  text-align: center;
+  background:
+    radial-gradient(
+      circle at 50% 24%,
+      rgba(54, 145, 111, 0.08),
+      transparent 40%
+    ),
+    white;
+}
+
+.conversion-ring {
+  display: grid;
+  width: 156px;
+  height: 156px;
+  margin: 18px auto;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.conversion-ring > span {
+  display: grid;
+  width: 124px;
+  height: 124px;
+  place-items: center;
+  align-content: center;
+  border-radius: 50%;
+  background: white;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.conversion-ring strong,
+.conversion-ring small {
+  display: block;
+}
+
+.conversion-ring strong {
+  font-size: 28px;
+  letter-spacing: -0.04em;
+}
+
+.conversion-ring small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.conversion-panel > p {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.loss-reasons {
+  display: grid;
+  gap: 6px;
+  margin-top: 18px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+
+.loss-reasons > small {
+  margin-bottom: 2px;
+  color: var(--muted);
+}
+
+.loss-reasons > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #475650;
+  font-size: 11px;
+}
+
+.loss-reasons b {
+  display: grid;
+  min-width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 8px;
+  color: #7c3434;
+  background: #fbeaea;
+}
+
+.dashboard-performance-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.performance-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 104px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 8px 24px rgba(20, 54, 43, 0.05);
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.performance-card small,
+.performance-card strong,
+.performance-card em {
+  display: block;
+}
+
+.performance-card small {
+  color: #52615b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.performance-card strong {
+  margin: 2px 0;
+  font-size: 25px;
+  letter-spacing: -0.03em;
+}
+
+.performance-card em {
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.service-level,
+.health-indicator,
+.live-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  color: #4d5d57;
+  background: #f0f4f2;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.health-indicator,
+.live-status {
+  color: #20664d;
+  background: #e7f4ee;
+}
+
+.health-indicator i,
+.live-status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #33a572;
+  box-shadow: 0 0 0 4px rgba(51, 165, 114, 0.12);
+}
+
+.table-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 700;
+}
+
+.table-person i {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.health-metric-grid {
+  grid-template-columns: repeat(4, minmax(140px, 1fr));
+}
+
+.compact-metric-card {
+  box-shadow: none;
+  background: #f8faf9;
+}

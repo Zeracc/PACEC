@@ -3,9 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "scripts": {
-    "dev": "next dev --port 3100",
+    "dev": "bun --env-file=../../.env.juridico run next dev",
     "build": "next build",
-    "start": "next start --port 3100",
+    "start": "bun --env-file=../../.env.juridico run next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },

@@ -4,13 +4,28 @@ JURIDICO_DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_jurid
 # Prisma base migrations and shared repositories use DATABASE_URL.
 DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico
 JURIDICO_JWT_SECRET=SUBSTITUA_POR_UM_SEGREDO_ALEATORIO_DE_32_OU_MAIS_CARACTERES
-JURIDICO_WEB_ORIGIN=http://localhost:3100
+JURIDICO_WEB_ORIGIN=http://localhost:3102
+# PORT é lido nativamente pelo Next.js (apps/juridico-web/package.json) —
+# tem que bater com a porta em JURIDICO_WEB_ORIGIN acima.
+PORT=3102
 NEXT_PUBLIC_JURIDICO_API_URL=http://localhost:3101
 JURIDICO_API_PORT=3101
 COOKIE_SECURE=false
 # Ativação explícita da consulta real para homologação:
 JURIDICO_ENABLE_TJMG=true
 JURIDICO_HEADLESS=false
+# Ativa o EprocCollector (captcha resolvido via PaddleOCR) e o despacho
+# automático PJe->eproc para casos com tribunal='TJMG_AUTO'.
+JURIDICO_ENABLE_EPROC=false
+# Captcha do eproc reaproveita o MESMO container "ocr" do PACEC Contábil
+# (docker-compose.yml, `docker compose --profile ocr up -d ocr`) — não sobe
+# instância própria. Como o jurídico roda fora do docker-compose (turbo
+# dev), aponte pra porta publicada no host, não pro hostname "ocr" da rede
+# interna. O token precisa ser IDÊNTICO ao PADDLEOCR_API_TOKEN do .env da
+# raiz (é o mesmo container respondendo pros dois produtos).
+PADDLEOCR_API_URL=http://localhost:8088
+PADDLEOCR_API_TOKEN=SUBSTITUA_PELO_MESMO_TOKEN_DO_ENV_DA_RAIZ
+PADDLEOCR_TIMEOUT_MS=20000
 JURIDICO_ADMIN_EMAIL=admin@seu-escritorio.example
 JURIDICO_ADMIN_PASSWORD=SUBSTITUA_POR_SENHA_FORTE
 JURIDICO_OFFICE_NAME=Escritório de homologação jurídica
