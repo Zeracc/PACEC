@@ -12,6 +12,7 @@ type Case = {
   process_number: string;
   tribunal: string;
   created_at: string;
+  client_names: string | null;
 };
 type Delivery = {
   id: string;
@@ -330,7 +331,8 @@ export default function ProcessesPage() {
             <table>
               <thead>
                 <tr>
-                  <th>Nome</th>
+                  <th>Cliente</th>
+                  <th>Tipo</th>
                   <th>Número CNJ</th>
                   <th>Sistema</th>
                   <th>Cadastrado em</th>
@@ -340,6 +342,7 @@ export default function ProcessesPage() {
               <tbody>
                 {filteredCases.map((c) => (
                   <tr key={c.id}>
+                    <td>{c.client_names ?? '—'}</td>
                     <td>{c.title}</td>
                     <td>{c.process_number}</td>
                     <td>{tribunalLabels[c.tribunal] ?? c.tribunal}</td>
@@ -347,7 +350,10 @@ export default function ProcessesPage() {
                       {new Date(c.created_at).toLocaleDateString('pt-BR')}
                     </td>
                     <td>
-                      <Link className="table-link" href={`/processes/${c.id}`}>
+                      <Link
+                        className="secondary-button"
+                        href={`/processes/${c.id}`}
+                      >
                         Abrir
                       </Link>
                     </td>

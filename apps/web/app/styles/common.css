@@ -46,12 +46,16 @@
 .primary-button,
 .secondary-button,
 .danger-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 40px;
   padding: 9px 15px;
   border: 1px solid transparent;
   border-radius: 9px;
   cursor: pointer;
   font-weight: 650;
+  text-decoration: none;
 }
 
 .primary-button {
