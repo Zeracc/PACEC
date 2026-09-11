@@ -18,3 +18,5 @@ backups/
 *.log
 __pycache__/
 *.pyc
+debug-captcha/
+*.traineddata

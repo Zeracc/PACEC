@@ -54,6 +54,12 @@ beforeAll(async () => {
       'utf8',
     ),
   );
+  await db.exec(
+    await readFile(
+      new URL('../migrations/003_eproc_dispatch.sql', import.meta.url),
+      'utf8',
+    ),
+  );
   for (const id of [org, other])
     await db.query(
       'INSERT INTO "Organization"(id,name,slug,"updatedAt") VALUES($1,$2,$3,now())',

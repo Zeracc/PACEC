@@ -16,7 +16,7 @@ test('HTTP: webhook verifies secret/HMAC without Origin; session and CSRF remain
       DATABASE_URL: 'postgresql://unused:unused@127.0.0.1:1/unused',
       JURIDICO_JWT_SECRET: 'synthetic_jwt_secret_000000000000000',
       JURIDICO_API_PORT: String(port),
-      JURIDICO_WEB_ORIGIN: 'http://localhost:3100',
+      JURIDICO_WEB_ORIGIN: 'http://localhost:3102',
       JURIDICO_ENABLE_WHATSAPP: 'true',
       JURIDICO_ORGANIZATION_ID: '00000000-0000-4000-8000-000000000001',
       JURIDICO_UAZAPI_INSTANCE_ID: 'legal',

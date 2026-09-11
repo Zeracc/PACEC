@@ -33,10 +33,24 @@ export type JudicialDocument = {
   text: string;
 };
 
+// Sistema onde o processo tramita de verdade. As duas comarcas MG usam o
+// mesmo padrão de número CNJ independentemente do sistema — não dá pra
+// distinguir PJe de eproc só olhando o número (o TJMG migra comarcas pro
+// eproc gradualmente, e processos abertos antes da migração continuam no
+// PJe indefinidamente). Ver apps/juridico-worker/src/auto-collector.ts.
+export type JudicialTribunal = 'TJMG_1G' | 'TJMG_1G_EPROC';
+
+// Nível do processo (judicial.cases.tribunal), não do snapshot: 'TJMG_AUTO'
+// significa "não sabemos ainda qual sistema" — o worker tenta descobrir e
+// grava o resultado concreto de volta no caso na primeira consulta bem
+// sucedida. Um snapshot já coletado nunca é 'TJMG_AUTO': ele sempre reflete
+// o sistema que respondeu de verdade.
+export type JudicialCaseTribunal = JudicialTribunal | 'TJMG_AUTO';
+
 export type JudicialSnapshot = {
   caseId: string;
   organizationId: string;
-  tribunal: 'TJMG_1G';
+  tribunal: JudicialTribunal;
   processNumber: string;
   collectedAt: string;
   complete: boolean;
@@ -50,6 +64,13 @@ export interface JudicialCollector {
     signal: AbortSignal;
   }): Promise<Omit<JudicialSnapshot, 'caseId' | 'organizationId'>>;
 }
+
+// Código estável que um collector lança quando o tribunal responde
+// positivamente "esse processo não existe aqui" — nunca para falha técnica
+// (timeout, layout mudou, captcha não resolveu). É o único sinal que
+// autoriza tentar outro sistema; qualquer outro erro deve propagar como
+// falha de verdade, não como "deve ser o outro tribunal".
+export const JUDICIAL_PROCESS_NOT_FOUND = 'JUDICIAL_PROCESS_NOT_FOUND';
 
 // Grants must be loaded from trusted persistence using the authenticated scope.
 // A supplied CPF, CNJ number or a newly observed WhatsApp number is not a grant.

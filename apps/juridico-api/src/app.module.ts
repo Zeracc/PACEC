@@ -9,6 +9,25 @@ import {
   TokenService,
 } from '@pacec/auth';
 import {
+  AppointmentSchedulingService,
+  AppointmentsController,
+  AppointmentsService,
+  ConversationsController,
+  ConversationsService,
+  CrmSettingsController,
+  CrmSettingsService,
+  DashboardController,
+  DashboardService,
+  FollowUpsController,
+  FollowUpsService,
+  LeadsController,
+  LeadsService,
+  NotificationsController,
+  NotificationsService,
+  UsersController,
+  UsersService,
+} from '@pacec/crm';
+import {
   configureJudicialDatabase,
   JudicialStore,
 } from '@pacec/judicial-store';
@@ -16,9 +35,23 @@ import {
 import { JudicialController, StatusController } from './judicial.controller.js';
 import { JudicialWhatsAppController } from './whatsapp.controller.js';
 
+// The generic CRM (leads, conversations, agenda, funnel, follow-ups, alerts,
+// team and org settings) is shared with the accounting product via
+// @pacec/crm, the same way authentication is shared via @pacec/auth — see
+// docs/architecture/juridico.md. "Processos" and the service catalog stay
+// product-specific: judicial case tracking here, business-process/service
+// delivery in apps/api. Neither product imports the other's app internals.
 @Module({
   controllers: [
     AuthController,
+    AppointmentsController,
+    ConversationsController,
+    CrmSettingsController,
+    DashboardController,
+    FollowUpsController,
+    LeadsController,
+    NotificationsController,
+    UsersController,
     JudicialController,
     StatusController,
     JudicialWhatsAppController,
@@ -27,6 +60,15 @@ import { JudicialWhatsAppController } from './whatsapp.controller.js';
     AuthService,
     PasswordService,
     TokenService,
+    AppointmentSchedulingService,
+    AppointmentsService,
+    ConversationsService,
+    CrmSettingsService,
+    DashboardService,
+    FollowUpsService,
+    LeadsService,
+    NotificationsService,
+    UsersService,
     {
       provide: JudicialStore,
       useFactory: () => new JudicialStore(configureJudicialDatabase()),

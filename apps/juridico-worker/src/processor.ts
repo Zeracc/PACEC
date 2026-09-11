@@ -1,5 +1,15 @@
-import type { JudicialCollector } from '@pacec/judicial';
+import type { JudicialCaseTribunal, JudicialCollector } from '@pacec/judicial';
 import type { JudicialStore, QueryJob } from '@pacec/judicial-store';
+
+// Cada job carrega o tribunal do seu caso (incluindo 'TJMG_AUTO') — quem
+// monta o worker decide o que cada valor resolve pra (PJe direto, eproc
+// direto, ou o AutoJudicialCollector que tenta os dois). Uma função em vez
+// de um Record fixo permite lançar um erro claro pra um tribunal
+// desabilitado (ex. eproc sem JURIDICO_ENABLE_EPROC) em vez de exigir que
+// todo valor da union tenha sempre um collector pronto.
+export type CollectorResolver = (
+  tribunal: JudicialCaseTribunal,
+) => JudicialCollector;
 
 export class JudicialQueryProcessor {
   private current?: Promise<void>;
@@ -7,7 +17,7 @@ export class JudicialQueryProcessor {
   private stopped = false;
   constructor(
     private readonly store: JudicialStore,
-    private readonly collector: JudicialCollector,
+    private readonly resolveCollector: CollectorResolver,
   ) {}
   tick() {
     if (this.stopped) return Promise.resolve();
@@ -40,7 +50,8 @@ export class JudicialQueryProcessor {
         });
     }, 15_000);
     try {
-      const result = await this.collector.collect({
+      const collector = this.resolveCollector(job.tribunal);
+      const result = await collector.collect({
         processNumber: job.process_number,
         signal: controller.signal,
       });
@@ -80,8 +91,20 @@ export class JudicialQueryProcessor {
         'SNAPSHOT_SCOPE_MISMATCH',
       ].includes(code),
     );
+    // `code` acima é o vocabulário estável gravado em judicial.queries
+    // (só 5 valores possíveis) — colapsa qualquer erro que não seja um dos
+    // 3 especiais em 'COLLECTION_FAILED', perdendo a causa real. `rawMessage`
+    // preserva o que o collector realmente lançou (ex. 'EPROC_CAPTCHA_FAILED',
+    // 'INCOMPLETE_DOCUMENTS'), só pra diagnóstico via log — nunca usado pra
+    // decidir comportamento.
     console.error(
-      JSON.stringify({ event: 'judicial.query.failed', queryId: job.id, code }),
+      JSON.stringify({
+        event: 'judicial.query.failed',
+        queryId: job.id,
+        code,
+        rawMessage: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      }),
     );
   }
 }

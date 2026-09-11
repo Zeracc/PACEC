@@ -1,0 +1,67 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+
+import { api } from '../../../src/lib/api';
+
+type Notification = {
+  id: string;
+  type: string;
+  entityType: string;
+  entityId: string;
+  title: string;
+  readAt: string | null;
+  createdAt: string;
+};
+
+export default function NotificationsPage() {
+  const [items, setItems] = useState<Notification[]>([]);
+  const [error, setError] = useState('');
+
+  async function load() {
+    setItems(await api<Notification[]>('/notifications'));
+  }
+
+  useEffect(() => {
+    void load().catch((caught) =>
+      setError(caught instanceof Error ? caught.message : 'Falha ao carregar.'),
+    );
+  }, []);
+
+  async function markRead(id: string) {
+    await api(`/notifications/${id}/read`, { method: 'PATCH' });
+    await load();
+  }
+
+  return (
+    <>
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">Caixa de entrada</p>
+          <h1>Alertas</h1>
+          <p>Atribuições e oportunidades que aguardam uma ação.</p>
+        </div>
+      </header>
+      {error && <p className="form-error">{error}</p>}
+      <section className="panel notification-list">
+        {items.map((item) => (
+          <button
+            className={item.readAt ? 'notification read' : 'notification'}
+            key={item.id}
+            onClick={() => void markRead(item.id)}
+          >
+            <i />
+            <span>
+              <strong>{item.title}</strong>
+              <small>
+                {item.type.replaceAll('_', ' ')} ·{' '}
+                {new Date(item.createdAt).toLocaleString('pt-BR')}
+              </small>
+            </span>
+          </button>
+        ))}
+        {!items.length && <div className="empty-state">Nenhum alerta.</div>}
+      </section>
+    </>
+  );
+}
