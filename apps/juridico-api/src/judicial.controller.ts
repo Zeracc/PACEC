@@ -157,7 +157,7 @@ export class JudicialController {
   @Post('cases/import')
   @ApiOperation({
     summary:
-      'Importa processos em lote via CSV (2 colunas: número CNJ, título). Não vincula contato — o processo fica pra autorizar acesso depois, um por um ou pela tela de Leads.',
+      'Importa processos em lote via CSV (4 colunas: número CNJ, título, nome do cliente, WhatsApp do cliente). Cada linha já nasce com o acesso do cliente aprovado, mesma regra do cadastro avulso.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -172,7 +172,7 @@ export class JudicialController {
       limits: { fileSize: 2 * 1024 * 1024, files: 1 },
     }),
   )
-  importCases(
+  async importCases(
     @CurrentUser() user: AuthenticatedUser,
     @UploadedFile() file?: UploadedCsv,
   ) {
@@ -181,10 +181,58 @@ export class JudicialController {
     const rows = parseCasesCsv(file.buffer.toString('utf8'));
     if (!rows.length) {
       throw new BadRequestException(
-        'Nenhuma linha válida encontrada no arquivo (esperado: número CNJ, título por linha).',
+        'Nenhuma linha válida encontrada no arquivo (esperado: número CNJ, título, nome do cliente, WhatsApp do cliente por linha).',
       );
     }
-    return this.store.importCases(user.organizationId, user.id, rows);
+    // Assim como no cadastro avulso: sem cliente vinculado o processo não
+    // serve pra nada, então nome + telefone são resolvidos linha a linha
+    // ANTES de tentar criar o processo (upsert do contato, igual ao
+    // endpoint POST /judicial/contacts) — uma linha com cliente incompleto
+    // ou telefone inválido falha isolada, sem derrubar as outras.
+    const repositories = createRepositories(getPrismaClient());
+    const resolved: { number: string; title: string; contactId: string }[] = [];
+    const failed: { number: string; title: string; reason: string }[] = [];
+    for (const row of rows) {
+      if (!row.clientName || row.clientName.length < 2) {
+        failed.push({
+          number: row.number,
+          title: row.title,
+          reason: 'CLIENTE_INCOMPLETO',
+        });
+        continue;
+      }
+      if (!/^\+[1-9]\d{9,14}$/.test(row.clientPhone)) {
+        failed.push({
+          number: row.number,
+          title: row.title,
+          reason: 'TELEFONE_INVALIDO',
+        });
+        continue;
+      }
+      try {
+        const contact = await repositories.contacts.upsert(
+          { organizationId: user.organizationId },
+          { name: row.clientName, phone: row.clientPhone },
+        );
+        resolved.push({
+          number: row.number,
+          title: row.title,
+          contactId: contact.id,
+        });
+      } catch {
+        failed.push({
+          number: row.number,
+          title: row.title,
+          reason: 'ERRO_INESPERADO',
+        });
+      }
+    }
+    const result = await this.store.importCases(
+      user.organizationId,
+      user.id,
+      resolved,
+    );
+    return { created: result.created, failed: [...failed, ...result.failed] };
   }
   @Get('cases/:id/grants')
   @ApiOperation({ summary: 'Lista autorizações do processo' })
