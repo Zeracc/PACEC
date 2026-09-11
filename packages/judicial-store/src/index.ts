@@ -266,6 +266,45 @@ export class JudicialStore {
       await this.audit(db, org, actor, 'GRANT_REVOKED', grantId);
     });
   }
+  // Troca do contato autorizado de um processo (ex.: cliente mudou de
+  // WhatsApp) — revoga o grant atual e aprova um novo, no lugar de editar
+  // o telefone do contato "por baixo": o telefone verificado fica
+  // congelado no grant no momento da aprovação (ver activeGrant/request),
+  // então editar o Contact em si deixaria o grant existente inerte sem
+  // nenhum registro explícito de troca. Revogar+aprovar de novo preserva a
+  // auditoria (quem revogou, quem aprovou o número novo, quando) — a
+  // mesma trilha que já existe pra qualquer outra mudança de acesso.
+  async replaceGrant(
+    org: string,
+    actor: string,
+    grantId: string,
+    newContactId: string,
+  ) {
+    return this.transaction(async (db) => {
+      const current = await db.query(
+        'SELECT case_id FROM judicial.grants WHERE organization_id=$1 AND id=$2 AND revoked_at IS NULL FOR UPDATE',
+        [org, grantId],
+      );
+      if (!current.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
+      await db.query(
+        'UPDATE judicial.grants SET revoked_at=now() WHERE organization_id=$1 AND id=$2',
+        [org, grantId],
+      );
+      await db.query(
+        "UPDATE judicial.queries SET status='CANCELED',error_code='ACCESS_REVOKED' WHERE organization_id=$1 AND grant_id=$2 AND status IN ('PENDING','PROCESSING')",
+        [org, grantId],
+      );
+      await this.audit(db, org, actor, 'GRANT_REVOKED', grantId);
+      const newId = randomUUID();
+      const created = await db.query(
+        'INSERT INTO judicial.grants(id,organization_id,case_id,contact_id,verified_phone,approved_by) SELECT $1,$2,$3,c.id,c.phone,$4 FROM "Contact" c WHERE c."organizationId"=$2 AND c.id=$5 AND c."optedOutAt" IS NULL RETURNING *',
+        [newId, org, current.rows[0].case_id, actor, newContactId],
+      );
+      if (!created.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
+      await this.audit(db, org, actor, 'GRANT_APPROVED', newId);
+      return created.rows[0];
+    });
+  }
   private async activeGrant(db: Db, org: string, grantId: string) {
     return (
       await db.query(

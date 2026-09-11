@@ -291,6 +291,50 @@ export class JudicialController {
     writer(user);
     return this.store.revoke(user.organizationId, user.id, id);
   }
+
+  @Post('grants/:id/replace')
+  @ApiOperation({
+    summary:
+      'Troca o número autorizado de um processo (ex.: cliente mudou de WhatsApp): revoga o acesso atual e aprova o novo, mesma exigência de verificação do cadastro inicial',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['name', 'phone', 'identityVerified'],
+      properties: {
+        name: { type: 'string' },
+        phone: { type: 'string' },
+        identityVerified: { type: 'boolean', enum: [true] },
+      },
+    },
+  })
+  async replaceGrant(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    writer(user);
+    const input = parse(
+      z
+        .object({
+          name: z.string().trim().min(2).max(120),
+          phone: z.string().regex(/^\+[1-9]\d{9,14}$/),
+          identityVerified: z.literal(true),
+        })
+        .strict(),
+      body,
+    );
+    const contact = await createRepositories(getPrismaClient()).contacts.upsert(
+      { organizationId: user.organizationId },
+      { name: input.name, phone: input.phone },
+    );
+    return this.store.replaceGrant(
+      user.organizationId,
+      user.id,
+      id,
+      contact.id,
+    );
+  }
   @Post('queries')
   @ApiOperation({
     summary: 'Solicita consulta assíncrona para uma autorização vigente',
