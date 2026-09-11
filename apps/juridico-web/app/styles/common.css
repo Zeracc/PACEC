@@ -565,6 +565,10 @@ tbody tr:hover {
    monoespaçado que estourava a largura da tela. O "papel" fica sempre
    claro mesmo no tema escuro, igual a um PDF/Word de verdade — não
    acompanha o tema do app. */
+/* Movimentação vira <details>/<summary> — um processo real acumula
+   dezenas delas, então cada uma fecha por padrão mostrando só data +
+   prévia, e o advogado abre uma por uma o que interessa em vez de rolar
+   um parágrafo corrido atrás do outro. */
 .judicial-movement {
   padding: 10px 0;
   border-top: 1px solid var(--line);
@@ -574,17 +578,28 @@ tbody tr:hover {
   border-top: 0;
 }
 
+.judicial-movement summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  cursor: pointer;
+}
+
 .judicial-movement-date {
-  display: block;
+  flex: 0 0 auto;
   color: var(--muted);
   font-size: 12px;
   font-weight: 650;
+  white-space: nowrap;
 }
 
-.judicial-movement p {
-  margin: 4px 0 0;
-  overflow-wrap: break-word;
-  line-height: 1.6;
+.judicial-movement-preview {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .judicial-document {

@@ -1,31 +1,4 @@
 /* Dashboard analytics layout */
-.theme-toggle {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  margin-left: auto;
-  flex: 0 0 34px;
-  place-items: center;
-  border: 1px solid rgba(223, 241, 239, 0.16);
-  border-radius: 10px;
-  color: #f4d39b;
-  background: rgba(255, 255, 255, 0.07);
-  cursor: pointer;
-  font-size: 16px;
-  transition:
-    background 150ms ease,
-    transform 150ms ease;
-}
-
-.theme-toggle:hover {
-  background: rgba(255, 255, 255, 0.14);
-  transform: translateY(-1px);
-}
-
-.theme-toggle-mobile {
-  display: none;
-}
-
 .dashboard-page {
   display: grid;
   gap: 20px;

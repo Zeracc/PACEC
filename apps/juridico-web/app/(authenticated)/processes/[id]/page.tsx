@@ -567,10 +567,19 @@ export default function ProcessDetailPage() {
                 <p className="muted">Nenhuma movimentação coletada.</p>
               )}
               {latest.snapshot.movements.map((m, i) => (
-                <div className="judicial-movement" key={i}>
-                  <span className="judicial-movement-date">{m.occurredAt}</span>
-                  <p>{m.description}</p>
-                </div>
+                <details className="judicial-movement" key={i}>
+                  <summary>
+                    <span className="judicial-movement-date">
+                      {m.occurredAt}
+                    </span>
+                    <span className="judicial-movement-preview">
+                      {m.description.length > 90
+                        ? `${m.description.slice(0, 90)}…`
+                        : m.description}
+                    </span>
+                  </summary>
+                  <div className="judicial-document-text">{m.description}</div>
+                </details>
               ))}
               <h3 className="section-gap">Documentos</h3>
               {!latest.snapshot.documents.length && (

@@ -21,8 +21,6 @@
 }
 
 .sidebar .brand-mark {
-  color: var(--brand-dark);
-  background: linear-gradient(145deg, #f8d59d, #e6a34b);
   box-shadow: 0 7px 18px rgba(0, 0, 0, 0.2);
 }
 
