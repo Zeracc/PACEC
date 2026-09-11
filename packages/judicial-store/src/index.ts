@@ -64,7 +64,17 @@ export class JudicialStore {
   async listCases(org: string) {
     return (
       await this.pool.query(
-        'SELECT c.*, u.name AS lawyer_name FROM judicial.cases c LEFT JOIN "User" u ON u.id=c.assigned_lawyer_id WHERE c.organization_id=$1 ORDER BY c.created_at DESC',
+        // client_names agrega os contatos com acesso ativo (grant não
+        // revogado) — um processo pode ter mais de um autorizado (ex. co
+        // partes), então a coluna "Cliente" da lista mostra todos.
+        'SELECT c.*, u.name AS lawyer_name, clients.client_names FROM judicial.cases c ' +
+          'LEFT JOIN "User" u ON u.id=c.assigned_lawyer_id ' +
+          'LEFT JOIN LATERAL (' +
+          "SELECT string_agg(DISTINCT ct.name, ', ' ORDER BY ct.name) AS client_names " +
+          'FROM judicial.grants g JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id ' +
+          'WHERE g.case_id=c.id AND g.organization_id=c.organization_id AND g.revoked_at IS NULL' +
+          ') clients ON true ' +
+          'WHERE c.organization_id=$1 ORDER BY c.created_at DESC',
         [org],
       )
     ).rows;
