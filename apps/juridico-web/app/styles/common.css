@@ -403,6 +403,10 @@ tbody tr:hover {
   margin-top: 18px;
 }
 
+.section-gap-lg {
+  margin-top: 32px;
+}
+
 .panel-heading {
   align-items: flex-start;
   display: flex;
@@ -566,23 +570,22 @@ tbody tr:hover {
    claro mesmo no tema escuro, igual a um PDF/Word de verdade — não
    acompanha o tema do app. */
 /* Cada consulta (data/hora + status) e a "última coleta completa" viram
-   um card, no mesmo padrão visual dos cards de contato autorizado — em
-   vez de um parágrafo corrido com tudo separado por "·". */
+   um card pequeno — só a largura que o conteúdo pede (inline-flex), não
+   a largura inteira do painel pra mostrar duas informações curtas. */
 .judicial-info-cards {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .judicial-info-card {
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 14px;
+  padding: 10px 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--canvas);
+  font-size: 13px;
 }
 
 .judicial-info-card-meta {
@@ -692,20 +695,28 @@ tbody tr:hover {
   border-top: 1px solid var(--line);
 }
 
-.judicial-collapsible-body .table-wrap {
-  border-radius: 10px;
+/* Nada de tabela com cabeçalho/grade aqui dentro — só a linha vertical à
+   esquerda marcando "isto pertence ao bloco que abre e fecha", com
+   data + descrição soltas ao lado, sem caixa nenhuma por trás. */
+.judicial-movement-list {
+  border-left: 2px solid var(--line);
+  padding-left: 16px;
 }
 
-.judicial-movement-date-cell {
+.judicial-movement + .judicial-movement {
+  margin-top: 12px;
+}
+
+.judicial-movement-date {
+  display: block;
   color: var(--muted);
+  font-size: 12px;
   font-weight: 650;
-  white-space: nowrap;
 }
 
-.judicial-movement-description-cell {
+.judicial-movement p {
+  margin: 4px 0 0;
   overflow-wrap: break-word;
-  width: 100%;
-  white-space: normal;
   line-height: 1.6;
 }
 
