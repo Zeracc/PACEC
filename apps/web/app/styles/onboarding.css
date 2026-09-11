@@ -101,7 +101,7 @@
   padding: 16px 18px;
   border-left: 4px solid var(--brand);
   border-radius: 10px;
-  color: #184c3b;
+  color: #184c4b;
   background: var(--brand-soft);
 }
 .partner-flow-note span,
@@ -194,7 +194,7 @@
 .document-upload {
   min-height: 138px;
   padding: 18px;
-  border: 1.5px dashed #a9bbb3;
+  border: 1.5px dashed #a9bbb8;
   border-radius: 12px;
   place-content: center;
   text-align: center;
@@ -238,7 +238,7 @@
   margin-bottom: 0;
 }
 .success-feedback {
-  color: #185c45;
+  color: #185c59;
   background: var(--brand-soft);
 }
 .review-list {

@@ -1,13 +1,13 @@
 /* Dark theme */
 html[data-theme='dark'] {
-  --ink: #e7efeb;
+  --ink: #e7efed;
   --muted: #91a19b;
-  --line: #293833;
-  --surface: #16211e;
-  --canvas: #0d1512;
-  --brand: #43a77f;
-  --brand-dark: #a2d8c3;
-  --brand-soft: #1b382f;
+  --line: #293837;
+  --surface: #162121;
+  --canvas: #0d1514;
+  --brand: #43a79d;
+  --brand-dark: #a2d8d3;
+  --brand-soft: #1b3838;
   --danger: #e06a6a;
   --shadow: 0 14px 38px rgba(0, 0, 0, 0.2);
   --shadow-hover: 0 18px 44px rgba(0, 0, 0, 0.3);
@@ -22,17 +22,17 @@ html[data-theme='dark'] .sidebar {
   background:
     radial-gradient(
       circle at 20% 0%,
-      rgba(61, 153, 120, 0.12),
+      rgba(61, 153, 148, 0.12),
       transparent 34%
     ),
-    linear-gradient(180deg, #0d2b23, #071d18);
+    linear-gradient(180deg, #0d2a2b, #071b1d);
 }
 
 html[data-theme='dark'] .workspace {
   background:
     radial-gradient(
       circle at 92% 3%,
-      rgba(67, 167, 127, 0.055),
+      rgba(67, 167, 157, 0.055),
       transparent 25%
     ),
     var(--canvas);
@@ -49,7 +49,7 @@ html[data-theme='dark'] textarea,
 html[data-theme='dark'] .secondary-button {
   border-color: var(--line);
   color: var(--ink);
-  background: #192622;
+  background: #192626;
 }
 
 html[data-theme='dark'] input::placeholder,
@@ -69,7 +69,7 @@ html[data-theme='dark'] .dashboard-kpi.kpi-purple {
 }
 
 html[data-theme='dark'] .dashboard-kpi.kpi-green {
-  --kpi-soft: rgba(47, 156, 109, 0.12);
+  --kpi-soft: rgba(47, 156, 142, 0.12);
 }
 
 html[data-theme='dark'] .dashboard-kpi.kpi-orange {
@@ -90,7 +90,7 @@ html[data-theme='dark'] .analytics-icon-orange {
 }
 
 html[data-theme='dark'] .analytics-icon-green {
-  background: rgba(47, 156, 109, 0.14);
+  background: rgba(47, 156, 142, 0.14);
 }
 
 html[data-theme='dark'] .analytics-icon-red {
@@ -114,27 +114,27 @@ html[data-theme='dark'] .table-wrap {
 
 html[data-theme='dark'] .conversation-item:hover,
 html[data-theme='dark'] .conversation-item.selected {
-  background: #1a332b;
+  background: #1a3333;
 }
 
 html[data-theme='dark'] .search-field input,
 html[data-theme='dark'] .composer-field textarea,
 html[data-theme='dark'] .messages,
 html[data-theme='dark'] .compact-metric-card {
-  background-color: #111b18;
+  background-color: #111b1b;
 }
 
 html[data-theme='dark'] .messages {
-  background-image: radial-gradient(#263a33 0.7px, transparent 0.7px);
+  background-image: radial-gradient(#263a39 0.7px, transparent 0.7px);
 }
 
 html[data-theme='dark'] .message {
   color: var(--ink);
-  background: #202d29;
+  background: #202d2d;
 }
 
 html[data-theme='dark'] .message.outbound {
-  background: linear-gradient(145deg, #1b3b31, #1d4436);
+  background: linear-gradient(145deg, #1b3b3b, #1d4442);
 }
 
 html[data-theme='dark'] .lead-sidebar,
@@ -143,7 +143,7 @@ html[data-theme='dark'] .chat-header {
 }
 
 html[data-theme='dark'] .kanban-column {
-  background: #111c19;
+  background: #111c1c;
 }
 
 html[data-theme='dark'] th,
@@ -156,7 +156,7 @@ html[data-theme='dark'] .ocr-technical-summary > div,
 html[data-theme='dark'] .ocr-fields-summary > div,
 html[data-theme='dark'] .onboarding-ocr-summary {
   color: var(--ink);
-  background: #192622;
+  background: #192626;
 }
 
 html[data-theme='dark'] .checklist-approved,
@@ -164,17 +164,17 @@ html[data-theme='dark'] .checklist-under-review,
 html[data-theme='dark'] .checklist-received,
 html[data-theme='dark'] .checklist-rejected,
 html[data-theme='dark'] .onboarding-document-rejection {
-  background: #192622;
+  background: #192626;
 }
 
 html[data-theme='dark'] tbody tr:hover {
-  background: #1a2824;
+  background: #1a2828;
 }
 
 html[data-theme='dark'] .stage-tag,
 html[data-theme='dark'] .status-tag.status-success {
-  color: #83cfaf;
-  background: #1a3b30;
+  color: #83cfc6;
+  background: #1a3b3a;
 }
 
 html[data-theme='dark'] .status-tag.status-warning {
@@ -197,8 +197,8 @@ html[data-theme='dark'] .status-tag.status-info {
 html[data-theme='dark'] .target-pill,
 html[data-theme='dark'] .health-indicator,
 html[data-theme='dark'] .live-status {
-  color: #83cfaf;
-  background: #19392e;
+  color: #83cfc6;
+  background: #193938;
 }
 
 html[data-theme='dark'] .login-panel,
