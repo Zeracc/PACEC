@@ -130,6 +130,9 @@ export class UserRepository {
       name?: string;
       role?: 'OWNER' | 'ADMIN' | 'MANAGER' | 'AGENT' | 'VIEWER';
       isActive?: boolean;
+      // WhatsApp pessoal, opcional — hoje só usado pra alertas internos de
+      // processo jurídico (ver packages/judicial-store), nada de auth.
+      phone?: string | null;
     },
   ) {
     return this.client.user.updateMany({

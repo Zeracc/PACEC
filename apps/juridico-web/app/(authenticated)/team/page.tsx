@@ -19,6 +19,17 @@ export default function TeamPage() {
     );
   }, []);
 
+  async function savePhone(id: string, phone: string) {
+    try {
+      await api(`/users/${id}`, { method: 'PATCH', ...jsonBody({ phone }) });
+      await load();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : 'Falha ao atualizar.',
+      );
+    }
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -60,6 +71,7 @@ export default function TeamPage() {
                   <th>Nome</th>
                   <th>E-mail</th>
                   <th>Papel</th>
+                  <th>WhatsApp (alertas internos)</th>
                 </tr>
               </thead>
               <tbody>
@@ -69,6 +81,18 @@ export default function TeamPage() {
                     <td>{user.email}</td>
                     <td>
                       <span className="badge">{user.role}</span>
+                    </td>
+                    <td>
+                      <input
+                        defaultValue={user.phone ?? ''}
+                        onBlur={(event) => {
+                          const value = event.target.value.trim();
+                          if (value !== (user.phone ?? ''))
+                            void savePhone(user.id, value);
+                        }}
+                        placeholder="+5531999999999"
+                        type="tel"
+                      />
                     </td>
                   </tr>
                 ))}

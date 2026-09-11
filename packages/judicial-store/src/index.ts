@@ -64,10 +64,34 @@ export class JudicialStore {
   async listCases(org: string) {
     return (
       await this.pool.query(
-        'SELECT * FROM judicial.cases WHERE organization_id=$1 ORDER BY created_at DESC',
+        'SELECT c.*, u.name AS lawyer_name FROM judicial.cases c LEFT JOIN "User" u ON u.id=c.assigned_lawyer_id WHERE c.organization_id=$1 ORDER BY c.created_at DESC',
         [org],
       )
     ).rows;
+  }
+  // null desvincula — o processo continua existindo sem responsável (ex.
+  // advogado saiu do escritório), nunca é obrigatório ter um.
+  async assignLawyer(
+    org: string,
+    actor: string,
+    caseId: string,
+    lawyerId: string | null,
+  ) {
+    return this.transaction(async (db) => {
+      const result = await db.query(
+        'UPDATE judicial.cases SET assigned_lawyer_id=$3 WHERE organization_id=$1 AND id=$2 RETURNING *',
+        [org, caseId, lawyerId],
+      );
+      if (!result.rowCount) throw new Error('JUDICIAL_CASE_NOT_FOUND');
+      await this.audit(
+        db,
+        org,
+        actor,
+        lawyerId ? 'LAWYER_ASSIGNED' : 'LAWYER_UNASSIGNED',
+        caseId,
+      );
+      return result.rows[0];
+    });
   }
   async listContacts(org: string) {
     return (
@@ -147,6 +171,49 @@ export class JudicialStore {
       }
     }
     return { created, failed };
+  }
+  // Alertas de urgência (prazo, pendência, retorno) são sinalizados
+  // manualmente pelo escritório — não existe fonte estruturada de prazo
+  // processual nos snapshots do tribunal hoje pra detectar isso sozinho.
+  // A notificação (Notification genérica do CRM) e o envio por WhatsApp ao
+  // advogado responsável são orquestrados no controller, que já tem acesso
+  // ao Prisma/WhatsApp — este método só grava o alerta em si.
+  async createAlert(
+    org: string,
+    actor: string,
+    caseId: string,
+    category: string,
+    content: string,
+    dueAt: string | null,
+  ) {
+    return this.transaction(async (db) => {
+      const id = randomUUID();
+      const result = await db.query(
+        'INSERT INTO judicial.case_alerts(id,organization_id,case_id,category,content,due_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+        [id, org, caseId, category, content, dueAt, actor],
+      );
+      await this.audit(db, org, actor, 'CASE_ALERT_CREATED', id);
+      return result.rows[0];
+    });
+  }
+  async listAlerts(org: string, caseId: string) {
+    return (
+      await this.pool.query(
+        'SELECT * FROM judicial.case_alerts WHERE organization_id=$1 AND case_id=$2 ORDER BY resolved_at IS NOT NULL, created_at DESC',
+        [org, caseId],
+      )
+    ).rows;
+  }
+  async resolveAlert(org: string, actor: string, alertId: string) {
+    return this.transaction(async (db) => {
+      const result = await db.query(
+        'UPDATE judicial.case_alerts SET resolved_at=now() WHERE organization_id=$1 AND id=$2 AND resolved_at IS NULL RETURNING *',
+        [org, alertId],
+      );
+      if (!result.rowCount) throw new Error('JUDICIAL_ALERT_NOT_FOUND');
+      await this.audit(db, org, actor, 'CASE_ALERT_RESOLVED', alertId);
+      return result.rows[0];
+    });
   }
   async listGrants(org: string, caseId: string) {
     return (

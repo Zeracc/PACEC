@@ -12,6 +12,8 @@ type Case = {
   title: string;
   process_number: string;
   tribunal: string;
+  assigned_lawyer_id: string | null;
+  lawyer_name: string | null;
 };
 type Contact = { id: string; name: string; phone: string };
 type Grant = {
@@ -34,11 +36,26 @@ type Latest = {
   };
   comparison: { baseline: boolean; changed: boolean };
 } | null;
+type Lawyer = { id: string; name: string; role: string };
+type Alert = {
+  id: string;
+  category: string;
+  content: string;
+  due_at: string | null;
+  resolved_at: string | null;
+  created_at: string;
+};
 
 const tribunalLabels: Record<string, string> = {
   TJMG_1G: 'PJe',
   TJMG_1G_EPROC: 'Eproc',
   TJMG_AUTO: 'Detectando automaticamente (PJe → eproc)',
+};
+const alertCategoryLabels: Record<string, string> = {
+  PRAZO: 'Prazo processual',
+  PENDENCIA: 'Pendência',
+  RETORNO: 'Aguardando retorno',
+  OUTRO: 'Outro',
 };
 
 // Detalhe de um processo: contatos autorizados, histórico de consultas e o
@@ -58,20 +75,27 @@ export default function ProcessDetailPage() {
   const [queries, setQueries] = useState<Query[]>([]);
   const [latest, setLatest] = useState<Latest>(null);
   const [showNewContact, setShowNewContact] = useState(false);
+  const [lawyers, setLawyers] = useState<Lawyer[]>([]);
+  const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [showNewAlert, setShowNewAlert] = useState(false);
 
   async function load() {
-    const [cases, people, g, q, l] = await Promise.all([
+    const [cases, people, g, q, l, users, a] = await Promise.all([
       api<Case[]>('/judicial/cases'),
       api<Contact[]>('/judicial/contacts'),
       api<Grant[]>(`/judicial/cases/${caseId}/grants`),
       api<Query[]>(`/judicial/cases/${caseId}/queries`),
       api<Latest>(`/judicial/cases/${caseId}/latest`),
+      api<Lawyer[]>('/users').catch(() => []),
+      api<Alert[]>(`/judicial/cases/${caseId}/alerts`),
     ]);
     setCaseInfo(cases.find((c) => c.id === caseId) ?? null);
     setContacts(people);
     setGrants(g);
     setQueries(q);
     setLatest(l);
+    setLawyers(users.filter((u) => u.role !== 'VIEWER'));
+    setAlerts(a);
   }
   async function action(fn: () => Promise<void>) {
     setBusy(true);
@@ -106,6 +130,31 @@ export default function ProcessDetailPage() {
             </p>
           )}
         </div>
+        {caseInfo && (
+          <label>
+            Advogado responsável
+            <select
+              disabled={busy}
+              onChange={(e) =>
+                void action(async () => {
+                  await api(`/judicial/cases/${caseId}/lawyer`, {
+                    method: 'POST',
+                    body: JSON.stringify({ userId: e.target.value || null }),
+                  });
+                  await load();
+                })
+              }
+              value={caseInfo.assigned_lawyer_id ?? ''}
+            >
+              <option value="">Sem responsável</option>
+              {lawyers.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </header>
       {error && (
         <p role="alert" className="form-error section-gap">
@@ -117,6 +166,108 @@ export default function ProcessDetailPage() {
           {notice}
         </p>
       )}
+      <section className="panel section-gap">
+        <div className="panel-heading">
+          <div>
+            <h2>Alertas de urgência</h2>
+            <p className="muted">
+              Prazo, pendência ou retorno pendente — aparece em Alertas pro
+              advogado responsável e, se ele tiver WhatsApp cadastrado, chega
+              por lá também.
+            </p>
+          </div>
+          <button
+            className="secondary-button"
+            onClick={() => setShowNewAlert((current) => !current)}
+          >
+            {showNewAlert ? 'Fechar' : '+ Novo alerta'}
+          </button>
+        </div>
+        {showNewAlert && (
+          <form
+            className="section-gap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const f = new FormData(form);
+              const dueAtRaw = f.get('dueAt');
+              void action(async () => {
+                await api(`/judicial/cases/${caseId}/alerts`, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    category: f.get('category'),
+                    content: f.get('content'),
+                    dueAt:
+                      dueAtRaw && String(dueAtRaw)
+                        ? new Date(String(dueAtRaw)).toISOString()
+                        : undefined,
+                  }),
+                });
+                form.reset();
+                setShowNewAlert(false);
+                await load();
+                setNotice(
+                  caseInfo?.assigned_lawyer_id
+                    ? 'Alerta registrado e advogado responsável notificado.'
+                    : 'Alerta registrado. Sem advogado responsável vinculado, ninguém foi notificado — só fica visível aqui.',
+                );
+              });
+            }}
+          >
+            <label>
+              Categoria
+              <select name="category" required>
+                {Object.entries(alertCategoryLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Descrição
+              <textarea name="content" required maxLength={1000} rows={3} />
+            </label>
+            <label>
+              Vencimento (opcional)
+              <input name="dueAt" type="date" />
+            </label>
+            <button disabled={busy}>Registrar alerta</button>
+          </form>
+        )}
+        {!alerts.length && (
+          <p className="muted section-gap">Nenhum alerta registrado.</p>
+        )}
+        {alerts.map((a) => (
+          <div className="dead-letter" key={a.id}>
+            <span>
+              <strong>{alertCategoryLabels[a.category] ?? a.category}</strong>
+              {' · '}
+              {a.content}
+              {a.due_at &&
+                ` · vence ${new Date(a.due_at).toLocaleDateString('pt-BR')}`}
+              {a.resolved_at ? ' · Resolvido' : ''}
+            </span>
+            {!a.resolved_at && (
+              <button
+                className="secondary-button"
+                disabled={busy}
+                onClick={() =>
+                  void action(async () => {
+                    await api(`/judicial/alerts/${a.id}/resolve`, {
+                      method: 'POST',
+                      body: '{}',
+                    });
+                    await load();
+                  })
+                }
+              >
+                Marcar resolvido
+              </button>
+            )}
+          </div>
+        ))}
+      </section>
       <section className="panel section-gap">
         <div className="panel-heading">
           <div>

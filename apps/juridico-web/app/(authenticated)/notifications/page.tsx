@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../../src/lib/api';
@@ -45,20 +46,29 @@ export default function NotificationsPage() {
       {error && <p className="form-error">{error}</p>}
       <section className="panel notification-list">
         {items.map((item) => (
-          <button
+          <div
             className={item.readAt ? 'notification read' : 'notification'}
             key={item.id}
-            onClick={() => void markRead(item.id)}
           >
-            <i />
-            <span>
-              <strong>{item.title}</strong>
-              <small>
-                {item.type.replaceAll('_', ' ')} ·{' '}
-                {new Date(item.createdAt).toLocaleString('pt-BR')}
-              </small>
-            </span>
-          </button>
+            <button onClick={() => void markRead(item.id)}>
+              <i />
+              <span>
+                <strong>{item.title}</strong>
+                <small>
+                  {item.type.replaceAll('_', ' ')} ·{' '}
+                  {new Date(item.createdAt).toLocaleString('pt-BR')}
+                </small>
+              </span>
+            </button>
+            {item.entityType === 'JUDICIAL_CASE' && (
+              <Link
+                className="secondary-button"
+                href={`/processes/${item.entityId}`}
+              >
+                Ver processo
+              </Link>
+            )}
+          </div>
         ))}
         {!items.length && <div className="empty-state">Nenhum alerta.</div>}
       </section>
