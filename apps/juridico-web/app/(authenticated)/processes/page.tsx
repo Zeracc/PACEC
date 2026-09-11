@@ -37,6 +37,8 @@ const tribunalLabels: Record<string, string> = {
 };
 const importFailureLabels: Record<string, string> = {
   FORMATO_INVALIDO: 'Número fora do formato CNJ',
+  CLIENTE_INCOMPLETO: 'Nome do cliente ausente ou muito curto',
+  TELEFONE_INVALIDO: 'WhatsApp do cliente fora do formato (+DDI DDD número)',
   JA_CADASTRADO: 'Já cadastrado',
   ERRO_INESPERADO: 'Erro inesperado',
 };
@@ -50,8 +52,9 @@ const importFailureLabels: Record<string, string> = {
 // existe mais o caminho de cadastrar só o número e deixar pra depois.
 // Já é um lead do CRM? É mais rápido pela tela de Leads (ação "Cadastrar
 // processo" por linha), que reaproveita o contato existente sem pedir os
-// dados de novo. A importação em lote por CSV é a única exceção: ela não
-// vincula contato — ver aviso no próprio formulário de importação.
+// dados de novo. A importação em lote por CSV segue a mesma regra: nome e
+// WhatsApp do cliente são colunas obrigatórias, cada linha já sai com o
+// acesso aprovado (ver formulário de importação abaixo).
 export default function ProcessesPage() {
   useCurrentUser();
   const [busy, setBusy] = useState(false);
@@ -263,7 +266,8 @@ export default function ProcessesPage() {
             }}
           >
             <label>
-              Arquivo CSV (2 colunas: número CNJ, título — com ou sem cabeçalho)
+              Arquivo CSV (4 colunas: número CNJ, título, nome do cliente,
+              WhatsApp do cliente — com ou sem cabeçalho)
               <input
                 ref={fileInputRef}
                 type="file"
@@ -272,8 +276,11 @@ export default function ProcessesPage() {
               />
             </label>
             <p className="muted">
-              Exportado do Excel/Planilhas Google como CSV. Outros formatos
-              (ex.: .xlsx nativo) podem ser adicionados depois, se fizer falta.
+              Cada linha já nasce com o acesso do cliente aprovado, igual ao
+              cadastro avulso — linha sem nome/WhatsApp válidos falha isolada e
+              aparece na lista abaixo, sem travar as outras. Exportado do
+              Excel/Planilhas Google como CSV. Outros formatos (ex.: .xlsx
+              nativo) podem ser adicionados depois, se fizer falta.
             </p>
             <button disabled={busy}>Importar</button>
             {importResult && importResult.failed.length > 0 && (

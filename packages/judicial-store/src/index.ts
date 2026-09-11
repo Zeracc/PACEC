@@ -146,26 +146,44 @@ export class JudicialStore {
   // independente: uma linha com número duplicado ou inválida não derruba
   // as outras — reporta separado em `failed` pra quem chamou decidir o que
   // fazer (mostrar na tela, deixar corrigir e reenviar só as que falharam).
+  // O contato já vem resolvido (criado/reaproveitado via upsert) por quem
+  // chamou — este método não tem acesso ao Prisma, só ao pool cru do
+  // schema judicial — e cada linha nasce com o acesso desse contato já
+  // aprovado, mesma regra do cadastro avulso (ver JudicialController).
   async importCases(
     org: string,
     actor: string,
-    rows: { number: string; title: string }[],
+    rows: { number: string; title: string; contactId: string }[],
   ) {
-    const created: Awaited<ReturnType<JudicialStore['createCase']>>[] = [];
+    const created: NonNullable<
+      Awaited<ReturnType<JudicialStore['createCaseWithGrant']>>
+    >['case'][] = [];
     const failed: { number: string; title: string; reason: string }[] = [];
     for (const row of rows) {
       if (!/^\d{7}-\d{2}\.\d{4}\.8\.13\.\d{4}$/.test(row.number)) {
-        failed.push({ ...row, reason: 'FORMATO_INVALIDO' });
+        failed.push({
+          number: row.number,
+          title: row.title,
+          reason: 'FORMATO_INVALIDO',
+        });
         continue;
       }
       try {
-        created.push(await this.createCase(org, actor, row.number, row.title));
+        const result = await this.createCaseWithGrant(
+          org,
+          actor,
+          row.number,
+          row.title,
+          row.contactId,
+        );
+        created.push(result.case);
       } catch (error) {
         const duplicate =
           error instanceof Error &&
           /duplicate key|unique constraint/i.test(error.message);
         failed.push({
-          ...row,
+          number: row.number,
+          title: row.title,
           reason: duplicate ? 'JA_CADASTRADO' : 'ERRO_INESPERADO',
         });
       }
