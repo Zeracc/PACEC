@@ -388,12 +388,32 @@ legend {
   display: flex;
   width: 100%;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   padding: 15px 18px;
   border: 0;
   border-bottom: 1px solid var(--line);
   text-align: left;
   background: #f3faf7;
+}
+
+/* .notification agora é um <div> (linha inteira) com um <button> por
+   dentro só pra marcar como lida — precisa do próprio reset porque não
+   herda mais o "border:0/background/cursor" que vinha do elemento
+   <button> de antes. Existe pra caber um link de ação (ex. "Ver
+   processo") como segundo item da linha, sem aninhar <a> dentro de
+   <button> (inválido em HTML). */
+.notification > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 

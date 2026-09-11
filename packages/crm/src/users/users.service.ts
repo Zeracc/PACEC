@@ -76,12 +76,16 @@ export class UsersService {
   async update(
     currentUser: AuthenticatedUser,
     id: string,
-    input: { name?: string; role?: UserRole },
+    input: { name?: string; role?: UserRole; phone?: string | null },
   ) {
     if (input.role && !roles.includes(input.role))
       throw new BadRequestException('Invalid role.');
     if (input.name !== undefined && !input.name.trim())
       throw new BadRequestException('Invalid name.');
+    // WhatsApp pessoal opcional — null/'' desvincula, mesma convenção de
+    // outros campos opcionais deste endpoint.
+    if (input.phone && !/^\+[1-9]\d{9,14}$/.test(input.phone))
+      throw new BadRequestException('Invalid phone.');
 
     const repositories = createRepositories(getPrismaClient());
     const existing = await repositories.users.findById(
@@ -89,10 +93,11 @@ export class UsersService {
       id,
     );
     if (!existing) throw new NotFoundException('User not found.');
+    const phone = input.phone === undefined ? undefined : input.phone || null;
     await repositories.users.update(
       { organizationId: currentUser.organizationId },
       id,
-      { name: input.name?.trim(), role: input.role },
+      { name: input.name?.trim(), role: input.role, phone },
     );
     await repositories.auditLogs.record(
       { organizationId: currentUser.organizationId },
@@ -112,6 +117,7 @@ export class UsersService {
       ...existing,
       name: input.name?.trim() ?? existing.name,
       role: input.role ?? existing.role,
+      phone: phone === undefined ? existing.phone : phone,
     });
   }
 
@@ -143,6 +149,7 @@ export class UsersService {
     role: string;
     isActive: boolean;
     lastLoginAt?: Date | null;
+    phone?: string | null;
   }) {
     return {
       id: user.id,
@@ -151,6 +158,7 @@ export class UsersService {
       role: user.role,
       isActive: user.isActive,
       lastLoginAt: user.lastLoginAt ?? null,
+      phone: user.phone ?? null,
     };
   }
 }

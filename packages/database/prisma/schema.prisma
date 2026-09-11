@@ -272,6 +272,11 @@ model User {
   organizationId                String                        @db.Uuid
   email                         String
   name                          String
+  // Opcional: WhatsApp pessoal do usuário, com país e DDD (ex.
+  // +5531999999999). Nunca usado pro fluxo de autenticação/cliente — só
+  // pra alertas internos (ex. prazo de processo jurídico) enviados direto
+  // ao responsável, fora do outbox de mensagens a contatos.
+  phone                         String?
   passwordHash                  String
   role                          UserRole                      @default(AGENT)
   isActive                      Boolean                       @default(true)

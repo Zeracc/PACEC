@@ -21,6 +21,7 @@ import {
 import { type AuthenticatedUser, CurrentUser, Public } from '@pacec/auth';
 import { createRepositories, getPrismaClient } from '@pacec/database';
 import { JudicialMessagingStore, JudicialStore } from '@pacec/judicial-store';
+import { loadJudicialWhatsApp } from '@pacec/judicial-whatsapp';
 import { z } from 'zod';
 
 import { parseCasesCsv } from './judicial-import.js';
@@ -295,7 +296,159 @@ export class JudicialController {
   ) {
     return this.store.latest(user.organizationId, id);
   }
+
+  @Post('cases/:id/lawyer')
+  @ApiOperation({
+    summary:
+      'Vincula (ou remove, com userId=null) o advogado responsável pelo processo',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['userId'],
+      properties: {
+        userId: { type: 'string', format: 'uuid', nullable: true },
+      },
+    },
+  })
+  assignLawyer(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    writer(user);
+    const input = parse(
+      z.object({ userId: z.string().uuid().nullable() }).strict(),
+      body,
+    );
+    return this.store.assignLawyer(
+      user.organizationId,
+      user.id,
+      id,
+      input.userId,
+    );
+  }
+
+  @Get('cases/:id/alerts')
+  @ApiOperation({ summary: 'Lista alertas de urgência do processo' })
+  alerts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.store.listAlerts(user.organizationId, id);
+  }
+
+  @Post('cases/:id/alerts')
+  @ApiOperation({
+    summary:
+      'Registra um alerta de urgência (prazo, pendência, retorno) — notifica o advogado responsável em Alertas e, se tiver telefone cadastrado, por WhatsApp',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['category', 'content'],
+      properties: {
+        category: {
+          type: 'string',
+          enum: ['PRAZO', 'PENDENCIA', 'RETORNO', 'OUTRO'],
+        },
+        content: { type: 'string' },
+        dueAt: { type: 'string', format: 'date-time' },
+      },
+    },
+  })
+  async createAlert(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) caseId: string,
+    @Body() body: unknown,
+  ) {
+    writer(user);
+    const input = parse(
+      z
+        .object({
+          category: z.enum(['PRAZO', 'PENDENCIA', 'RETORNO', 'OUTRO']),
+          content: z.string().trim().min(1).max(1000),
+          dueAt: z.string().datetime().optional(),
+        })
+        .strict(),
+      body,
+    );
+    const alert = await this.store.createAlert(
+      user.organizationId,
+      user.id,
+      caseId,
+      input.category,
+      input.content,
+      input.dueAt ?? null,
+    );
+    // Melhor-esforço: um alerta já foi gravado mesmo se notificação/WhatsApp
+    // falharem — o advogado ainda vê o alerta na tela do processo.
+    await this.notifyAssignedLawyer(user.organizationId, caseId, input);
+    return alert;
+  }
+
+  @Post('alerts/:id/resolve')
+  @ApiOperation({ summary: 'Marca um alerta como resolvido' })
+  resolveAlert(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    writer(user);
+    return this.store.resolveAlert(user.organizationId, user.id, id);
+  }
+
+  private async notifyAssignedLawyer(
+    organizationId: string,
+    caseId: string,
+    input: { category: string; content: string },
+  ) {
+    try {
+      const cases = await this.store.listCases(organizationId);
+      const current = cases.find((c) => c.id === caseId);
+      const lawyerId: string | null = current?.assigned_lawyer_id ?? null;
+      if (!lawyerId) return;
+      const title = `${categoryLabels[input.category] ?? input.category} · ${current!.title} (${current!.process_number})`;
+      const prisma = getPrismaClient();
+      await prisma.notification.create({
+        data: {
+          organizationId,
+          userId: lawyerId,
+          type: 'JUDICIAL_CASE_ALERT',
+          entityType: 'JUDICIAL_CASE',
+          entityId: caseId,
+          title,
+        },
+      });
+      const lawyer = await prisma.user.findUnique({ where: { id: lawyerId } });
+      const whatsapp = loadJudicialWhatsApp();
+      if (whatsapp && lawyer?.phone) {
+        await whatsapp.provider.sendText({
+          organizationId,
+          recipientPhone: lawyer.phone,
+          text: `⚠️ ${title}\n\n${input.content}`,
+          clientMessageId: `judicial-alert:${caseId}:${Date.now()}`,
+        });
+      }
+    } catch (error) {
+      // Notificação/WhatsApp são melhor-esforço — o alerta em si já foi
+      // gravado (ver createAlert) e continua visível na tela do processo
+      // mesmo se isto falhar.
+      console.error(
+        JSON.stringify({
+          event: 'judicial.alert.notify_failed',
+          caseId,
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
+  }
 }
+const categoryLabels: Record<string, string> = {
+  PRAZO: 'Prazo processual',
+  PENDENCIA: 'Pendência',
+  RETORNO: 'Aguardando retorno',
+  OUTRO: 'Alerta',
+};
 @Controller()
 export class StatusController {
   constructor(private readonly store: JudicialStore) {}
