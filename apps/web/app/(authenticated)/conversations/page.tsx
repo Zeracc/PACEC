@@ -14,6 +14,7 @@ import {
   getAutomationStatus,
   getLeadStatus,
   getMessageStatusLabel,
+  getWhatsAppConsentSourceLabel,
 } from '../../../src/lib/display-labels';
 import type {
   Conversation,
@@ -250,6 +251,18 @@ export default function ConversationsPage() {
     : null;
   const selectedLeadStatus = selected?.lead
     ? getLeadStatus(selected.lead.status)
+    : null;
+  // Toda conversa nasce de uma mensagem do contato, e todo inbound já grava
+  // o opt-in sozinho (recordInboundConsent, na API) — então o consentimento
+  // só falta aqui em dois casos residuais: o contato pediu descadastro, ou a
+  // primeira mensagem dele foi lida como pedido de descadastro. Por isso o
+  // registro manual abaixo é escrito como reativação, não como cadastro.
+  const activeConsent =
+    selected?.contact.whatsappConsents?.[0]?.action === 'GRANTED'
+      ? selected.contact.whatsappConsents[0]
+      : null;
+  const optedOutAt = selected?.contact.optedOutAt
+    ? new Date(selected.contact.optedOutAt).toLocaleDateString('pt-BR')
     : null;
 
   return (
@@ -604,49 +617,67 @@ export default function ConversationsPage() {
                 <dt>Responsável</dt>
                 <dd>{selected.lead.owner?.name ?? 'Não atribuído'}</dd>
               </dl>
-              {selected.contact.optedOutAt && (
-                <p className="form-error">Contato em opt-out.</p>
-              )}
               <dl>
-                <dt>Consentimento WhatsApp</dt>
+                <dt>Autorização para enviar mensagens</dt>
                 <dd>
-                  {selected.contact.whatsappConsents?.[0]?.action === 'GRANTED'
-                    ? `Ativo · ${selected.contact.whatsappConsents[0].source}`
-                    : 'Não registrado ou revogado'}
+                  {activeConsent
+                    ? `Liberado · ${getWhatsAppConsentSourceLabel(activeConsent.source)}`
+                    : optedOutAt
+                      ? `Pediu descadastro em ${optedOutAt}`
+                      : 'Nenhuma autorização registrada'}
                 </dd>
               </dl>
-              {canManageSettings &&
-                selected.contact.whatsappConsents?.[0]?.action !==
-                  'GRANTED' && (
-                  <form className="grid section-gap" onSubmit={recordOptIn}>
-                    <label>
-                      Origem do opt-in
-                      <input
-                        maxLength={100}
-                        name="source"
-                        placeholder="Formulário, contrato, atendimento..."
-                        required
-                      />
-                    </label>
-                    <label>
-                      Evidência
-                      <textarea
-                        maxLength={2000}
-                        name="evidence"
-                        placeholder="Identificador ou descrição da autorização"
-                        required
-                        rows={2}
-                      />
-                    </label>
-                    <button className="secondary-button" type="submit">
-                      Registrar opt-in de serviço
-                    </button>
-                    <small>
-                      O opt-in não reabre a janela: o contato ainda precisa
-                      enviar uma mensagem para autorizar respostas por 24 horas.
-                    </small>
-                  </form>
-                )}
+              {!activeConsent && (
+                <div className="section-gap">
+                  <p className="form-error">
+                    {optedOutAt
+                      ? 'Envio bloqueado: o contato pediu para não receber mais mensagens.'
+                      : 'Envio bloqueado: não há autorização registrada para este contato.'}
+                  </p>
+                  {canManageSettings ? (
+                    <form className="grid section-gap" onSubmit={recordOptIn}>
+                      <p className="muted">
+                        {optedOutAt
+                          ? 'Ele voltou a procurar o escritório e quer ser atendido? Registre como essa nova autorização foi dada — isso reativa o contato.'
+                          : 'Costuma acontecer quando a primeira mensagem do contato foi lida como pedido de descadastro. Registre como ele autorizou o atendimento.'}
+                      </p>
+                      <label>
+                        Como ele autorizou
+                        <input
+                          maxLength={100}
+                          name="source"
+                          placeholder="Pediu por telefone, assinou contrato, confirmou no atendimento..."
+                          required
+                        />
+                      </label>
+                      <label>
+                        Onde isso ficou registrado
+                        <textarea
+                          maxLength={2000}
+                          name="evidence"
+                          placeholder="Número do contrato, protocolo do atendimento, print da conversa..."
+                          required
+                          rows={2}
+                        />
+                      </label>
+                      <button className="secondary-button" type="submit">
+                        {optedOutAt
+                          ? 'Reativar contato'
+                          : 'Registrar autorização'}
+                      </button>
+                      <small>
+                        Isso libera o envio, mas não reabre a janela do
+                        WhatsApp: o contato ainda precisa ter escrito nas
+                        últimas 24 horas para receber uma resposta.
+                      </small>
+                    </form>
+                  ) : (
+                    <p className="muted">
+                      Peça a um administrador para registrar a autorização.
+                    </p>
+                  )}
+                </div>
+              )}
             </>
           )}
         </aside>

@@ -322,19 +322,21 @@ export default function ProcessDetailPage() {
             <div className="judicial-contact-card" key={g.id}>
               <div className="judicial-contact-row">
                 <div className="judicial-contact-identity">
-                  <strong>{g.name}</strong>
+                  <span className="judicial-contact-name-row">
+                    <strong>{g.name}</strong>
+                    <span
+                      className={
+                        g.revoked_at
+                          ? 'judicial-contact-status revoked'
+                          : 'judicial-contact-status active'
+                      }
+                    >
+                      {g.revoked_at ? 'Revogado' : 'Autorizado'}
+                    </span>
+                  </span>
                   <small>{g.verified_phone}</small>
                 </div>
                 <div className="judicial-contact-meta">
-                  <span
-                    className={
-                      g.revoked_at
-                        ? 'judicial-contact-status revoked'
-                        : 'judicial-contact-status active'
-                    }
-                  >
-                    {g.revoked_at ? 'Revogado' : 'Autorizado'}
-                  </span>
                   {!g.revoked_at && (
                     <div className="inline-actions">
                       <button
@@ -577,30 +579,7 @@ export default function ProcessDetailPage() {
           )}
           {latest && (
             <>
-              <h3 className="section-gap-lg">Última coleta completa</h3>
-              <div className="judicial-info-card">
-                <strong>
-                  {new Date(latest.snapshot.collectedAt).toLocaleString(
-                    'pt-BR',
-                  )}
-                </strong>
-                <span
-                  className={
-                    latest.comparison.baseline
-                      ? 'status-tag status-info'
-                      : latest.comparison.changed
-                        ? 'status-tag status-warning'
-                        : 'status-tag status-success'
-                  }
-                >
-                  {latest.comparison.baseline
-                    ? 'Referência inicial'
-                    : latest.comparison.changed
-                      ? 'Alterações detectadas'
-                      : 'Sem novidades'}
-                </span>
-              </div>
-              <details className="judicial-collapsible section-gap-lg">
+              <details className="judicial-collapsible section-gap">
                 <summary>
                   <h3 className="judicial-collapsible-title">
                     <span className="judicial-collapsible-label">
@@ -635,7 +614,7 @@ export default function ProcessDetailPage() {
                   )}
                 </div>
               </details>
-              <h3 className="section-gap-lg">Documentos</h3>
+              <h3 className="section-gap-xl">Documentos</h3>
               {!latest.snapshot.documents.length && (
                 <p className="muted">Nenhum documento coletado.</p>
               )}

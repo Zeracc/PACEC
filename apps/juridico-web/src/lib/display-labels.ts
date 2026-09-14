@@ -72,6 +72,14 @@ const messageStatusLabels: Record<string, string> = {
   FAILED: 'Falhou',
 };
 
+// Origens gravadas pelo webhook quando o próprio contato autoriza (ver
+// recordInboundConsent na API). As demais são texto livre digitado pelo
+// atendente no registro manual e aparecem exatamente como foram escritas.
+const whatsappConsentSourceLabels: Record<string, string> = {
+  WHATSAPP_USER_INITIATED: 'contato iniciou a conversa',
+  WHATSAPP_EXPLICIT_REOPT_IN: 'contato reautorizou por mensagem',
+};
+
 function humanize(value: string) {
   const normalized = value.toLowerCase().replaceAll('_', ' ');
   return normalized.charAt(0).toUpperCase() + normalized.slice(1);
@@ -93,4 +101,8 @@ export function getAutomationStatus(status: string) {
 
 export function getMessageStatusLabel(status: string) {
   return messageStatusLabels[status] ?? humanize(status);
+}
+
+export function getWhatsAppConsentSourceLabel(source: string) {
+  return whatsappConsentSourceLabels[source] ?? source;
 }

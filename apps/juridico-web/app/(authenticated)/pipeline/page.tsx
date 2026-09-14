@@ -234,8 +234,16 @@ export default function PipelinePage() {
             }}
             type="button"
           >
-            <span aria-hidden="true">‹</span>
-            <small>Anterior</small>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="m15 5-7 7 7 7"
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2.5"
+              />
+            </svg>
           </button>
           <section className="kanban section-gap" ref={kanbanRef}>
             {pipeline.stages.map((stage, stageIndex) => {
@@ -323,8 +331,16 @@ export default function PipelinePage() {
             }}
             type="button"
           >
-            <small>Próxima</small>
-            <span aria-hidden="true">›</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="m9 5 7 7-7 7"
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2.5"
+              />
+            </svg>
           </button>
         </div>
       )}
