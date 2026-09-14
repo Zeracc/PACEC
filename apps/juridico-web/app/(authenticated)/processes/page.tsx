@@ -132,33 +132,37 @@ export default function ProcessesPage() {
       <section className="panel section-gap">
         <div className="panel-heading">
           <div>
-            <h2>Novo processo</h2>
-            <p className="muted">
-              Cadastro avulso — peça o nome e o WhatsApp do cliente, o processo
-              já sai com o acesso dele autorizado. Já é um lead? É mais rápido
-              pela tela de Leads.
-            </p>
+            <h2>Processos do escritório</h2>
+            <div className="inline-actions inline-actions--compact section-gap">
+              <button
+                className="secondary-button"
+                onClick={() => {
+                  setShowImport((current) => !current);
+                  setShowNewCase(false);
+                }}
+              >
+                {showImport ? 'Fechar importação' : 'Importar CSV'}
+              </button>
+              <button
+                className="primary-button"
+                onClick={() => {
+                  setShowNewCase((current) => !current);
+                  setShowImport(false);
+                }}
+              >
+                {showNewCase ? 'Fechar' : '+ Novo processo'}
+              </button>
+            </div>
           </div>
-          <div className="inline-actions">
-            <button
-              className="secondary-button"
-              onClick={() => {
-                setShowImport((current) => !current);
-                setShowNewCase(false);
-              }}
-            >
-              {showImport ? 'Fechar importação' : 'Importar CSV'}
-            </button>
-            <button
-              className="primary-button"
-              onClick={() => {
-                setShowNewCase((current) => !current);
-                setShowImport(false);
-              }}
-            >
-              {showNewCase ? 'Fechar' : '+ Novo processo'}
-            </button>
-          </div>
+          <label className="filter-field">
+            Buscar
+            <input
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Nome ou número CNJ"
+              type="search"
+              value={filter}
+            />
+          </label>
         </div>
         {showNewCase && (
           <form
@@ -308,20 +312,6 @@ export default function ProcessesPage() {
             )}
           </form>
         )}
-      </section>
-      <section className="panel section-gap">
-        <div className="panel-heading">
-          <h2>Processos do escritório</h2>
-          <label className="filter-field">
-            Buscar
-            <input
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Nome ou número CNJ"
-              type="search"
-              value={filter}
-            />
-          </label>
-        </div>
         {!cases.length ? (
           <p>Nenhum processo cadastrado.</p>
         ) : !filteredCases.length ? (
