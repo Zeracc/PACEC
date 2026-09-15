@@ -32,18 +32,6 @@ export type JudicialWhatsAppInstance = {
   metaJudicialTemplateLanguage: string | null;
 };
 
-export function configureJudicialDatabase() {
-  const url = process.env.DATABASE_URL ?? process.env.JURIDICO_DATABASE_URL;
-  if (!url) throw new Error('DATABASE_URL_REQUIRED');
-  if (
-    process.env.JURIDICO_DATABASE_URL &&
-    process.env.DATABASE_URL &&
-    process.env.DATABASE_URL !== process.env.JURIDICO_DATABASE_URL
-  )
-    throw new Error('JURIDICO_DATABASE_MUST_SHARE_PACEC_DATABASE');
-  process.env.DATABASE_URL = url;
-  return url;
-}
 export class JudicialStore {
   readonly pool: pg.Pool;
   constructor(url: string) {
@@ -572,4 +560,5 @@ export class JudicialStore {
   }
 }
 
+export * from './isolation.js';
 export * from './messaging.js';
