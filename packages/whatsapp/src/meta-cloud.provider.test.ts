@@ -18,6 +18,20 @@ const request = {
   recipientPhone: '5511999999999',
   clientMessageId: 'client-id',
 };
+
+test('Meta Cloud adapter normalizes an E.164 recipient before sending', async () => {
+  let body: { to?: string } = {};
+  const client = provider(async (_url, init) => {
+    body = JSON.parse(String(init?.body));
+    return Response.json({ messages: [{ id: 'wamid.normalized' }] });
+  });
+  await client.sendText({
+    ...request,
+    recipientPhone: '+5511999999999',
+    text: 'Olá',
+  });
+  expect(body.to).toBe('5511999999999');
+});
 function provider(
   handler: (url: string, init?: RequestInit) => Promise<Response>,
 ) {
