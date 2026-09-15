@@ -37,12 +37,21 @@ export function WhatsAppProviderSettings({
                 externalInstanceId: data.get('externalInstanceId'),
                 accessToken: data.get('accessToken'),
                 ...(provider === 'UAZAPI'
-                  ? { webhookSecret: data.get('webhookSecret') }
+                  ? {
+                      webhookSecret: data.get('webhookSecret'),
+                      uazapiBaseUrl: data.get('uazapiBaseUrl'),
+                    }
                   : {}),
                 ...(provider === 'META_CLOUD'
                   ? {
                       metaWabaId: data.get('metaWabaId'),
                       metaApiVersion: data.get('metaApiVersion'),
+                      metaJudicialTemplateName: data.get(
+                        'metaJudicialTemplateName',
+                      ),
+                      metaJudicialTemplateLanguage: data.get(
+                        'metaJudicialTemplateLanguage',
+                      ),
                     }
                   : {}),
               }),
@@ -88,19 +97,30 @@ export function WhatsAppProviderSettings({
           />
         </label>
         {provider === 'UAZAPI' && (
-          <label>
-            Segredo do webhook desta instância
-            <input
-              name="webhookSecret"
-              type="password"
-              autoComplete="new-password"
-              minLength={16}
-              maxLength={512}
-              pattern="[A-Za-z0-9_-]+"
-              title="Use letras, números, hífen ou sublinhado."
-              required
-            />
-          </label>
+          <>
+            <label>
+              URL base da UAZAPI
+              <input
+                name="uazapiBaseUrl"
+                placeholder="https://sua-instancia.uazapi.com"
+                type="url"
+                required
+              />
+            </label>
+            <label>
+              Segredo do webhook desta instância
+              <input
+                name="webhookSecret"
+                type="password"
+                autoComplete="new-password"
+                minLength={16}
+                maxLength={512}
+                pattern="[A-Za-z0-9_-]+"
+                title="Use letras, números, hífen ou sublinhado."
+                required
+              />
+            </label>
+          </>
         )}
         {provider === 'META_CLOUD' && (
           <>
@@ -116,6 +136,17 @@ export function WhatsAppProviderSettings({
                 pattern="v[0-9]+\.[0-9]+"
                 required
               />
+            </label>
+            <label>
+              Template para respostas jurídicas fora de 24 horas (opcional)
+              <input
+                name="metaJudicialTemplateName"
+                placeholder="Ex.: atualizacao_processo"
+              />
+            </label>
+            <label>
+              Idioma do template jurídico
+              <input name="metaJudicialTemplateLanguage" defaultValue="pt_BR" />
             </label>
           </>
         )}

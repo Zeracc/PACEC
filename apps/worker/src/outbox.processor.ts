@@ -739,7 +739,8 @@ export class OutboxProcessor {
         'WHATSAPP_CREDENTIALS_INVALID',
       );
     }
-    if (!token || !this.environment.UAZAPI_BASE_URL) {
+    const baseUrl = instance.uazapiBaseUrl ?? this.environment.UAZAPI_BASE_URL;
+    if (!token || !baseUrl) {
       throw new DeliveryError(
         'WhatsApp instance credentials are unavailable.',
         false,
@@ -749,7 +750,7 @@ export class OutboxProcessor {
     try {
       const provider = new UazapiWhatsAppProvider(
         new UazapiHttpClient({
-          baseUrl: this.environment.UAZAPI_BASE_URL,
+          baseUrl,
           token,
           timeoutMs: this.environment.UAZAPI_TIMEOUT_MS,
           maxRetries: 0,

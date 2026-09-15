@@ -1,5 +1,6 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
+import { encryptSecret } from '@pacec/config/secret-crypto';
 import type { JudicialMessagingStore } from '@pacec/judicial-store';
 import { expect, test } from 'bun:test';
 
@@ -9,18 +10,34 @@ import {
   JudicialDeliveryProcessor,
   type JudicialMetaConfig,
   type JudicialUazapiConfig,
-  loadJudicialWhatsApp,
+  loadJudicialWhatsAppEnvironment,
+  resolveJudicialWhatsApp,
 } from './index.js';
 
+const encryptionKey = Buffer.alloc(32, 7).toString('base64');
 const env = {
   JURIDICO_ENABLE_WHATSAPP: 'true',
-  JURIDICO_ORGANIZATION_ID: '00000000-0000-4000-8000-000000000001',
-  JURIDICO_UAZAPI_INSTANCE_ID: 'legal',
-  JURIDICO_UAZAPI_BASE_URL: 'https://synthetic.example.test',
-  JURIDICO_UAZAPI_TOKEN: 'synthetic',
-  JURIDICO_UAZAPI_WEBHOOK_SECRET: 'synthetic_secret_for_testing_000000000000',
+  ENCRYPTION_KEY: encryptionKey,
+  UAZAPI_BASE_URL: 'https://synthetic.example.test',
 };
-const config = loadJudicialWhatsApp(env) as JudicialUazapiConfig;
+const routeSecret = 'synthetic_secret_for_testing_000000000000';
+const organizationId = '00000000-0000-4000-8000-000000000001';
+const uazapiInstance = {
+  organizationId,
+  provider: 'UAZAPI' as const,
+  externalInstanceId: 'legal',
+  accessTokenEncrypted: encryptSecret('synthetic', encryptionKey),
+  webhookSecretHash: createHash('sha256').update(routeSecret).digest('hex'),
+  uazapiBaseUrl: 'https://synthetic.example.test',
+  metaWabaId: null,
+  metaApiVersion: null,
+  metaJudicialTemplateName: null,
+  metaJudicialTemplateLanguage: null,
+};
+const config = resolveJudicialWhatsApp(
+  loadJudicialWhatsAppEnvironment(env)!,
+  uazapiInstance,
+) as JudicialUazapiConfig;
 const payload = {
   event: 'messages',
   instance: { id: 'legal' },
@@ -43,7 +60,7 @@ test('webhook: trusted instance, secret, direct sender; reject groups, LID, echo
   } as unknown as JudicialMessagingStore;
   const input = {
     instance: 'legal',
-    secret: env.JURIDICO_UAZAPI_WEBHOOK_SECRET,
+    secret: routeSecret,
     payload,
   };
   await expect(
@@ -75,7 +92,7 @@ test('webhook: trusted instance, secret, direct sender; reject groups, LID, echo
   await acceptJudicialWebhook(config, store, input);
   expect(accepted).toEqual([
     {
-      organizationId: env.JURIDICO_ORGANIZATION_ID,
+      organizationId,
       instanceId: 'legal',
       externalId: 'in-1',
       phone: '+5511999990000',
@@ -87,14 +104,18 @@ test('webhook: trusted instance, secret, direct sender; reject groups, LID, echo
 
 test('webhook: HMAC is verified against raw body, not trusted proxy markers', async () => {
   const hmac = 'synthetic_hmac_secret_000000000000000';
-  const secured = loadJudicialWhatsApp({
+  const securedEnvironment = loadJudicialWhatsAppEnvironment({
     ...env,
-    JURIDICO_UAZAPI_HMAC_SECRET: hmac,
-  }) as JudicialUazapiConfig;
+    UAZAPI_WEBHOOK_HMAC_SECRET: hmac,
+  })!;
+  const secured = resolveJudicialWhatsApp(
+    securedEnvironment,
+    uazapiInstance,
+  ) as JudicialUazapiConfig;
   const rawBody = Buffer.from(JSON.stringify(payload));
   const input = {
     instance: 'legal',
-    secret: env.JURIDICO_UAZAPI_WEBHOOK_SECRET,
+    secret: routeSecret,
     payload,
     rawBody,
   };
@@ -117,29 +138,40 @@ test('webhook: HMAC is verified against raw body, not trusted proxy markers', as
   ).rejects.toThrow('UNAUTHORIZED');
 });
 
-test('configuration: disabled by default and cannot borrow accounting credentials', () => {
-  expect(loadJudicialWhatsApp({})).toBeNull();
+test('configuration: disabled by default and requires the shared encryption key', () => {
+  expect(loadJudicialWhatsAppEnvironment({})).toBeNull();
   expect(() =>
-    loadJudicialWhatsApp({
+    loadJudicialWhatsAppEnvironment({
       JURIDICO_ENABLE_WHATSAPP: 'true',
-      UAZAPI_TOKEN: 'accounting',
     }),
   ).toThrow('CONFIGURATION_INVALID');
 });
 
-test('Meta Cloud: loads isolated judicial credentials and accepts a signed inbound message', async () => {
+test('Meta Cloud: resolves the office credentials and accepts a signed inbound message', async () => {
   const metaEnv = {
     JURIDICO_ENABLE_WHATSAPP: 'true',
-    JURIDICO_WHATSAPP_PROVIDER: 'META_CLOUD',
-    JURIDICO_ORGANIZATION_ID: env.JURIDICO_ORGANIZATION_ID,
-    JURIDICO_META_PHONE_NUMBER_ID: '1234567890',
-    JURIDICO_META_WABA_ID: '9876543210',
-    JURIDICO_META_ACCESS_TOKEN: 'synthetic-meta-access-token',
-    JURIDICO_META_APP_SECRET: 'synthetic-meta-app-secret',
-    JURIDICO_META_WEBHOOK_VERIFY_TOKEN: 'synthetic-meta-verify-token',
-    JURIDICO_META_API_VERSION: 'v25.0',
+    ENCRYPTION_KEY: encryptionKey,
+    META_APP_SECRET: 'synthetic-meta-app-secret',
+    META_WEBHOOK_VERIFY_TOKEN: 'synthetic-meta-verify-token',
   };
-  const config = loadJudicialWhatsApp(metaEnv) as JudicialMetaConfig;
+  const config = resolveJudicialWhatsApp(
+    loadJudicialWhatsAppEnvironment(metaEnv)!,
+    {
+      organizationId,
+      provider: 'META_CLOUD',
+      externalInstanceId: '1234567890',
+      accessTokenEncrypted: encryptSecret(
+        'synthetic-meta-access-token',
+        encryptionKey,
+      ),
+      webhookSecretHash: null,
+      uazapiBaseUrl: null,
+      metaWabaId: '9876543210',
+      metaApiVersion: 'v25.0',
+      metaJudicialTemplateName: null,
+      metaJudicialTemplateLanguage: null,
+    },
+  ) as JudicialMetaConfig;
   expect(config.providerKind).toBe('META_CLOUD');
   const accepted: unknown[] = [];
   const statuses: unknown[] = [];
@@ -190,7 +222,7 @@ test('Meta Cloud: loads isolated judicial credentials and accepts a signed inbou
     ],
   };
   const rawBody = Buffer.from(JSON.stringify(payload));
-  const signature = `sha256=${createHmac('sha256', metaEnv.JURIDICO_META_APP_SECRET).update(rawBody).digest('hex')}`;
+  const signature = `sha256=${createHmac('sha256', metaEnv.META_APP_SECRET).update(rawBody).digest('hex')}`;
   expect(
     await acceptJudicialMetaWebhook(config, store, {
       payload,
@@ -200,7 +232,7 @@ test('Meta Cloud: loads isolated judicial credentials and accepts a signed inbou
   ).toEqual({ accepted: true, events: 1 });
   expect(accepted).toEqual([
     {
-      organizationId: env.JURIDICO_ORGANIZATION_ID,
+      organizationId,
       instanceId: '1234567890',
       externalId: 'wamid.judicial-1',
       phone: '+5511999990000',
@@ -209,12 +241,7 @@ test('Meta Cloud: loads isolated judicial credentials and accepts a signed inbou
     },
   ]);
   expect(statuses).toEqual([
-    [
-      env.JURIDICO_ORGANIZATION_ID,
-      '1234567890',
-      'wamid.outbound-1',
-      'DELIVERED',
-    ],
+    [organizationId, '1234567890', 'wamid.outbound-1', 'DELIVERED'],
   ]);
   await expect(
     acceptJudicialMetaWebhook(config, store, {
@@ -248,7 +275,7 @@ test('Meta Cloud: uses an approved utility template outside the 24 hour window',
   };
   const config = {
     providerKind: 'META_CLOUD',
-    organizationId: env.JURIDICO_ORGANIZATION_ID,
+    organizationId,
     instanceId: '1234567890',
     verifyToken: 'verify',
     appSecret: 'secret',
@@ -270,7 +297,7 @@ test('Meta Cloud: uses an approved utility template outside the 24 hour window',
       }) => Promise<unknown>,
     ) =>
       send({
-        organizationId: env.JURIDICO_ORGANIZATION_ID,
+        organizationId,
         recipientPhone: '+5511999990000',
         text: 'Seu processo foi atualizado.',
         clientMessageId: 'delivery-1',
