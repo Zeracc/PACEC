@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
+import { WhatsAppProviderSettings } from '../../../src/components/whatsapp-provider-settings';
 import { api, jsonBody } from '../../../src/lib/api';
 
 type Service = {
@@ -212,6 +213,9 @@ export default function SettingsPage() {
     await mutate('/message-templates', {
       code: data.get('code'),
       content: data.get('content'),
+      metaTemplateName: String(data.get('metaTemplateName') ?? '') || undefined,
+      metaTemplateLanguage:
+        String(data.get('metaTemplateLanguage') ?? '') || undefined,
       variables,
       isDefault: true,
     });
@@ -383,12 +387,13 @@ export default function SettingsPage() {
             </button>
           </form>
         </article>
+        {canManageSettings && <WhatsAppProviderSettings onSaved={load} />}
         <article className="panel full-span">
           <h2>Segurança do WhatsApp</h2>
           <p className="muted">
-            Envios exigem opt-in ativo e uma mensagem recebida nas últimas 24
-            horas. O circuito pausa automaticamente a instância quando a
-            qualidade cai.
+            Envios exigem opt-in ativo. Na Meta, fora das últimas 24 horas, é
+            necessário um template aprovado. O circuito pausa a instância quando
+            a qualidade cai.
           </p>
           <div className="setting-list">
             {whatsappInstances.map((instance) => (
@@ -787,6 +792,22 @@ export default function SettingsPage() {
               Variáveis, separadas por vírgula
               <input name="variables" placeholder="nome, servico" />
             </label>
+            <label>
+              Template Meta para follow-up fora de 24h (opcional)
+              <input
+                name="metaTemplateName"
+                pattern="[a-z0-9_]+"
+                placeholder="Nome aprovado na Meta"
+              />
+            </label>
+            <label>
+              Idioma do template Meta
+              <input name="metaTemplateLanguage" placeholder="pt_BR" />
+            </label>
+            <p className="muted">
+              Associe um template sem parâmetros para envio automático. A
+              aprovação e a categoria serão verificadas na Meta antes de enviar.
+            </p>
             <button className="primary-button" type="submit">
               Criar versão
             </button>

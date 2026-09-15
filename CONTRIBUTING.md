@@ -1,5 +1,7 @@
 # Contribuindo com o PACEC
 
+Leitura obrigatória antes de qualquer alteração: [guardrails.md](guardrails.md).
+
 ## Pré-requisitos
 
 Use Bun 1.3 ou superior. Após clonar o repositório, instale as dependências com `bun install`.

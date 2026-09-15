@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
 import {
   isUazapiError,
@@ -9,6 +9,10 @@ import { afterEach, describe, expect, test } from 'bun:test';
 
 import type { SecurityNotifier } from '../platform/security-notifier.js';
 import { UazapiWebhookController } from './uazapi-webhook.controller.js';
+import {
+  type UazapiWebhookCredentialService,
+  verifyUazapiWebhookRouteSecret,
+} from './uazapi-webhook-credential.service.js';
 import type { WebhookIngestionService } from './webhook-ingestion.service.js';
 
 const runningServers: Array<{
@@ -35,6 +39,16 @@ function createProvider(baseUrl: string, maxRetries = 0) {
 }
 
 describe('UazapiWhatsAppProvider integration', () => {
+  test('validates an instance-specific webhook secret by hash', () => {
+    const hash = createHash('sha256')
+      .update('tenant-specific-webhook-secret')
+      .digest('hex');
+    expect(
+      verifyUazapiWebhookRouteSecret('tenant-specific-webhook-secret', hash),
+    ).toBe(true);
+    expect(verifyUazapiWebhookRouteSecret('another-secret', hash)).toBe(false);
+  });
+
   test('recognizes a provider error across package/runtime boundaries', () => {
     expect(
       isUazapiError({
@@ -425,23 +439,25 @@ describe('UazapiWhatsAppProvider integration', () => {
       createProvider('http://localhost:9999'),
       ingestion,
       { alert: async () => undefined } as unknown as SecurityNotifier,
+      {
+        verify: async () => true,
+      } as unknown as UazapiWebhookCredentialService,
     );
     const response = await controller.receive(
       {
         event: 'messages',
-        instance: { id: 'uazapi-instance-42' },
         message: {
           chatid: '5511999999999@s.whatsapp.net',
           messageid: 'message-accepted-by-controller',
         },
       },
-      'uazapi-instance-42',
+      'tenant-instance-from-route',
       'webhook-secret-for-uazapi-tests',
     );
     expect(response).toMatchObject({
       accepted: true,
       externalEventId:
-        'uazapi-instance-42:messages:message-accepted-by-controller',
+        'tenant-instance-from-route:messages:message-accepted-by-controller',
     });
   });
 });

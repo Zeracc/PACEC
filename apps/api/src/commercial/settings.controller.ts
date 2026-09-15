@@ -154,6 +154,9 @@ export class CommercialSettingsController {
       code?: string;
       content?: string;
       variables?: string[];
+      metaTemplateName?: string;
+      metaTemplateLanguage?: string;
+      metaTemplateComponents?: unknown[];
       isDefault?: boolean;
     },
   ) {

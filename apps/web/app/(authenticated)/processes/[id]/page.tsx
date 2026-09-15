@@ -129,7 +129,7 @@ export default function ProcessDetailsPage() {
     <>
       <header className="page-header">
         <div>
-          <Link className="eyebrow" href="/processes">
+          <Link className="back-link" href="/processes">
             ← Voltar para processos
           </Link>
           <h1>{process.lead.contact.name ?? process.lead.contact.phone}</h1>

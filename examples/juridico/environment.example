@@ -1,8 +1,11 @@
-# Copie para .env.juridico na raiz. Não use o banco/credenciais do Contábil.
+# Copie para .env.juridico na raiz. O runtime jurídico carrega SOMENTE este
+# arquivo e recusa iniciar com banco ou segredos do .env contábil
+# (guardrails.md, seção 3.1).
 NODE_ENV=development
-JURIDICO_DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico
-# Prisma base migrations and shared repositories use DATABASE_URL.
-DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico
+# Banco exclusivo do Jurídico. As duas URLs devem ser idênticas: Prisma usa
+# DATABASE_URL e o schema judicial usa JURIDICO_DATABASE_URL.
+JURIDICO_DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico?schema=public
+DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico?schema=public
 JURIDICO_JWT_SECRET=SUBSTITUA_POR_UM_SEGREDO_ALEATORIO_DE_32_OU_MAIS_CARACTERES
 JURIDICO_WEB_ORIGIN=http://localhost:3102
 # PORT é lido nativamente pelo Next.js (apps/juridico-web/package.json) —
@@ -17,27 +20,32 @@ JURIDICO_HEADLESS=false
 # Ativa o EprocCollector (captcha resolvido via PaddleOCR) e o despacho
 # automático PJe->eproc para casos com tribunal='TJMG_AUTO'.
 JURIDICO_ENABLE_EPROC=false
-# Captcha do eproc reaproveita o MESMO container "ocr" do PACEC Contábil
-# (docker-compose.yml, `docker compose --profile ocr up -d ocr`) — não sobe
-# instância própria. Como o jurídico roda fora do docker-compose (turbo
-# dev), aponte pra porta publicada no host, não pro hostname "ocr" da rede
-# interna. O token precisa ser IDÊNTICO ao PADDLEOCR_API_TOKEN do .env da
-# raiz (é o mesmo container respondendo pros dois produtos).
+# Captcha do eproc E extração de documentos que não vêm como HTML de texto
+# (PDF escaneado, imagem — ver packages/judicial/src/document-ocr.ts)
+# reaproveitam o MESMO container "ocr" do PACEC Contábil (docker-compose.yml,
+# `docker compose --profile ocr up -d ocr`) — não sobe instância própria.
+# Como o jurídico roda fora do docker-compose (turbo dev), aponte pra porta
+# publicada no host, não pro hostname "ocr" da rede interna. O token precisa
+# ser IDÊNTICO ao PADDLEOCR_API_TOKEN do .env da raiz (é o mesmo container
+# respondendo pros dois produtos).
 PADDLEOCR_API_URL=http://localhost:8088
 PADDLEOCR_API_TOKEN=SUBSTITUA_PELO_MESMO_TOKEN_DO_ENV_DA_RAIZ
+# Timeout curto: o captcha é uma imagem de 4 caracteres.
 PADDLEOCR_TIMEOUT_MS=20000
+# Timeout maior: documentos podem ter várias páginas.
+PADDLEOCR_DOCUMENT_TIMEOUT_MS=600000
 JURIDICO_ADMIN_EMAIL=admin@seu-escritorio.example
 JURIDICO_ADMIN_PASSWORD=SUBSTITUA_POR_SENHA_FORTE
 JURIDICO_OFFICE_NAME=Escritório de homologação jurídica
 
-# WhatsApp jurídico: desativado até configurar sua instância de homologação.
+# WhatsApp jurídico. Phone Number ID, WABA, token, versão e template opcional
+# são cadastrados por escritório em Configurações > Conectar WhatsApp do painel
+# jurídico e ficam no banco jurídico. Nunca em variável de ambiente.
 JURIDICO_ENABLE_WHATSAPP=false
-# UUID do escritório criado pelo bootstrap (ou organizationId em /auth/me).
-JURIDICO_ORGANIZATION_ID=
-JURIDICO_UAZAPI_INSTANCE_ID=
-JURIDICO_UAZAPI_BASE_URL=https://SUA_INSTANCIA.uazapi.com
-JURIDICO_UAZAPI_TOKEN=
-# 32+ caracteres aleatórios: letras, números, _ ou -; nunca reutilize o contábil.
-JURIDICO_UAZAPI_WEBHOOK_SECRET=
-# Opcional: habilitar somente com assinatura real do corpo bruto no provedor.
-# JURIDICO_UAZAPI_HMAC_SECRET=
+# Segredos próprios desta implantação jurídica; não reutilize os do contábil.
+# ENCRYPTION_KEY: node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+ENCRYPTION_KEY=SUBSTITUA_POR_BASE64_DE_32_BYTES
+# Segredo do aplicativo Meta usado pelo Jurídico (App Dashboard > Configurações básicas).
+META_APP_SECRET=SUBSTITUA_PELO_APP_SECRET_DO_APLICATIVO_META_JURIDICO
+# Token de verificação informado no callback Meta /webhooks/juridico/meta.
+META_WEBHOOK_VERIFY_TOKEN=SUBSTITUA_POR_TOKEN_ALEATORIO_DE_16_OU_MAIS_CARACTERES

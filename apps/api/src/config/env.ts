@@ -64,11 +64,13 @@ const apiEnvironmentSchema = z
       .string()
       .min(16)
       .default('local-mock-payment-webhook-secret'),
-    WHATSAPP_PROVIDER: z.enum(['mock', 'uazapi']).default('mock'),
+    WHATSAPP_PROVIDER: z.enum(['mock', 'uazapi', 'per_client']).default('mock'),
     MOCK_WHATSAPP_WEBHOOK_SECRET: z
       .string()
       .min(16)
       .default('local-mock-webhook-secret'),
+    META_APP_SECRET: z.string().min(16).optional(),
+    META_WEBHOOK_VERIFY_TOKEN: z.string().min(16).optional(),
     UAZAPI_BASE_URL: z.string().trim().url().optional(),
     UAZAPI_TOKEN: z.string().trim().min(16).optional(),
     UAZAPI_INSTANCE_ID: z.string().trim().min(1).max(255).optional(),
@@ -120,6 +122,15 @@ const apiEnvironmentSchema = z
     DISCORD_ALERT_WEBHOOK_URL: z.string().trim().url().optional(),
   })
   .superRefine((environment, context) => {
+    if (
+      environment.WHATSAPP_PROVIDER === 'per_client' &&
+      Buffer.from(environment.ENCRYPTION_KEY ?? '', 'base64').byteLength !== 32
+    )
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ENCRYPTION_KEY'],
+        message: 'A 32-byte base64 key is required for per-client credentials.',
+      });
     if (environment.WHATSAPP_PROVIDER === 'uazapi') {
       for (const variable of [
         'UAZAPI_BASE_URL',
@@ -264,5 +275,14 @@ const apiEnvironmentSchema = z
 export type ApiEnvironment = z.infer<typeof apiEnvironmentSchema>;
 
 export function loadApiEnvironment(): ApiEnvironment {
-  return parseEnvironment('API', apiEnvironmentSchema);
+  return parseEnvironment(
+    'API',
+    apiEnvironmentSchema,
+    Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([key, value]) =>
+          !/^(UAZAPI_|META_)/.test(key) || Boolean(value?.trim()),
+      ),
+    ),
+  );
 }

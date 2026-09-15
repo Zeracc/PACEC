@@ -15,6 +15,44 @@ atendimento geral e publicação de produção ainda estão pendentes.
 O worker deste produto não consome a outbox contábil nem inicia OCR contábil.
 NODE_ENV=production é recusado nesta fase de homologação.
 
+Ao receber a primeira mensagem, o webhook jurídico também cria ou reaproveita
+o contato no CRM, registra um lead `NEW` na primeira etapa do funil e abre a
+conversa para atendimento. Isso torna a entrada visível imediatamente em
+Painel, Clientes, Funil e Conversas, sem conceder acesso a processo algum. A
+migration `005_crm_inbound_sync.sql` recupera remetentes recebidos antes dessa
+sincronização.
+
+O WhatsApp jurídico resolve `UAZAPI` ou `META_CLOUD` pelo cadastro
+`WhatsAppInstance` do escritório **no banco jurídico**. Phone Number ID, WABA,
+token criptografado, versão da Graph API e template jurídico opcional são
+cadastrados em Configurações > Conectar WhatsApp do painel jurídico. Para Meta,
+o callback é `https://SEU_HOST/webhooks/juridico/meta`; o GET usa o
+`META_WEBHOOK_VERIFY_TOKEN` e o POST valida a assinatura com o
+`META_APP_SECRET` do aplicativo Meta do Jurídico. Esses segredos e a
+`ENCRYPTION_KEY` ficam em `.env.juridico`, são próprios do Jurídico e não são
+repetidos por escritório. Um aplicativo Meta tem uma única URL de callback e
+atende um único produto.
+
+Mensagens que não são comandos recebem uma saudação com o nome do escritório e
+dois botões: **Consultar processo** (mesmo fluxo de `CONSULTAR`) e **Falar com
+a equipe**. Ao pedir a equipe, a conversa fica `WAITING_HUMAN` com
+`humanRequestReason=JUDICIAL_TEAM_REQUESTED`, os usuários ativos recebem uma
+notificação única e, por 24 horas, textos livres aguardam a equipe sem repetir o
+menu. `CONSULTAR` e `SAIR` continuam funcionando. Em provedores que exibem o
+menu como texto, o cliente pode responder `1` ou `2`. A migration
+`008_delivery_interactive.sql` guarda os botões de cada resposta.
+
+Cada resposta automática também é gravada como mensagem `OUTBOUND` da conversa
+do painel (texto ou `INTERACTIVE`, com as opções em `rawPayload`). Os eventos
+de status da Meta atualizam essa mensagem para entregue, lida ou falha; envios
+recusados ou incertos aparecem como falha com o código do provedor.
+
+Dentro da janela de 24 horas, o worker responde com texto livre. Fora dela,
+exige o template `UTILITY` opcional configurado na conexão do escritório; ele
+precisa estar aprovado e no idioma configurado. Sem template aprovado, a
+entrega fica `BLOCKED`, cria uma pendência humana e não é enviada
+automaticamente.
+
 ## Estrutura
 
 - apps/api, apps/web, apps/worker: produto contábil existente.
@@ -26,19 +64,24 @@ NODE_ENV=production é recusado nesta fase de homologação.
 - packages/judicial-store: tabelas e repositório judicial no PostgreSQL.
 - packages/tjmg-collector: navegador Playwright, sem runner de testes.
 
-Cada produto deve ter banco, domínio, instância WhatsApp e segredos próprios.
-O schema public do banco jurídico recebe as migrações existentes para reutilizar
-Organization, User, Session, Contact e auditoria. Isso cria também tabelas
-operacionais atualmente não utilizadas pelo Jurídico; não registra APIs
-contábeis nem compartilha os registros com o banco contábil.
-A separação futura do schema comum é uma migração própria, não está implícita
-nesta entrega. As tabelas novas ficam no schema judicial, instalado apenas no
-banco jurídico.
+Cada produto tem banco, domínio, instância WhatsApp e segredos próprios
+(`docs/deployment-separation.md` e `guardrails.md`, seção 3.1). O schema public
+do banco jurídico recebe as migrações existentes para reutilizar Organization,
+User, Session, Contact e auditoria. Isso cria também tabelas operacionais
+atualmente não utilizadas pelo Jurídico; não registra APIs contábeis nem
+compartilha registros com o banco contábil. As tabelas de processos ficam no
+schema `judicial`, instalado apenas no banco jurídico.
+
+O runtime jurídico carrega somente `.env.juridico` e recusa iniciar
+(`JURIDICO_MUST_NOT_SHARE_CONTABIL`) quando o banco, a `ENCRYPTION_KEY`, o JWT
+ou o token de verificação Meta coincidem com o `.env` contábil.
 
 ## Inicialização local (PowerShell)
 
-Crie antes um PostgreSQL exclusivo para o Jurídico. Exemplo de porta: 5544.
-Não aponte os comandos seguintes ao banco do PACEC Contábil.
+O banco jurídico local é o container `pacec-juridico-db` (`127.0.0.1:5544`,
+banco `pacec_juridico`). Ele não faz parte do `docker-compose.yml` e não sobe
+com `bun run db:up`. Não aponte os comandos seguintes ao banco do PACEC
+Contábil.
 
 1. Copie examples/juridico/environment.example para .env.juridico.
 2. Preencha as duas URLs com o mesmo banco jurídico e escolha segredos próprios.
@@ -46,16 +89,21 @@ Não aponte os comandos seguintes ao banco do PACEC Contábil.
 
 ```powershell
 bun install
-bun --env-file=.env.juridico run db:deploy
+docker start pacec-juridico-db
+bun run juridico:db:deploy
 bun run juridico:migrate
-bun run juridico:bootstrap
+bun run juridico:bootstrap   # somente em banco jurídico vazio
 bunx playwright install chromium
 bun run dev:juridico
 ```
 
+`juridico:db:deploy` e `juridico:migrate` exibem o banco de destino antes de
+migrar. Faça backup antes de migrar um banco com dados. Nunca use
+`bun run db:deploy` para o Jurídico: esse comando migra o banco contábil.
+
 O bootstrap cria um escritório e um administrador; use uma única vez.
 Não use o seed contábil para configurar este produto.
-Acesse http://localhost:3100. O Swagger está em http://localhost:3101/docs.
+Acesse http://localhost:3102. O Swagger está em http://localhost:3101/docs.
 O dev contábil continua usando bun run dev; ele não inicia as apps jurídicas.
 Para evitar conflito de cookies em desenvolvimento, use os painéis em perfis
 de navegador diferentes. Na implantação futura, use domínios distintos.

@@ -17,7 +17,7 @@ export type Contact = {
     id: string;
     action: 'GRANTED' | 'REVOKED';
     source: string;
-    categories: Array<'SERVICE' | 'UTILITY' | 'MARKETING'>;
+    categories: Array<'SERVICE' | 'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>;
     evidence?: string | null;
     occurredAt: string;
     recordedByUser?: { id: string; name: string } | null;
@@ -44,6 +44,8 @@ export type Message = {
 
 export type Conversation = {
   id: string;
+  whatsappInstance?: { id: string; provider: string } | null;
+  serviceWindowOpen?: boolean;
   contact: Contact;
   status: string;
   automationState: string;

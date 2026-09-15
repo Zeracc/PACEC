@@ -57,14 +57,21 @@ function Require-Secret {
 
 $required = @(
   'PRODUCTION_ORIGIN', 'PRODUCTION_POSTGRES_PASSWORD', 'JWT_SECRET',
-  'ENCRYPTION_KEY', 'UAZAPI_BASE_URL', 'UAZAPI_TOKEN',
-  'UAZAPI_INSTANCE_ID', 'UAZAPI_WEBHOOK_SECRET', 'R2_ENDPOINT',
+  'ENCRYPTION_KEY', 'R2_ENDPOINT',
   'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET',
   'PADDLEOCR_API_TOKEN', 'DISCORD_ALERT_WEBHOOK_URL'
 )
 foreach ($name in $required) { Require-Secret $name }
 Require-Secret 'JWT_SECRET' 32
-Require-Secret 'UAZAPI_WEBHOOK_SECRET' 32
+if (-not [string]::IsNullOrWhiteSpace($values['UAZAPI_WEBHOOK_SECRET'])) {
+  Require-Secret 'UAZAPI_WEBHOOK_SECRET' 32
+  Require-Secret 'UAZAPI_INSTANCE_ID'
+}
+if (-not [string]::IsNullOrWhiteSpace($values['META_APP_SECRET']) -or
+    -not [string]::IsNullOrWhiteSpace($values['META_WEBHOOK_VERIFY_TOKEN'])) {
+  Require-Secret 'META_APP_SECRET' 16
+  Require-Secret 'META_WEBHOOK_VERIFY_TOKEN' 16
+}
 Require-Secret 'PADDLEOCR_API_TOKEN' 24
 if (-not [string]::IsNullOrWhiteSpace($values['UAZAPI_WEBHOOK_HMAC_SECRET'])) {
   Require-Secret 'UAZAPI_WEBHOOK_HMAC_SECRET' 32

@@ -35,63 +35,75 @@
   isolation: isolate;
 }
 
+/* Botão redondo só com a seta: o rótulo saiu porque o aria-label já
+   nomeia a ação e o texto competia com o conteúdo das colunas. Flex +
+   viewBox quadrado centram o chevron de verdade, coisa que o glifo
+   tipográfico "‹" nunca fazia (ele nasce deslocado na caixa da fonte). */
 .kanban-edge-navigation {
   position: absolute;
   z-index: 3;
   top: calc(50% + 9px);
-  display: grid;
-  width: 58px;
-  height: 104px;
-  align-content: center;
-  justify-items: center;
-  gap: 4px;
-  border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
-  border-radius: 15px;
+  display: flex;
+  width: 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 50%;
   color: var(--ink);
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  box-shadow: 0 10px 28px rgba(10, 40, 31, 0.14);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  /* Tokens em vez de rgba fixo: no tema escuro a sombra teal antiga
+     sumia contra o fundo. */
+  box-shadow: var(--shadow);
   cursor: pointer;
   touch-action: none;
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  backdrop-filter: blur(10px);
   transform: translateY(-50%);
   transition:
     color 150ms ease,
+    border-color 150ms ease,
     background 150ms ease,
     box-shadow 150ms ease,
     transform 150ms ease;
 }
 
 .kanban-edge-navigation-previous {
-  left: -30px;
+  left: -24px;
 }
 
 .kanban-edge-navigation-next {
-  right: -30px;
+  right: -24px;
 }
 
-.kanban-edge-navigation:hover,
+.kanban-edge-navigation:hover {
+  color: var(--brand-dark);
+  border-color: color-mix(in srgb, var(--brand) 40%, transparent);
+  background: var(--brand-soft);
+  box-shadow: var(--shadow-hover);
+  transform: translateY(-50%) scale(1.06);
+}
+
 .kanban-edge-navigation:focus-visible {
   color: var(--brand-dark);
+  border-color: var(--brand);
   background: var(--brand-soft);
-  box-shadow: 0 14px 32px rgba(10, 40, 31, 0.22);
-  outline: 0;
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .kanban-edge-navigation:active {
-  transform: translateY(-50%) scale(0.96);
+  transform: translateY(-50%) scale(0.94);
 }
 
-.kanban-edge-navigation > span {
-  font-size: 36px;
-  font-weight: 350;
-  line-height: 0.8;
-}
-
-.kanban-edge-navigation > small {
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+.kanban-edge-navigation > svg {
+  width: 22px;
+  height: 22px;
+  /* O botão captura o ponteiro para o scroll contínuo; o ícone nunca
+     deve virar alvo de evento. */
+  pointer-events: none;
 }
 
 .pipeline-page .kanban {
@@ -141,24 +153,23 @@
     --pipeline-card-name-size: 15px;
   }
 
+  /* 44px é o alvo mínimo de toque; no celular o botão fica quase todo
+     dentro do quadro para não vazar na borda da tela. */
   .kanban-edge-navigation {
-    width: 46px;
-    height: 76px;
+    width: 44px;
+    height: 44px;
   }
 
   .kanban-edge-navigation-previous {
-    left: -8px;
+    left: -6px;
   }
 
   .kanban-edge-navigation-next {
-    right: -8px;
+    right: -6px;
   }
 
-  .kanban-edge-navigation > span {
-    font-size: 30px;
-  }
-
-  .kanban-edge-navigation > small {
-    display: none;
+  .kanban-edge-navigation > svg {
+    width: 20px;
+    height: 20px;
   }
 }

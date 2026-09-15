@@ -1,11 +1,11 @@
 /* Authenticated workspace refresh */
 .sidebar {
   border-right: 0;
-  color: #edf7f2;
+  color: #edf7f5;
   background:
-    radial-gradient(circle at 20% 0%, rgba(61, 153, 120, 0.2), transparent 34%),
-    linear-gradient(180deg, #123f33 0%, #0b2e26 100%);
-  box-shadow: 8px 0 30px rgba(10, 41, 32, 0.08);
+    radial-gradient(circle at 20% 0%, rgba(61, 153, 148, 0.2), transparent 34%),
+    linear-gradient(180deg, #123d3f 0%, #0b2b2e 100%);
+  box-shadow: 8px 0 30px rgba(10, 41, 41, 0.08);
 }
 
 .sidebar .brand strong,
@@ -17,30 +17,28 @@
 .sidebar .brand small,
 .sidebar .organization-card small,
 .sidebar .profile-card small {
-  color: #a9c8bc;
+  color: #a9c8c5;
 }
 
 .sidebar .brand-mark {
-  color: var(--brand-dark);
-  background: linear-gradient(145deg, #f8d59d, #e6a34b);
   box-shadow: 0 7px 18px rgba(0, 0, 0, 0.2);
 }
 
 .sidebar .organization-card,
 .sidebar .profile-card {
-  border-color: rgba(223, 241, 234, 0.12);
+  border-color: rgba(223, 241, 239, 0.12);
   background: rgba(255, 255, 255, 0.065);
   box-shadow: none;
 }
 
 .sidebar .organization-card .avatar,
 .sidebar .profile-card .avatar {
-  color: #dff2ea;
-  background: rgba(144, 208, 184, 0.15);
+  color: #dff2f0;
+  background: rgba(144, 208, 203, 0.15);
 }
 
 .sidebar .nav-item {
-  color: #b9d2c8;
+  color: #b9d2d0;
 }
 
 .sidebar .nav-item > span {
@@ -50,7 +48,7 @@
   flex: 0 0 28px;
   place-items: center;
   border-radius: 8px;
-  color: #a9d5c4;
+  color: #a9d5d1;
   background: rgba(255, 255, 255, 0.055);
 }
 
@@ -65,19 +63,19 @@
 }
 
 .sidebar .nav-item.active > span {
-  color: #173f34;
+  color: #173e3f;
   background: #f1c57e;
 }
 
 .sidebar .icon-button {
-  color: #b9d2c8;
+  color: #b9d2d0;
 }
 
 .workspace {
   background:
     radial-gradient(
       circle at 92% 3%,
-      rgba(23, 107, 82, 0.055),
+      rgba(23, 107, 107, 0.055),
       transparent 25%
     ),
     var(--canvas);
@@ -85,7 +83,7 @@
 
 .page-header h1 {
   max-width: 780px;
-  color: #102a22;
+  color: #102a2a;
   font-family: inherit;
   font-weight: 720;
   letter-spacing: -0.035em;

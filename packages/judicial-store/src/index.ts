@@ -19,14 +19,19 @@ export type QueryJob = {
 };
 type Db = pg.Pool | pg.PoolClient;
 
-export function configureJudicialDatabase() {
-  const url = process.env.JURIDICO_DATABASE_URL;
-  if (!url) throw new Error('JURIDICO_DATABASE_URL_REQUIRED');
-  if (process.env.DATABASE_URL && process.env.DATABASE_URL !== url)
-    throw new Error('DATABASE_URL_MUST_MATCH_JURIDICO_DATABASE_URL');
-  process.env.DATABASE_URL = url;
-  return url;
-}
+export type JudicialWhatsAppInstance = {
+  organizationId: string;
+  provider: 'UAZAPI' | 'META_CLOUD';
+  externalInstanceId: string;
+  accessTokenEncrypted: string | null;
+  webhookSecretHash: string | null;
+  uazapiBaseUrl: string | null;
+  metaWabaId: string | null;
+  metaApiVersion: string | null;
+  metaJudicialTemplateName: string | null;
+  metaJudicialTemplateLanguage: string | null;
+};
+
 export class JudicialStore {
   readonly pool: pg.Pool;
   constructor(url: string) {
@@ -34,6 +39,53 @@ export class JudicialStore {
   }
   async close() {
     await this.pool.end();
+  }
+  async findActiveWhatsAppInstance(
+    provider: 'UAZAPI' | 'META_CLOUD',
+    externalInstanceId: string,
+  ): Promise<JudicialWhatsAppInstance | null> {
+    const result = await this.pool.query<JudicialWhatsAppInstance>(
+      `SELECT
+         "organizationId",provider,"externalInstanceId","accessTokenEncrypted",
+         "webhookSecretHash","uazapiBaseUrl","metaWabaId","metaApiVersion",
+         "metaJudicialTemplateName","metaJudicialTemplateLanguage"
+       FROM "WhatsAppInstance"
+       WHERE provider=$1 AND "externalInstanceId"=$2 AND "isActive"=true
+         AND "accessTokenEncrypted" IS NOT NULL
+       LIMIT 1`,
+      [provider, externalInstanceId],
+    );
+    return result.rows[0] ?? null;
+  }
+  async listActiveWhatsAppInstances(): Promise<JudicialWhatsAppInstance[]> {
+    return (
+      await this.pool.query<JudicialWhatsAppInstance>(
+        `SELECT
+           "organizationId",provider,"externalInstanceId","accessTokenEncrypted",
+           "webhookSecretHash","uazapiBaseUrl","metaWabaId","metaApiVersion",
+           "metaJudicialTemplateName","metaJudicialTemplateLanguage"
+         FROM "WhatsAppInstance"
+         WHERE provider IN ('UAZAPI','META_CLOUD') AND "isActive"=true
+           AND "accessTokenEncrypted" IS NOT NULL
+         ORDER BY "organizationId","createdAt"`,
+      )
+    ).rows;
+  }
+  async findActiveWhatsAppInstanceForOrganization(
+    organizationId: string,
+  ): Promise<JudicialWhatsAppInstance | null> {
+    const result = await this.pool.query<JudicialWhatsAppInstance>(
+      `SELECT
+         "organizationId",provider,"externalInstanceId","accessTokenEncrypted",
+         "webhookSecretHash","uazapiBaseUrl","metaWabaId","metaApiVersion",
+         "metaJudicialTemplateName","metaJudicialTemplateLanguage"
+       FROM "WhatsAppInstance"
+       WHERE "organizationId"=$1 AND provider IN ('UAZAPI','META_CLOUD')
+         AND "isActive"=true AND "accessTokenEncrypted" IS NOT NULL
+       ORDER BY "createdAt" LIMIT 1`,
+      [organizationId],
+    );
+    return result.rows[0] ?? null;
   }
   private async transaction<T>(operation: (db: pg.PoolClient) => Promise<T>) {
     const db = await this.pool.connect();
@@ -64,10 +116,44 @@ export class JudicialStore {
   async listCases(org: string) {
     return (
       await this.pool.query(
-        'SELECT * FROM judicial.cases WHERE organization_id=$1 ORDER BY created_at DESC',
+        // client_names agrega os contatos com acesso ativo (grant não
+        // revogado) — um processo pode ter mais de um autorizado (ex. co
+        // partes), então a coluna "Cliente" da lista mostra todos.
+        'SELECT c.*, u.name AS lawyer_name, clients.client_names FROM judicial.cases c ' +
+          'LEFT JOIN "User" u ON u.id=c.assigned_lawyer_id ' +
+          'LEFT JOIN LATERAL (' +
+          "SELECT string_agg(DISTINCT ct.name, ', ' ORDER BY ct.name) AS client_names " +
+          'FROM judicial.grants g JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id ' +
+          'WHERE g.case_id=c.id AND g.organization_id=c.organization_id AND g.revoked_at IS NULL' +
+          ') clients ON true ' +
+          'WHERE c.organization_id=$1 ORDER BY c.created_at DESC',
         [org],
       )
     ).rows;
+  }
+  // null desvincula — o processo continua existindo sem responsável (ex.
+  // advogado saiu do escritório), nunca é obrigatório ter um.
+  async assignLawyer(
+    org: string,
+    actor: string,
+    caseId: string,
+    lawyerId: string | null,
+  ) {
+    return this.transaction(async (db) => {
+      const result = await db.query(
+        'UPDATE judicial.cases SET assigned_lawyer_id=$3 WHERE organization_id=$1 AND id=$2 RETURNING *',
+        [org, caseId, lawyerId],
+      );
+      if (!result.rowCount) throw new Error('JUDICIAL_CASE_NOT_FOUND');
+      await this.audit(
+        db,
+        org,
+        actor,
+        lawyerId ? 'LAWYER_ASSIGNED' : 'LAWYER_UNASSIGNED',
+        caseId,
+      );
+      return result.rows[0];
+    });
   }
   async listContacts(org: string) {
     return (
@@ -85,6 +171,127 @@ export class JudicialStore {
         [id, org, number, title],
       );
       await this.audit(db, org, actor, 'CASE_CREATED', id);
+      return result.rows[0];
+    });
+  }
+  // Cadastra o processo E aprova o acesso do contato num único commit —
+  // usado pelo atalho "cadastrar processo jurídico" a partir de um lead já
+  // existente do CRM (Lead.contactId já aponta pra essa mesma tabela
+  // "Contact"). Evita a janela de inconsistência de criar o caso e depois
+  // aprovar o grant como duas chamadas HTTP separadas (a segunda podendo
+  // falhar sozinha e deixar um processo cadastrado sem ninguém autorizado).
+  async createCaseWithGrant(
+    org: string,
+    actor: string,
+    number: string,
+    title: string,
+    contactId: string,
+  ) {
+    return this.transaction(async (db) => {
+      const caseId = randomUUID();
+      const created = await db.query(
+        'INSERT INTO judicial.cases(id,organization_id,process_number,title) VALUES($1,$2,$3,$4) RETURNING *',
+        [caseId, org, number, title],
+      );
+      await this.audit(db, org, actor, 'CASE_CREATED', caseId);
+      const grantId = randomUUID();
+      const grant = await db.query(
+        'INSERT INTO judicial.grants(id,organization_id,case_id,contact_id,verified_phone,approved_by) SELECT $1,$2,$3,c.id,c.phone,$4 FROM "Contact" c WHERE c."organizationId"=$2 AND c.id=$5 AND c."optedOutAt" IS NULL RETURNING *',
+        [grantId, org, caseId, actor, contactId],
+      );
+      if (!grant.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
+      await this.audit(db, org, actor, 'GRANT_APPROVED', grantId);
+      return { case: created.rows[0], grant: grant.rows[0] };
+    });
+  }
+  // Cadastro em lote (ex.: importação de CSV/Excel). Cada linha é
+  // independente: uma linha com número duplicado ou inválida não derruba
+  // as outras — reporta separado em `failed` pra quem chamou decidir o que
+  // fazer (mostrar na tela, deixar corrigir e reenviar só as que falharam).
+  // O contato já vem resolvido (criado/reaproveitado via upsert) por quem
+  // chamou — este método não tem acesso ao Prisma, só ao pool cru do
+  // schema judicial — e cada linha nasce com o acesso desse contato já
+  // aprovado, mesma regra do cadastro avulso (ver JudicialController).
+  async importCases(
+    org: string,
+    actor: string,
+    rows: { number: string; title: string; contactId: string }[],
+  ) {
+    const created: NonNullable<
+      Awaited<ReturnType<JudicialStore['createCaseWithGrant']>>
+    >['case'][] = [];
+    const failed: { number: string; title: string; reason: string }[] = [];
+    for (const row of rows) {
+      if (!/^\d{7}-\d{2}\.\d{4}\.8\.13\.\d{4}$/.test(row.number)) {
+        failed.push({
+          number: row.number,
+          title: row.title,
+          reason: 'FORMATO_INVALIDO',
+        });
+        continue;
+      }
+      try {
+        const result = await this.createCaseWithGrant(
+          org,
+          actor,
+          row.number,
+          row.title,
+          row.contactId,
+        );
+        created.push(result.case);
+      } catch (error) {
+        const duplicate =
+          error instanceof Error &&
+          /duplicate key|unique constraint/i.test(error.message);
+        failed.push({
+          number: row.number,
+          title: row.title,
+          reason: duplicate ? 'JA_CADASTRADO' : 'ERRO_INESPERADO',
+        });
+      }
+    }
+    return { created, failed };
+  }
+  // Alertas de urgência (prazo, pendência, retorno) são sinalizados
+  // manualmente pelo escritório — não existe fonte estruturada de prazo
+  // processual nos snapshots do tribunal hoje pra detectar isso sozinho.
+  // A notificação (Notification genérica do CRM) e o envio por WhatsApp ao
+  // advogado responsável são orquestrados no controller, que já tem acesso
+  // ao Prisma/WhatsApp — este método só grava o alerta em si.
+  async createAlert(
+    org: string,
+    actor: string,
+    caseId: string,
+    category: string,
+    content: string,
+    dueAt: string | null,
+  ) {
+    return this.transaction(async (db) => {
+      const id = randomUUID();
+      const result = await db.query(
+        'INSERT INTO judicial.case_alerts(id,organization_id,case_id,category,content,due_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+        [id, org, caseId, category, content, dueAt, actor],
+      );
+      await this.audit(db, org, actor, 'CASE_ALERT_CREATED', id);
+      return result.rows[0];
+    });
+  }
+  async listAlerts(org: string, caseId: string) {
+    return (
+      await this.pool.query(
+        'SELECT * FROM judicial.case_alerts WHERE organization_id=$1 AND case_id=$2 ORDER BY resolved_at IS NOT NULL, created_at DESC',
+        [org, caseId],
+      )
+    ).rows;
+  }
+  async resolveAlert(org: string, actor: string, alertId: string) {
+    return this.transaction(async (db) => {
+      const result = await db.query(
+        'UPDATE judicial.case_alerts SET resolved_at=now() WHERE organization_id=$1 AND id=$2 AND resolved_at IS NULL RETURNING *',
+        [org, alertId],
+      );
+      if (!result.rowCount) throw new Error('JUDICIAL_ALERT_NOT_FOUND');
+      await this.audit(db, org, actor, 'CASE_ALERT_RESOLVED', alertId);
       return result.rows[0];
     });
   }
@@ -119,6 +326,45 @@ export class JudicialStore {
         [org, grantId],
       );
       await this.audit(db, org, actor, 'GRANT_REVOKED', grantId);
+    });
+  }
+  // Troca do contato autorizado de um processo (ex.: cliente mudou de
+  // WhatsApp) — revoga o grant atual e aprova um novo, no lugar de editar
+  // o telefone do contato "por baixo": o telefone verificado fica
+  // congelado no grant no momento da aprovação (ver activeGrant/request),
+  // então editar o Contact em si deixaria o grant existente inerte sem
+  // nenhum registro explícito de troca. Revogar+aprovar de novo preserva a
+  // auditoria (quem revogou, quem aprovou o número novo, quando) — a
+  // mesma trilha que já existe pra qualquer outra mudança de acesso.
+  async replaceGrant(
+    org: string,
+    actor: string,
+    grantId: string,
+    newContactId: string,
+  ) {
+    return this.transaction(async (db) => {
+      const current = await db.query(
+        'SELECT case_id FROM judicial.grants WHERE organization_id=$1 AND id=$2 AND revoked_at IS NULL FOR UPDATE',
+        [org, grantId],
+      );
+      if (!current.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
+      await db.query(
+        'UPDATE judicial.grants SET revoked_at=now() WHERE organization_id=$1 AND id=$2',
+        [org, grantId],
+      );
+      await db.query(
+        "UPDATE judicial.queries SET status='CANCELED',error_code='ACCESS_REVOKED' WHERE organization_id=$1 AND grant_id=$2 AND status IN ('PENDING','PROCESSING')",
+        [org, grantId],
+      );
+      await this.audit(db, org, actor, 'GRANT_REVOKED', grantId);
+      const newId = randomUUID();
+      const created = await db.query(
+        'INSERT INTO judicial.grants(id,organization_id,case_id,contact_id,verified_phone,approved_by) SELECT $1,$2,$3,c.id,c.phone,$4 FROM "Contact" c WHERE c."organizationId"=$2 AND c.id=$5 AND c."optedOutAt" IS NULL RETURNING *',
+        [newId, org, current.rows[0].case_id, actor, newContactId],
+      );
+      if (!created.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
+      await this.audit(db, org, actor, 'GRANT_APPROVED', newId);
+      return created.rows[0];
     });
   }
   private async activeGrant(db: Db, org: string, grantId: string) {
@@ -314,4 +560,5 @@ export class JudicialStore {
   }
 }
 
+export * from './isolation.js';
 export * from './messaging.js';

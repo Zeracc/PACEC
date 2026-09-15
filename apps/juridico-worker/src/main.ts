@@ -7,7 +7,8 @@ import {
 } from '@pacec/judicial-store';
 import {
   JudicialDeliveryProcessor,
-  loadJudicialWhatsApp,
+  loadJudicialWhatsAppEnvironment,
+  resolveJudicialWhatsApp,
 } from '@pacec/judicial-whatsapp';
 import { TjmgCollector } from '@pacec/tjmg-collector';
 
@@ -53,14 +54,37 @@ const resolveCollector: CollectorResolver = (tribunal): JudicialCollector => {
   return auto;
 };
 const processor = new JudicialQueryProcessor(store, resolveCollector);
-const whatsapp = loadJudicialWhatsApp();
-const delivery = whatsapp
-  ? new JudicialDeliveryProcessor(new JudicialMessagingStore(store), whatsapp)
-  : null;
-const deliveryTick = () =>
-  void delivery
-    ?.tick()
-    .catch(() => console.error('JUDICIAL_DELIVERY_TICK_FAILED'));
+const whatsappEnvironment = loadJudicialWhatsAppEnvironment();
+const messaging = new JudicialMessagingStore(store);
+let deliveryRun: Promise<void> | undefined;
+const deliveryTick = () => {
+  if (!whatsappEnvironment || deliveryRun) return;
+  deliveryRun = (async () => {
+    const instances = await store.listActiveWhatsAppInstances();
+    for (const instance of instances) {
+      try {
+        const config = resolveJudicialWhatsApp(whatsappEnvironment, instance);
+        await new JudicialDeliveryProcessor(messaging, config).tick();
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code;
+        console.error(
+          JSON.stringify({
+            event: 'JUDICIAL_DELIVERY_INSTANCE_FAILED',
+            instance: instance.externalInstanceId,
+            code:
+              typeof code === 'string'
+                ? code
+                : error instanceof Error
+                  ? error.message
+                  : 'UNKNOWN_ERROR',
+          }),
+        );
+      }
+    }
+  })().finally(() => {
+    deliveryRun = undefined;
+  });
+};
 const deliveryInterval = setInterval(deliveryTick, 2000);
 deliveryTick();
 const tick = () =>
@@ -72,7 +96,7 @@ tick();
 async function shutdown() {
   clearInterval(interval);
   clearInterval(deliveryInterval);
-  await delivery?.stop();
+  await deliveryRun;
   await processor.stop();
   await store.close();
 }

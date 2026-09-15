@@ -1,5 +1,7 @@
 # PACEC
 
+> **Antes de desenvolver, corrigir ou implantar, leia [guardrails.md](guardrails.md).**
+
 > **Status: MVP em testes.** O PACEC ainda não está homologado para operação
 > real. Não utilize dados de clientes, credenciais reais ou envio de mensagens
 > em produção sem concluir o roteiro de homologação.

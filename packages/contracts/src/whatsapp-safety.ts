@@ -1,5 +1,32 @@
 export const WHATSAPP_SERVICE_WINDOW_HOURS = 24;
 
+/** Meta policy is checked again at dispatch time, including queued human replies. */
+export function evaluateMetaOutboundPolicy(input: {
+  optedOut: boolean;
+  hasActiveConsent: boolean;
+  automationPaused: boolean;
+  humanAuthored: boolean;
+  circuitClosed: boolean;
+  lastInboundAt?: Date | null;
+  hasTemplate: boolean;
+  now?: Date;
+}):
+  | { action: 'FREE_FORM' | 'TEMPLATE' }
+  | { action: 'BLOCK' | 'HUMAN_REQUIRED'; code: string } {
+  if (input.optedOut)
+    return { action: 'BLOCK', code: 'WHATSAPP_CONTACT_OPTED_OUT' };
+  if (input.automationPaused && !input.humanAuthored)
+    return { action: 'BLOCK', code: 'WHATSAPP_AUTOMATION_PAUSED' };
+  if (!input.hasActiveConsent)
+    return { action: 'HUMAN_REQUIRED', code: 'WHATSAPP_CONSENT_REQUIRED' };
+  if (!input.circuitClosed)
+    return { action: 'HUMAN_REQUIRED', code: 'WHATSAPP_CIRCUIT_OPEN' };
+  if (input.hasTemplate) return { action: 'TEMPLATE' };
+  if (isInsideWhatsAppServiceWindow(input.lastInboundAt, input.now))
+    return { action: 'FREE_FORM' };
+  return { action: 'HUMAN_REQUIRED', code: 'META_APPROVED_TEMPLATE_REQUIRED' };
+}
+
 export const WHATSAPP_QUALITY_POLICY = {
   lookbackHours: 24,
   cooldownMinutes: 60,
@@ -34,7 +61,7 @@ export function isInsideWhatsAppServiceWindow(
 ) {
   if (!lastInboundAt) return false;
   const age = now.getTime() - lastInboundAt.getTime();
-  return age >= 0 && age <= WHATSAPP_SERVICE_WINDOW_HOURS * 60 * 60 * 1_000;
+  return age >= 0 && age < WHATSAPP_SERVICE_WINDOW_HOURS * 60 * 60 * 1_000;
 }
 
 export function evaluateWhatsAppOutboundPolicy(input: {

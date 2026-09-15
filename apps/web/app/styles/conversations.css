@@ -198,7 +198,7 @@
 
 .message.outbound {
   align-self: flex-end;
-  border-color: #c7e0d5;
+  border-color: #c7e0dd;
   border-radius: 12px 12px 3px 12px;
   background: var(--brand-soft);
 }
