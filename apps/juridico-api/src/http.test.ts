@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, test } from 'bun:test';
 
-test('HTTP: session and CSRF remain enforced', async () => {
+test('HTTP: application boots with shared Nest dependencies and blank optional WhatsApp settings', async () => {
   const port = 32000 + Math.floor(Math.random() * 10000);
   const child = Bun.spawn([process.execPath, 'src/main.ts'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)),
@@ -15,7 +15,12 @@ test('HTTP: session and CSRF remain enforced', async () => {
       JURIDICO_JWT_SECRET: 'synthetic_jwt_secret_000000000000000',
       JURIDICO_API_PORT: String(port),
       JURIDICO_WEB_ORIGIN: 'http://localhost:3102',
-      JURIDICO_ENABLE_WHATSAPP: 'false',
+      JURIDICO_ENABLE_WHATSAPP: 'true',
+      ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+      META_APP_SECRET: '',
+      META_WEBHOOK_VERIFY_TOKEN: '',
+      UAZAPI_BASE_URL: '',
+      UAZAPI_WEBHOOK_HMAC_SECRET: '',
     },
     stdout: 'ignore',
     stderr: 'pipe',
