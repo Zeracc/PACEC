@@ -25,7 +25,7 @@ const workerEnvironmentSchema = z
     R2_ACCESS_KEY_ID: z.string().trim().min(1).optional(),
     R2_SECRET_ACCESS_KEY: z.string().trim().min(1).optional(),
     R2_BUCKET: z.string().trim().min(1).optional(),
-    WHATSAPP_PROVIDER: z.enum(['mock', 'uazapi']).default('mock'),
+    WHATSAPP_PROVIDER: z.enum(['mock', 'uazapi', 'per_client']).default('mock'),
     ENCRYPTION_KEY: z.string().optional(),
     UAZAPI_BASE_URL: z.string().trim().url().optional(),
     UAZAPI_TOKEN: z.string().trim().min(16).optional(),
@@ -42,6 +42,15 @@ const workerEnvironmentSchema = z
     DISCORD_ALERT_WEBHOOK_URL: z.string().trim().url().optional(),
   })
   .superRefine((environment, context) => {
+    if (
+      environment.WHATSAPP_PROVIDER === 'per_client' &&
+      Buffer.from(environment.ENCRYPTION_KEY ?? '', 'base64').byteLength !== 32
+    )
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ENCRYPTION_KEY'],
+        message: 'A 32-byte base64 key is required for per-client credentials.',
+      });
     if (environment.SECURITY_ALERTS_ENABLED) {
       const webhook = environment.DISCORD_ALERT_WEBHOOK_URL;
       if (
@@ -110,5 +119,14 @@ const workerEnvironmentSchema = z
 export type WorkerEnvironment = z.infer<typeof workerEnvironmentSchema>;
 
 export function loadWorkerEnvironment(): WorkerEnvironment {
-  return parseEnvironment('worker', workerEnvironmentSchema);
+  return parseEnvironment(
+    'worker',
+    workerEnvironmentSchema,
+    Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([key, value]) =>
+          !/^(UAZAPI_|META_)/.test(key) || Boolean(value?.trim()),
+      ),
+    ),
+  );
 }

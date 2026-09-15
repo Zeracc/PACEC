@@ -113,6 +113,28 @@ export default function ProcessesPage() {
             consultas do escritório.
           </p>
         </div>
+        <div className="inline-actions">
+          <button
+            className="secondary-button"
+            onClick={() => {
+              setShowImport((current) => !current);
+              setShowNewCase(false);
+            }}
+            type="button"
+          >
+            {showImport ? 'Fechar importação' : 'Importar CSV'}
+          </button>
+          <button
+            className="primary-button"
+            onClick={() => {
+              setShowNewCase((current) => !current);
+              setShowImport(false);
+            }}
+            type="button"
+          >
+            {showNewCase ? 'Fechar cadastro' : '+ Cadastrar processo'}
+          </button>
+        </div>
       </header>
       <p className="pilot section-gap">
         Ambiente de homologação · consultas TJMG de primeiro grau (PJe e eproc)
@@ -133,26 +155,6 @@ export default function ProcessesPage() {
         <div className="panel-heading">
           <div>
             <h2>Processos do escritório</h2>
-            <div className="inline-actions inline-actions--compact section-gap">
-              <button
-                className="secondary-button"
-                onClick={() => {
-                  setShowImport((current) => !current);
-                  setShowNewCase(false);
-                }}
-              >
-                {showImport ? 'Fechar importação' : 'Importar CSV'}
-              </button>
-              <button
-                className="primary-button"
-                onClick={() => {
-                  setShowNewCase((current) => !current);
-                  setShowImport(false);
-                }}
-              >
-                {showNewCase ? 'Fechar' : '+ Novo processo'}
-              </button>
-            </div>
           </div>
           <label className="filter-field">
             Buscar

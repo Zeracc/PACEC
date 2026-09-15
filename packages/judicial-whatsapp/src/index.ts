@@ -93,6 +93,7 @@ export async function acceptJudicialWebhook(
     instanceId: config.instanceId,
     externalId: event.providerMessageId,
     phone: `+${event.senderPhone}`,
+    name: event.senderName,
     text: event.text ?? '',
   });
 }

@@ -15,6 +15,13 @@ atendimento geral e publicação de produção ainda estão pendentes.
 O worker deste produto não consome a outbox contábil nem inicia OCR contábil.
 NODE_ENV=production é recusado nesta fase de homologação.
 
+Ao receber a primeira mensagem, o webhook jurídico também cria ou reaproveita
+o contato no CRM, registra um lead `NEW` na primeira etapa do funil e abre a
+conversa para atendimento. Isso torna a entrada visível imediatamente em
+Painel, Clientes, Funil e Conversas, sem conceder acesso a processo algum. A
+migration `005_crm_inbound_sync.sql` recupera remetentes recebidos antes dessa
+sincronização.
+
 ## Estrutura
 
 - apps/api, apps/web, apps/worker: produto contábil existente.

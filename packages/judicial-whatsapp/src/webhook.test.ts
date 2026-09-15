@@ -22,6 +22,7 @@ const payload = {
     chatid: '5511999990000@s.whatsapp.net',
     fromMe: false,
     text: 'CONSULTAR',
+    senderName: 'Cliente de teste',
   },
 };
 
@@ -71,6 +72,7 @@ test('webhook: trusted instance, secret, direct sender; reject groups, LID, echo
       instanceId: 'legal',
       externalId: 'in-1',
       phone: '+5511999990000',
+      name: 'Cliente de teste',
       text: 'CONSULTAR',
     },
   ]);

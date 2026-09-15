@@ -10,6 +10,7 @@ export type JudicialInbound = {
   instanceId: string;
   externalId: string;
   phone: string;
+  name?: string;
   text: string;
 };
 export type JudicialSend = (input: {
@@ -55,6 +56,7 @@ export class JudicialMessagingStore {
       );
       if (!receipt.rowCount) return { duplicate: true };
       const inboundId = receipt.rows[0].id;
+      await this.registerCrmInbound(db, input);
       const command = parseJudicialCommand(input.text);
       const contacts = await db.query(
         'SELECT id,"optedOutAt" FROM "Contact" WHERE "organizationId"=$1 AND phone=$2',
@@ -136,6 +138,110 @@ export class JudicialMessagingStore {
       );
       return { accepted: true };
     });
+  }
+
+  private async registerCrmInbound(db: pg.PoolClient, input: JudicialInbound) {
+    const contactId = randomUUID();
+    const contact = await db.query(
+      `INSERT INTO "Contact"(id,"organizationId",phone,name,"createdAt","updatedAt")
+       VALUES($1,$2,$3,$4,now(),now())
+       ON CONFLICT("organizationId",phone) DO UPDATE SET
+         name=COALESCE("Contact".name,EXCLUDED.name),"updatedAt"=now()
+       RETURNING id`,
+      [contactId, input.organizationId, input.phone, input.name ?? null],
+    );
+    const resolvedContactId: string = contact.rows[0].id;
+
+    let stage = await db.query(
+      `SELECT s.id FROM "PipelineStage" s
+       JOIN "Pipeline" p ON p.id=s."pipelineId"
+       WHERE s."organizationId"=$1 AND p."isDefault"=true
+       ORDER BY s.position LIMIT 1`,
+      [input.organizationId],
+    );
+    if (!stage.rowCount) {
+      const pipelineId = randomUUID();
+      await db.query(
+        `INSERT INTO "Pipeline"(id,"organizationId",name,"isDefault","createdAt","updatedAt")
+         VALUES($1,$2,'Atendimento jurídico',true,now(),now())
+         ON CONFLICT("organizationId",name) DO UPDATE SET "isDefault"=true,"updatedAt"=now()`,
+        [pipelineId, input.organizationId],
+      );
+      const pipeline = await db.query(
+        `SELECT id FROM "Pipeline" WHERE "organizationId"=$1 AND name='Atendimento jurídico'`,
+        [input.organizationId],
+      );
+      const stageId = randomUUID();
+      await db.query(
+        `INSERT INTO "PipelineStage"(id,"organizationId","pipelineId",name,position,"createdAt","updatedAt")
+         VALUES($1,$2,$3,'Novo contato',0,now(),now())
+         ON CONFLICT("pipelineId",name) DO NOTHING`,
+        [stageId, input.organizationId, pipeline.rows[0].id],
+      );
+      stage = await db.query(
+        `SELECT id FROM "PipelineStage" WHERE "pipelineId"=$1 ORDER BY position LIMIT 1`,
+        [pipeline.rows[0].id],
+      );
+    }
+
+    let lead = await db.query(
+      `SELECT id FROM "Lead" WHERE "organizationId"=$1 AND "contactId"=$2
+       AND status IN ('NEW','QUALIFYING','QUALIFIED','NURTURING')
+       ORDER BY "createdAt" DESC LIMIT 1`,
+      [input.organizationId, resolvedContactId],
+    );
+    if (!lead.rowCount) {
+      const leadId = randomUUID();
+      await db.query(
+        `INSERT INTO "Lead"(id,"organizationId","contactId","pipelineStageId",status,source,"createdAt","updatedAt")
+         VALUES($1,$2,$3,$4,'NEW','WHATSAPP',now(),now())`,
+        [leadId, input.organizationId, resolvedContactId, stage.rows[0].id],
+      );
+      lead = { ...lead, rows: [{ id: leadId }], rowCount: 1 };
+    }
+    const leadId: string = lead.rows[0].id;
+
+    let conversation = await db.query(
+      `SELECT id FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2
+       AND status<>'CLOSED' ORDER BY "lastMessageAt" DESC NULLS LAST LIMIT 1`,
+      [input.organizationId, resolvedContactId],
+    );
+    if (!conversation.rowCount) {
+      const conversationId = randomUUID();
+      await db.query(
+        `INSERT INTO "Conversation"(id,"organizationId","contactId","leadId",status,"automationState","unreadCount","lastMessageAt","createdAt","updatedAt")
+         VALUES($1,$2,$3,$4,'OPEN','WAITING_HUMAN',1,now(),now(),now())`,
+        [conversationId, input.organizationId, resolvedContactId, leadId],
+      );
+      conversation = {
+        ...conversation,
+        rows: [{ id: conversationId }],
+        rowCount: 1,
+      };
+    } else {
+      await db.query(
+        `UPDATE "Conversation" SET "leadId"=COALESCE("leadId",$2),"unreadCount"="unreadCount"+1,
+         "lastMessageAt"=now(),"updatedAt"=now() WHERE id=$1`,
+        [conversation.rows[0].id, leadId],
+      );
+    }
+    await db.query(
+      `INSERT INTO "Message"(id,"organizationId","conversationId","providerMessageId",direction,type,status,content,"providerTimestamp","createdAt")
+       VALUES($1,$2,$3,$4,'INBOUND','TEXT','DELIVERED',$5,now(),now())
+       ON CONFLICT("organizationId","providerMessageId") DO NOTHING`,
+      [
+        randomUUID(),
+        input.organizationId,
+        conversation.rows[0].id,
+        input.externalId,
+        input.text,
+      ],
+    );
+    return {
+      contactId: resolvedContactId,
+      leadId,
+      conversationId: conversation.rows[0].id,
+    };
   }
   async dispatchOne(org: string, instance: string, send: JudicialSend) {
     const delivery = await this.transaction(async (db) => {

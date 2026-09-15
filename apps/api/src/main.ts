@@ -34,6 +34,8 @@ async function bootstrap() {
     'DATABASE_URL',
     'JWT_SECRET',
     'ENCRYPTION_KEY',
+    'META_APP_SECRET',
+    'META_WEBHOOK_VERIFY_TOKEN',
     'UAZAPI_TOKEN',
     'UAZAPI_WEBHOOK_SECRET',
     'UAZAPI_WEBHOOK_HMAC_SECRET',
@@ -72,6 +74,10 @@ async function bootstrap() {
     express.json({
       limit: environment.REQUEST_BODY_LIMIT,
       verify: (request, _response, buffer) => {
+        if (request.url?.includes('/webhooks/whatsapp/meta')) {
+          (request as Request & { rawBody?: Buffer }).rawBody =
+            Buffer.from(buffer);
+        }
         if (request.url?.includes('/webhooks/whatsapp/uazapi/')) {
           const signature = request.headers['x-uazapi-signature'];
           const valid = verifyUazapiWebhookHmac(

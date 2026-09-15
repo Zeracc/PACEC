@@ -234,6 +234,14 @@ test('WhatsApp SQL: receipt is idempotent, query and reply survive repository re
   const scenario = await messagingScenario();
   expect(await messaging.accept(scenario.inbound)).toEqual({ accepted: true });
   expect(await messaging.accept(scenario.inbound)).toEqual({ duplicate: true });
+  const crm = await db.query(
+    `SELECT
+       (SELECT count(*)::int FROM "Lead" WHERE "organizationId"=$1 AND "contactId"=$2) AS leads,
+       (SELECT count(*)::int FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2) AS conversations,
+       (SELECT count(*)::int FROM "Message" m JOIN "Conversation" c ON c.id=m."conversationId" WHERE c."organizationId"=$1 AND c."contactId"=$2) AS messages`,
+    [org, scenario.contact],
+  );
+  expect(crm.rows[0]).toEqual({ leads: 1, conversations: 1, messages: 1 });
   expect(await store.listQueries(org, scenario.record.id)).toHaveLength(1);
   let body = '';
   const send = async (input: { text: string }) => {

@@ -58,6 +58,7 @@ const storedWebhookSchema = z.object({
   occurredAt: z.string().datetime(),
   senderPhone: z.string().optional(),
   providerMessageId: z.string().optional(),
+  clientMessageId: z.string().optional(),
   text: z.string().optional(),
   senderName: z.string().optional(),
   connectionStatus: z.string().optional(),
@@ -139,7 +140,7 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
       const instance = await createRepositories(
         getPrismaClient(),
       ).whatsappInstances.findActiveByProviderExternalId(
-        'UAZAPI',
+        event.provider === 'meta_cloud' ? 'META_CLOUD' : 'UAZAPI',
         event.providerInstanceId,
       );
       if (!instance || instance.organizationId !== item.organizationId) {
@@ -214,6 +215,33 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
     }
     const senderPhone = event.senderPhone;
     const providerMessageId = event.providerMessageId;
+    // On a media retry, business effects are already committed. Resume only the download.
+    const existing = await getPrismaClient().message.findFirst({
+      where: { organizationId: input.organizationId, providerMessageId },
+      include: { media: true },
+    });
+    if (existing) {
+      const media = existing.media[0];
+      if (
+        event.media &&
+        media &&
+        !['AVAILABLE', 'QUARANTINED'].includes(media.status) &&
+        this.mediaStorage
+      ) {
+        await this.mediaStorage.ingest({
+          organizationId: input.organizationId,
+          whatsappInstanceId: input.whatsappInstanceId,
+          messageMediaId: media.id,
+          providerMediaId: event.media.id,
+          mimeType: event.media.mimeType,
+          fileName: event.media.fileName,
+        });
+      }
+      await createRepositories(
+        getPrismaClient(),
+      ).processedWebhooks.markProcessedById(webhookEventId);
+      return;
+    }
     const streamKey = [
       input.organizationId,
       input.whatsappInstanceId,
@@ -423,7 +451,8 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
           false,
         );
       }
-      await repositories.processedWebhooks.markProcessedById(webhookEventId);
+      if (!media || !this.mediaStorage)
+        await repositories.processedWebhooks.markProcessedById(webhookEventId);
       return {
         contact,
         conversation,
@@ -452,23 +481,19 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
           : undefined) ?? result.processText?.collectionSubmissionComplete,
     });
     if (event.media && result.media && this.mediaStorage) {
-      await this.mediaStorage
-        .ingest({
-          organizationId: input.organizationId,
-          messageMediaId: result.media.id,
-          providerMediaId: event.media.id,
-          sourceUrl: event.media.url,
-          mimeType: event.media.mimeType,
-          fileName: event.media.fileName,
-          declaredSize: event.media.sizeBytes,
-        })
-        .catch((error: unknown) => {
-          logger.error('media.ingestion.failed', {
-            organizationId: input.organizationId,
-            messageMediaId: result.media?.id,
-            errorCode: error instanceof Error ? error.name : 'UNKNOWN',
-          });
-        });
+      await this.mediaStorage.ingest({
+        organizationId: input.organizationId,
+        messageMediaId: result.media.id,
+        whatsappInstanceId: input.whatsappInstanceId,
+        providerMediaId: event.media.id,
+        sourceUrl: event.media.url,
+        mimeType: event.media.mimeType,
+        fileName: event.media.fileName,
+        declaredSize: event.media.sizeBytes,
+      });
+      await createRepositories(
+        getPrismaClient(),
+      ).processedWebhooks.markProcessedById(webhookEventId);
     }
   }
 
@@ -494,10 +519,33 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
     } as const;
     const status = statuses[event.type as keyof typeof statuses];
     if (!status) return;
-    const previous = await repositories.messages.findByProviderMessageId(
+    let previous = await repositories.messages.findByProviderMessageId(
       { organizationId: input.organizationId },
       event.providerMessageId,
     );
+    if (!previous && event.provider === 'meta_cloud' && event.clientMessageId) {
+      const pending = await repositories.messages.findByClientMessageId(
+        { organizationId: input.organizationId },
+        event.clientMessageId,
+      );
+      if (
+        pending?.direction === 'OUTBOUND' &&
+        pending.whatsappInstanceId === input.whatsappInstanceId &&
+        !pending.providerMessageId &&
+        pending.providerSendStartedAt
+      ) {
+        await repositories.messages.markSent(
+          { organizationId: input.organizationId },
+          pending.id,
+          event.providerMessageId,
+          event.occurredAt,
+        );
+        previous = pending;
+      }
+    }
+    // Status callbacks can beat the send response/outbox transaction.
+    if (!previous && event.provider === 'meta_cloud')
+      throw new Error('META_STATUS_AWAITING_SEND_RESULT');
     const result = await repositories.messages.updateProviderStatus(
       { organizationId: input.organizationId },
       event.providerMessageId,
@@ -534,6 +582,12 @@ export class WebhookProcessingService implements OnModuleInit, OnModuleDestroy {
       scope,
       contactId,
     );
+    if (
+      event.provider === 'meta_cloud' &&
+      latest &&
+      event.occurredAt <= latest.occurredAt
+    )
+      return 'UNCHANGED' as const;
     if (latest?.action === 'GRANTED') return 'UNCHANGED' as const;
     if (
       (latest?.action === 'REVOKED' || currentlyOptedOut) &&

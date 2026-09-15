@@ -19,6 +19,7 @@ import { UazapiError, UazapiWhatsAppProvider } from '@pacec/whatsapp';
 
 import { Public } from '../auth/decorators.js';
 import { SecurityNotifier } from '../platform/security-notifier.js';
+import { UazapiWebhookCredentialService } from './uazapi-webhook-credential.service.js';
 import { WebhookIngestionService } from './webhook-ingestion.service.js';
 
 @ApiTags('webhooks')
@@ -28,6 +29,7 @@ export class UazapiWebhookController {
     private readonly provider: UazapiWhatsAppProvider,
     private readonly ingestion: WebhookIngestionService,
     private readonly securityNotifier: SecurityNotifier,
+    private readonly credentials: UazapiWebhookCredentialService,
   ) {}
 
   @Public()
@@ -42,7 +44,7 @@ export class UazapiWebhookController {
   @ApiParam({
     name: 'secret',
     required: true,
-    description: 'Segredo local configurado em UAZAPI_WEBHOOK_SECRET.',
+    description: 'Segredo do webhook configurado para esta instância.',
   })
   @ApiBody({
     description: 'Payload original entregue pela Uazapi.',
@@ -57,9 +59,11 @@ export class UazapiWebhookController {
     @Headers('x-pacec-uazapi-hmac-valid') hmacValid?: string,
   ) {
     if (
-      !this.provider.verifyWebhookRouteSecret(routeSecret) ||
-      (hmacValid !== 'true' &&
-        !(await this.provider.verifyWebhook({ signature: routeSecret })))
+      !(await this.credentials.verify(
+        instanceId,
+        routeSecret,
+        hmacValid === 'true',
+      ))
     ) {
       await this.securityNotifier.alert('security.webhook.signature_invalid', {
         instanceId,
@@ -70,7 +74,7 @@ export class UazapiWebhookController {
     try {
       return await this.ingestion.accept(
         instanceId,
-        await this.provider.normalizeWebhook(payload),
+        await this.provider.normalizeWebhook(payload, instanceId),
       );
     } catch (error) {
       if (error instanceof UazapiError) {

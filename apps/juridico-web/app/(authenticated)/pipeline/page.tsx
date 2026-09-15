@@ -52,6 +52,11 @@ export default function PipelinePage() {
     void load().catch((caught) =>
       setError(caught instanceof Error ? caught.message : 'Falha ao carregar.'),
     );
+    const refresh = window.setInterval(
+      () => void load().catch(() => undefined),
+      15_000,
+    );
+    return () => window.clearInterval(refresh);
   }, [filters]);
 
   useEffect(
