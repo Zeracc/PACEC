@@ -23,14 +23,29 @@ migration `005_crm_inbound_sync.sql` recupera remetentes recebidos antes dessa
 sincronização.
 
 O WhatsApp jurídico resolve `UAZAPI` ou `META_CLOUD` pelo cadastro
-`WhatsAppInstance` da organização. Phone Number ID, WABA, token criptografado,
-versão da Graph API e template jurídico opcional são cadastrados uma vez em
-Configurações > Conectar WhatsApp e reutilizados pelo PACEC Jud. Para Meta, o
-callback é `https://SEU_HOST/webhooks/juridico/meta`; o GET usa o
-`META_WEBHOOK_VERIFY_TOKEN` global e o POST valida a assinatura com o
-`META_APP_SECRET` global. Esses dois segredos identificam a aplicação PACEC na
-Meta; `ENCRYPTION_KEY` protege os tokens persistidos. Nenhum deles é repetido
-por escritório.
+`WhatsAppInstance` do escritório **no banco jurídico**. Phone Number ID, WABA,
+token criptografado, versão da Graph API e template jurídico opcional são
+cadastrados em Configurações > Conectar WhatsApp do painel jurídico. Para Meta,
+o callback é `https://SEU_HOST/webhooks/juridico/meta`; o GET usa o
+`META_WEBHOOK_VERIFY_TOKEN` e o POST valida a assinatura com o
+`META_APP_SECRET` do aplicativo Meta do Jurídico. Esses segredos e a
+`ENCRYPTION_KEY` ficam em `.env.juridico`, são próprios do Jurídico e não são
+repetidos por escritório. Um aplicativo Meta tem uma única URL de callback e
+atende um único produto.
+
+Mensagens que não são comandos recebem uma saudação com o nome do escritório e
+dois botões: **Consultar processo** (mesmo fluxo de `CONSULTAR`) e **Falar com
+a equipe**. Ao pedir a equipe, a conversa fica `WAITING_HUMAN` com
+`humanRequestReason=JUDICIAL_TEAM_REQUESTED`, os usuários ativos recebem uma
+notificação única e, por 24 horas, textos livres aguardam a equipe sem repetir o
+menu. `CONSULTAR` e `SAIR` continuam funcionando. Em provedores que exibem o
+menu como texto, o cliente pode responder `1` ou `2`. A migration
+`008_delivery_interactive.sql` guarda os botões de cada resposta.
+
+Cada resposta automática também é gravada como mensagem `OUTBOUND` da conversa
+do painel (texto ou `INTERACTIVE`, com as opções em `rawPayload`). Os eventos
+de status da Meta atualizam essa mensagem para entregue, lida ou falha; envios
+recusados ou incertos aparecem como falha com o código do provedor.
 
 Dentro da janela de 24 horas, o worker responde com texto livre. Fora dela,
 exige o template `UTILITY` opcional configurado na conexão do escritório; ele
@@ -49,28 +64,42 @@ automaticamente.
 - packages/judicial-store: tabelas e repositório judicial no PostgreSQL.
 - packages/tjmg-collector: navegador Playwright, sem runner de testes.
 
-O PACEC e o PACEC Jud usam o mesmo banco organizacional para compartilhar
-Organization, User, Contact, conversas e `WhatsAppInstance`. As tabelas de
-processos judiciais permanecem isoladas no schema `judicial`. Esse desenho
-permite que uma conexão WhatsApp cadastrada uma vez seja reutilizada pelo Jud
-sem copiar credenciais.
+Cada produto tem banco, domínio, instância WhatsApp e segredos próprios
+(`docs/deployment-separation.md` e `guardrails.md`, seção 3.1). O schema public
+do banco jurídico recebe as migrações existentes para reutilizar Organization,
+User, Session, Contact e auditoria. Isso cria também tabelas operacionais
+atualmente não utilizadas pelo Jurídico; não registra APIs contábeis nem
+compartilha registros com o banco contábil. As tabelas de processos ficam no
+schema `judicial`, instalado apenas no banco jurídico.
+
+O runtime jurídico carrega somente `.env.juridico` e recusa iniciar
+(`JURIDICO_MUST_NOT_SHARE_CONTABIL`) quando o banco, a `ENCRYPTION_KEY`, o JWT
+ou o token de verificação Meta coincidem com o `.env` contábil.
 
 ## Inicialização local (PowerShell)
 
-1. Configure o PostgreSQL compartilhado no `.env` da raiz.
-2. Copie examples/juridico/environment.example para .env.juridico e escolha os
-   segredos específicos do runtime jurídico.
+O banco jurídico local é o container `pacec-juridico-db` (`127.0.0.1:5544`,
+banco `pacec_juridico`). Ele não faz parte do `docker-compose.yml` e não sobe
+com `bun run db:up`. Não aponte os comandos seguintes ao banco do PACEC
+Contábil.
+
+1. Copie examples/juridico/environment.example para .env.juridico.
+2. Preencha as duas URLs com o mesmo banco jurídico e escolha segredos próprios.
 3. Execute na raiz:
 
 ```powershell
 bun install
-bun run db:up
-bun run db:deploy
+docker start pacec-juridico-db
+bun run juridico:db:deploy
 bun run juridico:migrate
-bun run juridico:bootstrap
+bun run juridico:bootstrap   # somente em banco jurídico vazio
 bunx playwright install chromium
 bun run dev:juridico
 ```
+
+`juridico:db:deploy` e `juridico:migrate` exibem o banco de destino antes de
+migrar. Faça backup antes de migrar um banco com dados. Nunca use
+`bun run db:deploy` para o Jurídico: esse comando migra o banco contábil.
 
 O bootstrap cria um escritório e um administrador; use uma única vez.
 Não use o seed contábil para configurar este produto.

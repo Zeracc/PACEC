@@ -65,8 +65,20 @@ const deliveryTick = () => {
       try {
         const config = resolveJudicialWhatsApp(whatsappEnvironment, instance);
         await new JudicialDeliveryProcessor(messaging, config).tick();
-      } catch {
-        console.error('JUDICIAL_DELIVERY_INSTANCE_FAILED');
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code;
+        console.error(
+          JSON.stringify({
+            event: 'JUDICIAL_DELIVERY_INSTANCE_FAILED',
+            instance: instance.externalInstanceId,
+            code:
+              typeof code === 'string'
+                ? code
+                : error instanceof Error
+                  ? error.message
+                  : 'UNKNOWN_ERROR',
+          }),
+        );
       }
     }
   })().finally(() => {

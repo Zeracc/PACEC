@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Logger,
   Param,
   Post,
   Query,
@@ -98,6 +99,7 @@ export class JudicialWhatsAppController {
 @ApiTags('WhatsApp jurídico')
 @Controller('webhooks/juridico/meta')
 export class JudicialMetaWhatsAppController {
+  private readonly logger = new Logger(JudicialMetaWhatsAppController.name);
   private readonly environment = loadJudicialWhatsAppEnvironment();
   private readonly messaging: JudicialMessagingStore;
 
@@ -164,10 +166,13 @@ export class JudicialMetaWhatsAppController {
           );
         }
         const config = configurations.get(instanceId);
-        if (
-          config &&
-          (await acceptJudicialMetaEvent(config, this.messaging, event))
-        )
+        if (!config) {
+          this.logger.warn(
+            `Evento Meta ignorado: Phone Number ID ${instanceId} sem conexão ativa em Configurações.`,
+          );
+          continue;
+        }
+        if (await acceptJudicialMetaEvent(config, this.messaging, event))
           accepted++;
       }
       return { accepted: true, events: accepted };
@@ -175,8 +180,13 @@ export class JudicialMetaWhatsAppController {
       if (
         error instanceof Error &&
         error.message === 'JUDICIAL_WEBHOOK_UNAUTHORIZED'
-      )
+      ) {
+        this.logger.warn('Webhook Meta rejeitado: assinatura inválida.');
         throw new UnauthorizedException();
+      }
+      this.logger.error(
+        `Falha ao processar webhook Meta: ${error instanceof Error ? error.message : String(error)}`,
+      );
       throw new BadRequestException('Evento Meta inválido.');
     }
   }
