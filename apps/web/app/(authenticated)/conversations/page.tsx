@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
+import { MetaTemplateComposer } from '../../../src/components/meta-template-composer';
 import { api, apiBaseUrl, jsonBody } from '../../../src/lib/api';
 import {
   getAutomationStatus,
@@ -589,6 +590,26 @@ export default function ConversationsPage() {
                   </button>
                 </form>
               )}
+              {canWrite &&
+                selected.whatsappInstance?.provider === 'META_CLOUD' && (
+                  <>
+                    <p>
+                      {selected.serviceWindowOpen
+                        ? 'Janela de atendimento aberta: texto livre permitido.'
+                        : 'Janela de 24 horas encerrada: é necessário um template aprovado. Sem template, o envio fica pendente para atendimento humano.'}
+                    </p>
+                    <MetaTemplateComposer
+                      key={selected.id}
+                      instanceId={selected.whatsappInstance.id}
+                      conversationId={selected.id}
+                      optedOut={Boolean(selected.contact.optedOutAt)}
+                      onSent={async () => {
+                        await open(selected.id, messagePage);
+                        await loadList();
+                      }}
+                    />
+                  </>
+                )}
             </>
           )}
         </article>

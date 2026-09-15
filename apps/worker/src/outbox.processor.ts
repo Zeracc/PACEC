@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 
 import { decryptSecret } from '@pacec/config/secret-crypto';
 import {
+  evaluateMetaOutboundPolicy,
   evaluateWhatsAppOutboundPolicy,
+  isInsideWhatsAppServiceWindow,
   qualityCircuitReason,
   WHATSAPP_QUALITY_POLICY,
   type WhatsAppOutboundPolicyPurpose,
@@ -17,6 +19,8 @@ import type { DiscordNotifier } from '@pacec/logger';
 import { logger } from '@pacec/logger';
 import {
   isUazapiError,
+  MetaCloudError,
+  MetaCloudWhatsAppProvider,
   UazapiHttpClient,
   UazapiWhatsAppProvider,
 } from '@pacec/whatsapp';
@@ -49,6 +53,12 @@ const outboundMessageBaseSchema = z.object({
 
 const outboundContentSchema = z.discriminatedUnion('kind', [
   z.object({
+    kind: z.literal('template'),
+    name: z.string().regex(/^[a-z0-9_]+$/),
+    language: z.string().min(2),
+    components: z.array(z.unknown()).optional(),
+  }),
+  z.object({
     kind: z.literal('text'),
     text: z.string().min(1).max(4_096),
   }),
@@ -73,6 +83,13 @@ const outboundContentSchema = z.discriminatedUnion('kind', [
 
 const outboundMessagePayloadSchema = outboundMessageBaseSchema.extend({
   content: outboundContentSchema,
+  fallbackTemplate: z
+    .object({
+      name: z.string().regex(/^[a-z0-9_]+$/),
+      language: z.string().min(2),
+      components: z.array(z.unknown()).optional(),
+    })
+    .optional(),
 });
 
 const legacySendTextPayloadSchema = outboundMessageBaseSchema.extend({
@@ -86,6 +103,7 @@ class DeliveryError extends Error {
     message: string,
     readonly retryable: boolean,
     readonly code: string,
+    readonly retryAfterMs?: number,
   ) {
     super(message);
   }
@@ -176,7 +194,19 @@ export class OutboxProcessor {
         }
       }
       const payload = this.parseOutboundPayload(item.type, item.payload);
-      if (this.environment.WHATSAPP_PROVIDER === 'uazapi') {
+      if (
+        payload.organizationId !== item.organizationId ||
+        payload.messageId !== item.messageId
+      )
+        throw new DeliveryError(
+          'Outbound scope mismatch.',
+          false,
+          'WHATSAPP_SCOPE_MISMATCH',
+        );
+      if (
+        this.environment.WHATSAPP_PROVIDER !== 'mock' &&
+        payload.provider !== 'META_CLOUD'
+      ) {
         const permit = await this.assertUazapiOutboundPolicy(
           item.organizationId,
           payload,
@@ -230,6 +260,7 @@ export class OutboxProcessor {
         failure.message,
         failure.retryable,
         item.type === 'OCR_PROCESS' ? 30_000 : undefined,
+        failure.retryAfterMs,
       );
       const terminal = !failure.retryable || item.attempts >= item.maxAttempts;
       const scope = { organizationId: item.organizationId };
@@ -532,6 +563,8 @@ export class OutboxProcessor {
     if (
       !context?.whatsappInstance ||
       context.whatsappInstance.provider !== 'UAZAPI' ||
+      context.whatsappInstance.provider !== payload.provider ||
+      context.conversation.contact.phone !== payload.recipientPhone ||
       context.whatsappInstance.externalInstanceId !== payload.externalInstanceId
     ) {
       throw new DeliveryError(
@@ -667,6 +700,7 @@ export class OutboxProcessor {
         acceptedAt: new Date(),
       };
     }
+    if (payload.provider === 'META_CLOUD') return this.sendMetaMessage(payload);
     if (payload.provider !== 'UAZAPI') {
       throw new DeliveryError(
         'Unsupported WhatsApp provider.',
@@ -695,7 +729,9 @@ export class OutboxProcessor {
             instance.accessTokenEncrypted,
             this.environment.ENCRYPTION_KEY ?? '',
           )
-        : this.environment.UAZAPI_TOKEN;
+        : this.environment.WHATSAPP_PROVIDER === 'uazapi'
+          ? this.environment.UAZAPI_TOKEN
+          : undefined;
     } catch {
       throw new DeliveryError(
         'WhatsApp instance credentials could not be decrypted.',
@@ -723,6 +759,12 @@ export class OutboxProcessor {
           webhookSecret: '',
         },
       );
+      if (payload.content.kind === 'template')
+        throw new DeliveryError(
+          'Templates require Meta Cloud.',
+          false,
+          'UNSUPPORTED_TEMPLATE_PROVIDER',
+        );
       if (payload.content.kind === 'choice') {
         return provider.sendChoice({
           organizationId: payload.organizationId,
@@ -749,8 +791,205 @@ export class OutboxProcessor {
     }
   }
 
+  private async sendMetaMessage(payload: OutboundMessagePayload) {
+    const scope = { organizationId: payload.organizationId };
+    const repositories = createRepositories(getPrismaClient());
+    const context = await repositories.messages.findOutboundPolicyContext(
+      scope,
+      payload.messageId,
+    );
+    const instance = context?.whatsappInstance;
+    if (
+      !context ||
+      !instance?.isActive ||
+      instance.provider !== 'META_CLOUD' ||
+      instance.externalInstanceId !== payload.externalInstanceId ||
+      context.conversation.contact.phone !== payload.recipientPhone
+    ) {
+      throw new DeliveryError(
+        'Invalid Meta tenant context.',
+        false,
+        'WHATSAPP_POLICY_CONTEXT_INVALID',
+      );
+    }
+    if (context.providerMessageId)
+      return {
+        providerMessageId: context.providerMessageId,
+        acceptedAt: context.sentAt ?? new Date(),
+      };
+    const handoff = async (code: string): Promise<never> => {
+      await withTransaction(async (repos) => {
+        await repos.conversations.requestHuman(
+          scope,
+          context.conversationId,
+          code,
+        );
+        const recipients = await repos.users.listNotificationRecipients(scope);
+        if (recipients.length && !context.conversation.humanRequestedAt)
+          await repos.notifications.createMany(scope, {
+            userIds: recipients.map((user) => user.id),
+            type: 'WHATSAPP_HUMAN_REQUIRED',
+            entityType: 'Conversation',
+            entityId: context.conversationId,
+            title: 'WhatsApp: envio pendente para atendimento humano',
+          });
+      });
+      throw new DeliveryError(code, false, code);
+    };
+    if (context.providerSendStartedAt)
+      return handoff('META_DELIVERY_UNCERTAIN');
+    const sendOnce = async (
+      send: () => Promise<{ providerMessageId: string; acceptedAt: Date }>,
+    ) => {
+      const claimed = await getPrismaClient().message.updateMany({
+        where: {
+          id: context.id,
+          organizationId: scope.organizationId,
+          providerSendStartedAt: null,
+          providerMessageId: null,
+        },
+        data: { providerSendStartedAt: new Date() },
+      });
+      if (!claimed.count) return handoff('META_DELIVERY_UNCERTAIN');
+      try {
+        return await send();
+      } catch (error) {
+        // A documented rejection can retry. An ambiguous result retains the durable marker.
+        if (
+          error instanceof MetaCloudError &&
+          error.code !== 'META_DELIVERY_UNCERTAIN'
+        )
+          await getPrismaClient().message.updateMany({
+            where: {
+              id: context.id,
+              organizationId: scope.organizationId,
+              providerMessageId: null,
+            },
+            data: { providerSendStartedAt: null },
+          });
+        throw error;
+      }
+    };
+    const now = new Date();
+    const consent = context.conversation.contact.whatsappConsents[0];
+    const lastInbound = context.conversation.messages[0];
+    const open = isInsideWhatsAppServiceWindow(
+      lastInbound?.providerTimestamp,
+      now,
+    );
+    if (
+      !open &&
+      payload.content.kind !== 'template' &&
+      payload.fallbackTemplate
+    )
+      payload = {
+        ...payload,
+        content: { kind: 'template', ...payload.fallbackTemplate },
+      };
+    const decision = evaluateMetaOutboundPolicy({
+      optedOut: Boolean(context.conversation.contact.optedOutAt),
+      hasActiveConsent:
+        consent?.action === 'GRANTED' && consent.occurredAt <= now,
+      automationPaused: Boolean(context.conversation.automationPausedAt),
+      humanAuthored: Boolean(context.createdByUserId),
+      circuitClosed: instance.qualityCircuitState === 'CLOSED',
+      lastInboundAt: lastInbound?.providerTimestamp,
+      hasTemplate: payload.content.kind === 'template',
+      now,
+    });
+    if (decision.action === 'BLOCK')
+      throw new DeliveryError(decision.code, false, decision.code);
+    if (decision.action === 'HUMAN_REQUIRED') return handoff(decision.code);
+    if (
+      !instance.accessTokenEncrypted ||
+      !instance.metaApiVersion ||
+      !instance.metaWabaId
+    )
+      return handoff('META_CONFIGURATION_REQUIRED');
+    let accessToken: string;
+    try {
+      accessToken = decryptSecret(
+        instance.accessTokenEncrypted,
+        this.environment.ENCRYPTION_KEY ?? '',
+      );
+    } catch {
+      return handoff('WHATSAPP_CREDENTIALS_INVALID');
+    }
+    const provider = new MetaCloudWhatsAppProvider({
+      phoneNumberId: instance.externalInstanceId,
+      accessToken,
+      apiVersion: instance.metaApiVersion,
+    });
+    try {
+      if (payload.content.kind === 'template') {
+        const content = payload.content;
+        // Query the authoritative catalog immediately before sending, including paused/rejected changes.
+        const template = (
+          await provider.listTemplates(instance.metaWabaId)
+        ).find(
+          (item) =>
+            item.name === content.name &&
+            item.language === content.language &&
+            item.status === 'APPROVED',
+        );
+        if (!template) return handoff('META_TEMPLATE_NOT_APPROVED');
+        const categories = consent?.categories ?? [];
+        if (
+          template.category === 'MARKETING' &&
+          !categories.includes('MARKETING')
+        )
+          return handoff('META_MARKETING_CONSENT_REQUIRED');
+        if (
+          template.category === 'AUTHENTICATION' &&
+          !categories.includes('AUTHENTICATION')
+        )
+          return handoff('META_AUTHENTICATION_CONSENT_REQUIRED');
+        if (
+          !['UTILITY', 'MARKETING', 'AUTHENTICATION'].includes(
+            template.category,
+          )
+        )
+          return handoff('META_TEMPLATE_CATEGORY_INVALID');
+        await getPrismaClient().message.updateMany({
+          where: { id: context.id, organizationId: scope.organizationId },
+          data: {
+            content: `[Template: ${template.name} / ${template.language}]`,
+            rawPayload: {
+              templateId: template.id,
+              templateName: template.name,
+              templateLanguage: template.language,
+              templateCategory: template.category,
+            },
+          },
+        });
+        return await sendOnce(() =>
+          provider.sendTemplate({ ...payload, ...content }),
+        );
+      }
+      const content = payload.content;
+      if (content.kind === 'choice')
+        return await sendOnce(() =>
+          provider.sendChoice({ ...payload, ...content }),
+        );
+      return await sendOnce(() =>
+        provider.sendText({ ...payload, text: content.text }),
+      );
+    } catch (error) {
+      if (error instanceof MetaCloudError && !error.retryable)
+        return handoff(error.code);
+      throw error;
+    }
+  }
+
   private normalizeError(error: unknown): DeliveryError {
     if (error instanceof DeliveryError) return error;
+    if (error instanceof MetaCloudError)
+      return new DeliveryError(
+        error.message,
+        error.retryable,
+        error.code,
+        error.retryAfterMs,
+      );
     if (error instanceof OcrProviderError) {
       return new DeliveryError(error.message, error.retryable, error.code);
     }

@@ -16,6 +16,7 @@ enum UserRole {
 }
 
 enum WhatsAppProvider {
+  META_CLOUD
   UAZAPI
   META
   EVOLUTION
@@ -28,6 +29,7 @@ enum WhatsAppConsentAction {
 }
 
 enum WhatsAppConsentCategory {
+  AUTHENTICATION
   SERVICE
   UTILITY
   MARKETING
@@ -338,7 +340,10 @@ model WhatsAppInstance {
   phoneNumber                String?
   connectionStatus           String               @default("UNKNOWN")
   connectedAt                DateTime?            @db.Timestamptz(3)
+  metaWabaId                 String?
+  metaApiVersion             String?
   accessTokenEncrypted       String?
+  webhookSecretHash          String?
   isActive                   Boolean              @default(true)
   qualityCircuitState        WhatsAppCircuitState @default(CLOSED)
   qualityCircuitOpenedAt     DateTime?            @db.Timestamptz(3)
@@ -1010,6 +1015,7 @@ model Message {
   content            String?
   rawPayload         Json?
   providerTimestamp  DateTime?         @db.Timestamptz(3)
+  providerSendStartedAt DateTime?       @db.Timestamptz(3)
   sentAt             DateTime?         @db.Timestamptz(3)
   deliveredAt        DateTime?         @db.Timestamptz(3)
   readAt             DateTime?         @db.Timestamptz(3)
@@ -1136,6 +1142,9 @@ model MessageTemplate {
   version        Int          @default(1)
   content        String
   variables      Json?
+  metaTemplateName String?
+  metaTemplateLanguage String?
+  metaTemplateComponents Json?
   isDefault      Boolean      @default(false)
   isActive       Boolean      @default(true)
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)

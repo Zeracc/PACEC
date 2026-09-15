@@ -73,6 +73,11 @@ export default function LeadsPage() {
     void load().catch((caught) =>
       setError(caught instanceof Error ? caught.message : 'Falha ao carregar.'),
     );
+    const refresh = window.setInterval(
+      () => void load().catch(() => undefined),
+      15_000,
+    );
+    return () => window.clearInterval(refresh);
   }, [query]);
 
   async function patch(id: string, path: string, body: unknown) {

@@ -199,6 +199,17 @@ export class FollowUpProcessor {
             clientMessageId: message.clientMessageId,
             recipientPhone: conversation.contact.phone,
             content: { kind: 'text', text },
+            ...(conversation.whatsappInstance.provider === 'META_CLOUD' &&
+            template?.metaTemplateName &&
+            template.metaTemplateLanguage
+              ? {
+                  fallbackTemplate: {
+                    name: template.metaTemplateName,
+                    language: template.metaTemplateLanguage,
+                    components: template.metaTemplateComponents ?? [],
+                  },
+                }
+              : {}),
             provider: conversation.whatsappInstance.provider,
             externalInstanceId:
               conversation.whatsappInstance.externalInstanceId,

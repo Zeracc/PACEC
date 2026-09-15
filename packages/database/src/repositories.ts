@@ -1463,6 +1463,9 @@ export class MessageTemplateRepository {
       code: string;
       content: string;
       variables?: Prisma.InputJsonValue;
+      metaTemplateName?: string;
+      metaTemplateLanguage?: string;
+      metaTemplateComponents?: Prisma.InputJsonValue;
       isDefault?: boolean;
     },
   ) {
@@ -1494,6 +1497,9 @@ export class WhatsAppInstanceRepository {
       displayName: string;
       phoneNumber?: string | null;
       accessTokenEncrypted?: string | null;
+      webhookSecretHash?: string | null;
+      metaWabaId?: string | null;
+      metaApiVersion?: string | null;
       isActive?: boolean;
     },
   ) {
@@ -2213,8 +2219,11 @@ export class ConversationRepository {
         whatsappInstance: true,
         messages: {
           where: { direction: 'INBOUND' },
-          select: { createdAt: true },
-          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true, providerTimestamp: true },
+          orderBy: [
+            { providerTimestamp: { sort: 'desc', nulls: 'last' } },
+            { createdAt: 'desc' },
+          ],
           take: 1,
         },
       },
@@ -2622,21 +2631,39 @@ export class MessageRepository {
     return { ...result, invalidTransition: result.count === 0 };
   }
 
-  markSent(
+  async markSent(
     scope: OrganizationScope,
     id: string,
     providerMessageId: string,
     sentAt: Date,
   ) {
-    return this.client.message.updateMany({
+    await this.client.message.updateMany({
       where: { id, organizationId: scope.organizationId },
-      data: { providerMessageId, status: 'SENT', sentAt },
+      data: { providerMessageId, sentAt },
+    });
+    return this.client.message.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        OR: [
+          { status: { in: ['PENDING', 'QUEUED', 'SENT'] } },
+          { status: 'FAILED', failureCode: 'META_DELIVERY_UNCERTAIN' },
+        ],
+      },
+      data: { status: 'SENT', failedAt: null, failureCode: null },
     });
   }
 
   markFailed(scope: OrganizationScope, id: string, failureCode: string) {
     return this.client.message.updateMany({
-      where: { id, organizationId: scope.organizationId },
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        status: { notIn: ['DELIVERED', 'READ'] },
+        ...(failureCode === 'META_DELIVERY_UNCERTAIN'
+          ? { providerMessageId: null }
+          : {}),
+      },
       data: {
         status: 'FAILED',
         failedAt: new Date(),
@@ -2731,8 +2758,11 @@ export class MessageRepository {
             },
             messages: {
               where: { direction: 'INBOUND' },
-              select: { createdAt: true },
-              orderBy: { createdAt: 'desc' },
+              select: { createdAt: true, providerTimestamp: true },
+              orderBy: [
+                { providerTimestamp: { sort: 'desc', nulls: 'last' } },
+                { createdAt: 'desc' },
+              ],
               take: 1,
             },
           },
@@ -3585,9 +3615,13 @@ export class OutboxRepository {
     error: string,
     retryable: boolean,
     baseBackoffMs = 1_000,
+    retryAfterMs = 0,
   ) {
     const deadLetter = !retryable || attempts >= maxAttempts;
-    const backoffMs = Math.min(60 * 60 * 1_000, baseBackoffMs * 2 ** attempts);
+    const backoffMs = Math.max(
+      retryAfterMs,
+      Math.min(60 * 60 * 1_000, baseBackoffMs * 2 ** attempts),
+    );
     return this.client.outboxMessage.update({
       where: { id },
       data: {

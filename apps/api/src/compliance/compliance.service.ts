@@ -79,7 +79,12 @@ export class ComplianceService {
   ) {
     const source = input.source?.trim();
     const evidence = input.evidence?.trim();
-    const allowedCategories = ['SERVICE', 'UTILITY', 'MARKETING'] as const;
+    const allowedCategories = [
+      'SERVICE',
+      'UTILITY',
+      'MARKETING',
+      'AUTHENTICATION',
+    ] as const;
     const categories = [
       ...new Set(
         input.categories?.map((category) => category.trim().toUpperCase()),
@@ -170,6 +175,8 @@ export class ComplianceService {
         );
         return {
           ...instance,
+          accessTokenEncrypted: undefined,
+          webhookSecretHash: undefined,
           quality: snapshot
             ? {
                 since: snapshot.since,

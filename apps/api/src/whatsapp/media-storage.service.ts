@@ -1,10 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { decryptSecret } from '@pacec/config/secret-crypto';
 import type {
   DocumentStorageProvider,
   WhatsAppProvider,
 } from '@pacec/contracts';
 import { createRepositories, getPrismaClient } from '@pacec/database';
 import { logger } from '@pacec/logger';
+import {
+  MetaCloudWhatsAppProvider,
+  UazapiHttpClient,
+  UazapiWhatsAppProvider,
+} from '@pacec/whatsapp';
 
 import { loadApiEnvironment } from '../config/env.js';
 import { SecurityNotifier } from '../platform/security-notifier.js';
@@ -28,6 +34,10 @@ const allowedMimeTypes = new Set([
   'audio/mpeg',
   'audio/ogg',
   'audio/mp4',
+  'audio/aac',
+  'audio/amr',
+  'video/mp4',
+  'video/3gpp',
 ]);
 
 export function matchesDocumentSignature(bytes: Uint8Array, mimeType: string) {
@@ -70,6 +80,7 @@ export class MediaStorageService {
     organizationId: string;
     messageMediaId: string;
     providerMediaId: string;
+    whatsappInstanceId?: string;
     sourceUrl?: string;
     mimeType: string;
     fileName?: string;
@@ -87,17 +98,65 @@ export class MediaStorageService {
       ) {
         throw new Error('MEDIA_TOO_LARGE');
       }
-      const media = input.sourceUrl
-        ? {
-            url: input.sourceUrl,
-            mimeType: input.mimeType,
-            fileName: input.fileName,
-          }
-        : await this.provider.getMedia({
-            organizationId: input.organizationId,
-            mediaId: input.providerMediaId,
+      const instance = input.whatsappInstanceId
+        ? await createRepositories(
+            getPrismaClient(),
+          ).whatsappInstances.findById(scope, input.whatsappInstanceId)
+        : null;
+      if (input.whatsappInstanceId && !instance?.isActive)
+        throw new Error('WHATSAPP_INSTANCE_UNAVAILABLE');
+      let provider = this.provider;
+      let meta: MetaCloudWhatsAppProvider | undefined;
+      if (instance && this.environment.WHATSAPP_PROVIDER !== 'mock') {
+        const token = instance.accessTokenEncrypted
+          ? decryptSecret(
+              instance.accessTokenEncrypted,
+              this.environment.ENCRYPTION_KEY ?? '',
+            )
+          : instance.provider === 'UAZAPI' &&
+              this.environment.WHATSAPP_PROVIDER === 'uazapi'
+            ? this.environment.UAZAPI_TOKEN
+            : undefined;
+        if (!token) throw new Error('WHATSAPP_CREDENTIALS_UNAVAILABLE');
+        if (instance.provider === 'META_CLOUD') {
+          meta = new MetaCloudWhatsAppProvider({
+            phoneNumberId: instance.externalInstanceId,
+            accessToken: token,
+            apiVersion: instance.metaApiVersion ?? '',
           });
-      const bytes = await this.download(media.url);
+        } else if (instance.provider === 'UAZAPI') {
+          provider = new UazapiWhatsAppProvider(
+            new UazapiHttpClient({
+              baseUrl: this.environment.UAZAPI_BASE_URL ?? '',
+              token,
+              timeoutMs: this.environment.UAZAPI_TIMEOUT_MS,
+              maxRetries: this.environment.UAZAPI_MAX_RETRIES,
+            }),
+            { instanceId: instance.externalInstanceId, webhookSecret: '' },
+          );
+        } else throw new Error('UNSUPPORTED_PROVIDER');
+      }
+      const media = meta
+        ? undefined
+        : input.sourceUrl
+          ? {
+              url: input.sourceUrl,
+              mimeType: input.mimeType,
+              fileName: input.fileName,
+            }
+          : await provider.getMedia({
+              organizationId: input.organizationId,
+              mediaId: input.providerMediaId,
+            });
+      const bytes = meta
+        ? await meta.downloadMedia(
+            {
+              organizationId: input.organizationId,
+              mediaId: input.providerMediaId,
+            },
+            this.environment.MEDIA_MAX_SIZE_BYTES,
+          )
+        : await this.download(media!.url);
       await this.malwareScanner.assertClean(bytes);
       const stored = await this.storage.store({
         organizationId: input.organizationId,

@@ -52,10 +52,22 @@ export class ConversationsController {
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['text'],
+      oneOf: [{ required: ['text'] }, { required: ['template'] }],
       properties: {
         text: { type: 'string', minLength: 1, maxLength: 4096 },
         clientMessageId: { type: 'string', format: 'uuid' },
+        template: {
+          type: 'object',
+          required: ['name', 'language'],
+          properties: {
+            name: { type: 'string' },
+            language: { type: 'string' },
+            components: {
+              type: 'array',
+              items: { type: 'object', additionalProperties: true },
+            },
+          },
+        },
       },
     },
   })
@@ -63,7 +75,12 @@ export class ConversationsController {
   sendMessage(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') conversationId: string,
-    @Body() input: { text?: string; clientMessageId?: string },
+    @Body()
+    input: {
+      text?: string;
+      clientMessageId?: string;
+      template?: { name: string; language: string; components?: unknown[] };
+    },
   ) {
     return this.conversations.sendMessage(user, conversationId, input);
   }

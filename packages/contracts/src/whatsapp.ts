@@ -1,3 +1,5 @@
+export type WhatsAppProviderName = 'UAZAPI' | 'META_CLOUD';
+
 export type SendTextInput = {
   organizationId: string;
   recipientPhone: string;
@@ -63,6 +65,7 @@ export type NormalizedWebhookEvent = {
   occurredAt: Date;
   senderPhone?: string;
   providerMessageId?: string;
+  clientMessageId?: string;
   text?: string;
   senderName?: string;
   connectionStatus?: string;

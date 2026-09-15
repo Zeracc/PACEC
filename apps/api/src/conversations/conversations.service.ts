@@ -7,13 +7,16 @@ import {
 } from '@nestjs/common';
 import {
   evaluateWhatsAppOutboundPolicy,
+  isInsideWhatsAppServiceWindow,
   WHATSAPP_QUALITY_POLICY,
 } from '@pacec/contracts';
 import {
   createRepositories,
   getPrismaClient,
+  type Prisma,
   withTransaction,
 } from '@pacec/database';
+import { z } from 'zod';
 
 import type { AuthenticatedUser } from '../auth/types.js';
 
@@ -66,8 +69,19 @@ export class ConversationsService {
     if (!conversation) throw new NotFoundException('Conversation not found.');
     await repositories.conversations.markRead(scope, id);
     const { _count, messages, ...details } = conversation;
+    const policy = await repositories.conversations.findOutboundPolicyContext(
+      scope,
+      id,
+    );
+    const instance = policy?.whatsappInstance;
     return {
       ...details,
+      whatsappInstance: instance
+        ? { id: instance.id, provider: instance.provider }
+        : null,
+      serviceWindowOpen: isInsideWhatsAppServiceWindow(
+        policy?.messages[0]?.providerTimestamp,
+      ),
       messages: [...messages].reverse(),
       messagePagination: {
         page: messagePage,
@@ -81,9 +95,26 @@ export class ConversationsService {
   async sendMessage(
     currentUser: AuthenticatedUser,
     conversationId: string,
-    input: { text?: string; clientMessageId?: string },
+    input: {
+      text?: string;
+      clientMessageId?: string;
+      template?: { name: string; language: string; components?: unknown[] };
+    },
   ) {
-    const text = input.text?.trim();
+    const templateResult = z
+      .object({
+        name: z.string().regex(/^[a-z0-9_]+$/),
+        language: z.string().min(2).max(20),
+        components: z.array(z.unknown()).optional(),
+      })
+      .optional()
+      .safeParse(input.template);
+    if (!templateResult.success)
+      throw new BadRequestException('Invalid Meta template.');
+    const template = templateResult.data;
+    const text = template
+      ? `[Template: ${template.name} / ${template.language}]`
+      : input.text?.trim();
     if (!text || text.length > 4_096) {
       throw new BadRequestException(
         'Message text must contain 1 to 4096 characters.',
@@ -113,6 +144,8 @@ export class ConversationsService {
       if (!conversation.whatsappInstance?.isActive) {
         throw new BadRequestException('WhatsApp instance is not active.');
       }
+      if (template && conversation.whatsappInstance.provider !== 'META_CLOUD')
+        throw new BadRequestException('Templates require Meta Cloud.');
       if (conversation.contact.optedOutAt) {
         throw new BadRequestException('Contact opted out of messages.');
       }
@@ -147,7 +180,10 @@ export class ConversationsService {
         lastInboundAt: policyContext.messages[0]?.createdAt,
         now,
       });
-      if (!outboundPolicy.allowed) {
+      if (
+        !outboundPolicy.allowed &&
+        conversation.whatsappInstance.provider !== 'META_CLOUD'
+      ) {
         throw new BadRequestException(outboundPolicy.code);
       }
 
@@ -170,7 +206,11 @@ export class ConversationsService {
           messageId: message.id,
           clientMessageId,
           recipientPhone: conversation.contact.phone,
-          content: { kind: 'text', text },
+          content: template
+            ? (JSON.parse(
+                JSON.stringify({ kind: 'template', ...template }),
+              ) as Prisma.InputJsonValue)
+            : { kind: 'text', text },
           provider: conversation.whatsappInstance.provider,
           externalInstanceId: conversation.whatsappInstance.externalInstanceId,
         },

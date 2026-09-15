@@ -420,6 +420,9 @@ export class CommercialSettingsService {
       code?: string;
       content?: string;
       variables?: string[];
+      metaTemplateName?: string;
+      metaTemplateLanguage?: string;
+      metaTemplateComponents?: unknown[];
       isDefault?: boolean;
     },
   ) {
@@ -432,6 +435,12 @@ export class CommercialSettingsService {
       ...content.matchAll(/\{\{([a-zA-Z0-9_]+)\}\}/g),
     ].map((match) => match[1]);
     const declared = new Set(input.variables ?? []);
+    if (
+      (input.metaTemplateName || input.metaTemplateLanguage) &&
+      (!/^[a-z0-9_]+$/.test(input.metaTemplateName ?? '') ||
+        !/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(input.metaTemplateLanguage ?? ''))
+    )
+      throw new BadRequestException('Invalid Meta template binding.');
     if (referencedVariables.some((variable) => !declared.has(variable))) {
       throw new BadRequestException('Template has undeclared variables.');
     }
@@ -441,6 +450,13 @@ export class CommercialSettingsService {
         code,
         content,
         variables: input.variables ?? [],
+        metaTemplateName: input.metaTemplateName,
+        metaTemplateLanguage: input.metaTemplateLanguage,
+        metaTemplateComponents: input.metaTemplateComponents
+          ? (JSON.parse(
+              JSON.stringify(input.metaTemplateComponents),
+            ) as Prisma.InputJsonValue)
+          : undefined,
         isDefault: input.isDefault,
       });
       await repositories.auditLogs.record(scope, {
