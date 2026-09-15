@@ -202,6 +202,7 @@ export async function acceptJudicialWebhook(
     phone: `+${event.senderPhone}`,
     name: event.senderName,
     text: event.text ?? '',
+    selectionId: event.selection?.id,
   });
 }
 
@@ -267,6 +268,7 @@ export async function acceptJudicialMetaEvent(
     phone: `+${event.senderPhone}`,
     name: event.senderName,
     text: event.text ?? '',
+    selectionId: event.selection?.id,
   });
   return true;
 }
@@ -296,13 +298,27 @@ export class JudicialDeliveryProcessor {
     text: string;
     clientMessageId: string;
     receivedAt: Date;
+    interactive?: {
+      footer?: string;
+      options: readonly { id: string; title: string }[];
+    };
   }) {
     const config = this.config;
     if (
       config.providerKind !== 'META_CLOUD' ||
       Date.now() - input.receivedAt.getTime() < 24 * 60 * 60 * 1_000
-    )
-      return config.provider.sendText(input);
+    ) {
+      if (!input.interactive) return config.provider.sendText(input);
+      return config.provider.sendChoice({
+        organizationId: input.organizationId,
+        recipientPhone: input.recipientPhone,
+        body: input.text,
+        options: [...input.interactive.options],
+        presentation: 'button',
+        footer: input.interactive.footer,
+        clientMessageId: input.clientMessageId,
+      });
+    }
     if (!config.fallbackTemplateName)
       throw new Error('JUDICIAL_META_TEMPLATE_REQUIRED');
     const templates = await config.provider.listTemplates(config.wabaId);

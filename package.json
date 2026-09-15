@@ -39,10 +39,12 @@
     "lint-staged": "lint-staged",
     "commitlint": "commitlint",
     "postinstall": "bun run db:generate",
-    "dev:juridico": "bun --env-file=.env --env-file=.env.juridico run dev:juridico:apps",
+    "dev:juridico": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run dev:juridico:apps",
     "dev:juridico:apps": "turbo dev --filter=@pacec/juridico-api --filter=@pacec/juridico-web --filter=@pacec/juridico-worker",
-    "juridico:migrate": "bun --env-file=.env --env-file=.env.juridico packages/judicial-store/src/migrate.ts",
-    "juridico:bootstrap": "bun --env-file=.env --env-file=.env.juridico apps/juridico-api/src/bootstrap-office.ts",
+    "juridico:db:status": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run --filter @pacec/database migrate:status",
+    "juridico:db:deploy": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run --filter @pacec/database migrate:deploy",
+    "juridico:migrate": "bun --env-file=.env.juridico packages/judicial-store/src/migrate.ts",
+    "juridico:bootstrap": "bun --env-file=.env.juridico apps/juridico-api/src/bootstrap-office.ts",
     "test:juridico": "bun test packages/judicial/src packages/judicial-store/src packages/judicial-whatsapp/src packages/auth/src/auth.test.ts apps/juridico-worker/src && bun run --filter @pacec/juridico-api test"
   },
   "lint-staged": {
