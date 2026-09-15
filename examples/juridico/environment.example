@@ -1,5 +1,11 @@
-# Copie para .env.juridico na raiz. O DATABASE_URL vem do .env compartilhado.
+# Copie para .env.juridico na raiz. O runtime jurídico carrega SOMENTE este
+# arquivo e recusa iniciar com banco ou segredos do .env contábil
+# (guardrails.md, seção 3.1).
 NODE_ENV=development
+# Banco exclusivo do Jurídico. As duas URLs devem ser idênticas: Prisma usa
+# DATABASE_URL e o schema judicial usa JURIDICO_DATABASE_URL.
+JURIDICO_DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico?schema=public
+DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico?schema=public
 JURIDICO_JWT_SECRET=SUBSTITUA_POR_UM_SEGREDO_ALEATORIO_DE_32_OU_MAIS_CARACTERES
 JURIDICO_WEB_ORIGIN=http://localhost:3102
 # PORT é lido nativamente pelo Next.js (apps/juridico-web/package.json) —
@@ -32,9 +38,14 @@ JURIDICO_ADMIN_EMAIL=admin@seu-escritorio.example
 JURIDICO_ADMIN_PASSWORD=SUBSTITUA_POR_SENHA_FORTE
 JURIDICO_OFFICE_NAME=Escritório de homologação jurídica
 
-# WhatsApp jurídico: usa as conexões cadastradas por escritório no PACEC.
+# WhatsApp jurídico. Phone Number ID, WABA, token, versão e template opcional
+# são cadastrados por escritório em Configurações > Conectar WhatsApp do painel
+# jurídico e ficam no banco jurídico. Nunca em variável de ambiente.
 JURIDICO_ENABLE_WHATSAPP=false
-# ENCRYPTION_KEY, META_APP_SECRET e META_WEBHOOK_VERIFY_TOKEN pertencem à
-# infraestrutura PACEC e são compartilhados com o runtime principal.
-# Phone Number ID, WABA, token, versão e template opcional são salvos por
-# organização em Configurações > Conectar WhatsApp.
+# Segredos próprios desta implantação jurídica; não reutilize os do contábil.
+# ENCRYPTION_KEY: node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+ENCRYPTION_KEY=SUBSTITUA_POR_BASE64_DE_32_BYTES
+# Segredo do aplicativo Meta usado pelo Jurídico (App Dashboard > Configurações básicas).
+META_APP_SECRET=SUBSTITUA_PELO_APP_SECRET_DO_APLICATIVO_META_JURIDICO
+# Token de verificação informado no callback Meta /webhooks/juridico/meta.
+META_WEBHOOK_VERIFY_TOKEN=SUBSTITUA_POR_TOKEN_ALEATORIO_DE_16_OU_MAIS_CARACTERES

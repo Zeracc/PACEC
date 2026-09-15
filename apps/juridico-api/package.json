@@ -5,8 +5,8 @@
   "type": "module",
   "exports": {},
   "scripts": {
-    "dev": "bun --env-file=../../.env --env-file=../../.env.juridico --watch src/main.ts",
-    "start": "bun --env-file=../../.env --env-file=../../.env.juridico src/main.ts",
+    "dev": "bun --env-file=../../.env.juridico --watch src/main.ts",
+    "start": "bun --env-file=../../.env.juridico src/main.ts",
     "build": "tsc -p tsconfig.json",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit -p tsconfig.json",
