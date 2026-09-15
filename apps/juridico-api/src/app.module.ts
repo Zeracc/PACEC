@@ -33,7 +33,11 @@ import {
 } from '@pacec/judicial-store';
 
 import { JudicialController, StatusController } from './judicial.controller.js';
-import { JudicialWhatsAppController } from './whatsapp.controller.js';
+import {
+  JudicialMetaWhatsAppController,
+  JudicialWhatsAppController,
+} from './whatsapp.controller.js';
+import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controller.js';
 
 // The generic CRM (leads, conversations, agenda, funnel, follow-ups, alerts,
 // team and org settings) is shared with the accounting product via
@@ -55,6 +59,8 @@ import { JudicialWhatsAppController } from './whatsapp.controller.js';
     JudicialController,
     StatusController,
     JudicialWhatsAppController,
+    JudicialMetaWhatsAppController,
+    JudicialWhatsAppSettingsController,
   ],
   providers: [
     AuthService,

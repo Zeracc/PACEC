@@ -35,8 +35,9 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
     req.headers.origin !== origin &&
     !(
-      req.method === 'POST' &&
-      /^\/webhooks\/juridico\/uazapi\/[^/]+\/[^/]+\/?$/.test(req.path)
+      (req.method === 'POST' &&
+        /^\/webhooks\/juridico\/uazapi\/[^/]+\/[^/]+\/?$/.test(req.path)) ||
+      (req.method === 'POST' && req.path === '/webhooks/juridico/meta')
     )
   ) {
     res.status(403).json({ message: 'Origem não autorizada.' });

@@ -304,14 +304,17 @@ export class UazapiWhatsAppProvider implements WhatsAppProvider {
     };
   }
 
-  async normalizeWebhook(payload: unknown): Promise<NormalizedWebhookEvent> {
+  async normalizeWebhook(
+    payload: unknown,
+    fallbackInstanceId = this.options.instanceId,
+  ): Promise<NormalizedWebhookEvent> {
     const parsed = uazapiWebhookSchema.safeParse(payload);
     if (!parsed.success) throw this.invalidWebhookPayload();
     const webhook = parsed.data as UazapiWebhookPayload;
     const event =
       typeof webhook.event === 'string' ? webhook.event : webhook.EventType;
     if (!event) throw this.invalidWebhookPayload();
-    const instanceId = webhook.instance?.id ?? this.options.instanceId;
+    const instanceId = webhook.instance?.id ?? fallbackInstanceId;
     const message = webhook.message;
     const messageUpdate =
       typeof webhook.event === 'object' ? webhook.event : undefined;

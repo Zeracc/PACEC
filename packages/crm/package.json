@@ -13,14 +13,16 @@
     "test": "bun test src/*.test.ts"
   },
   "dependencies": {
-    "@nestjs/common": "latest",
-    "@nestjs/core": "latest",
-    "@nestjs/swagger": "latest",
     "@pacec/auth": "workspace:*",
     "@pacec/config": "workspace:*",
     "@pacec/contracts": "workspace:*",
     "@pacec/database": "workspace:*",
     "@pacec/logger": "workspace:*",
     "@pacec/scheduling": "workspace:*"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "12.0.3",
+    "@nestjs/core": "12.0.3",
+    "@nestjs/swagger": "12.0.1"
   }
 }

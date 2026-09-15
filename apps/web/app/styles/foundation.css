@@ -1,16 +1,16 @@
 :root {
-  --ink: #13231e;
+  --ink: #132323;
   --muted: #66756f;
-  --line: #dce6e1;
+  --line: #dce6e4;
   --surface: #ffffff;
-  --canvas: #f2f6f4;
-  --brand: #176b52;
-  --brand-dark: #0f4939;
-  --brand-soft: #e4f2ec;
+  --canvas: #f2f6f5;
+  --brand: #176b6b;
+  --brand-dark: #0f4849;
+  --brand-soft: #e4f2f0;
   --accent: #e6a34b;
   --danger: #b54343;
-  --shadow: 0 14px 38px rgba(20, 54, 43, 0.075);
-  --shadow-hover: 0 18px 44px rgba(20, 54, 43, 0.13);
+  --shadow: 0 14px 38px rgba(20, 54, 53, 0.075);
+  --shadow-hover: 0 18px 44px rgba(20, 54, 53, 0.13);
 }
 
 .public-proposal {
@@ -224,6 +224,18 @@ a {
 .grid {
   display: grid;
   gap: 16px;
+}
+
+/* Espaçamento padrão entre os campos de um formulário — sem isso, label
+   após label (cada um já é "display:grid" por conta própria, mas sem
+   margem entre eles) ficava tudo colado, principalmente perceptível em
+   formulários curtos (checkbox + botão logo em seguida). Formulários com
+   layout próprio (.grid, .form-row, .composer etc.) já declaram seu
+   próprio `display` e continuam intactos — a regra abaixo só cobre quem
+   não pediu nada especial. */
+form {
+  display: grid;
+  gap: 14px;
 }
 
 .metric-grid {

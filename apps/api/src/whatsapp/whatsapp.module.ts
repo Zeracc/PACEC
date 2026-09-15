@@ -11,34 +11,44 @@ import { MessageTemplateFactory } from '../qualification/template.factory.js';
 import { MalwareScannerService } from './malware-scanner.service.js';
 import { MediaController } from './media.controller.js';
 import { MediaStorageService } from './media-storage.service.js';
+import { MetaWebhookController } from './meta-webhook.controller.js';
 import { MockWhatsAppProvider } from './mock.provider.js';
 import { UazapiWebhookController } from './uazapi-webhook.controller.js';
+import { UazapiWebhookCredentialService } from './uazapi-webhook-credential.service.js';
 import { WebhookIngestionService } from './webhook-ingestion.service.js';
 import { WebhookMetricsService } from './webhook-metrics.service.js';
 import { WebhookProcessingService } from './webhook-processing.service.js';
 import { WHATSAPP_PROVIDER } from './whatsapp.tokens.js';
+import { WhatsAppConfigurationController } from './whatsapp-configuration.controller.js';
 
 export { WHATSAPP_PROVIDER } from './whatsapp.tokens.js';
 
 export function selectWhatsAppProvider(
-  providerName: 'mock' | 'uazapi',
+  providerName: 'mock' | 'uazapi' | 'per_client',
   mockProvider: MockWhatsAppProvider,
   uazapiProvider: UazapiWhatsAppProvider,
 ): WhatsAppProvider {
   switch (providerName) {
     case 'mock':
       return mockProvider;
+    case 'per_client':
     case 'uazapi':
       return uazapiProvider;
   }
 }
 
 @Module({
-  controllers: [MediaController, UazapiWebhookController],
+  controllers: [
+    MediaController,
+    UazapiWebhookController,
+    MetaWebhookController,
+    WhatsAppConfigurationController,
+  ],
   providers: [
     WebhookIngestionService,
     WebhookMetricsService,
     WebhookProcessingService,
+    UazapiWebhookCredentialService,
     AppointmentSchedulingService,
     QualificationEngine,
     MessageTemplateFactory,

@@ -56,8 +56,8 @@
 }
 
 .metric-tone-brand {
-  --metric-color: #176b52;
-  --metric-soft: #e4f2ec;
+  --metric-color: #176b6b;
+  --metric-soft: #e4f2f0;
 }
 
 .metric-tone-warning {
@@ -71,8 +71,8 @@
 }
 
 .metric-tone-success {
-  --metric-color: #2a835c;
-  --metric-soft: #e6f4ec;
+  --metric-color: #2a8377;
+  --metric-soft: #e6f4f0;
 }
 
 .metric-tone-info {
@@ -82,7 +82,7 @@
 
 .metric-tone-neutral {
   --metric-color: #697771;
-  --metric-soft: #edf1ef;
+  --metric-soft: #edf1f0;
 }
 
 .metric-icon {
@@ -110,7 +110,7 @@
 }
 
 .metric-card-copy small {
-  color: #4d5d57;
+  color: #4d5d5c;
   font-size: 12px;
   font-weight: 700;
 }
@@ -156,12 +156,12 @@
 
 .funnel-panel .bar-track {
   height: 10px;
-  background: #edf2ef;
+  background: #edf2f1;
 }
 
 .funnel-panel .bar-track i {
-  background: linear-gradient(90deg, var(--brand), #43a27e);
-  box-shadow: 0 0 12px rgba(23, 107, 82, 0.22);
+  background: linear-gradient(90deg, var(--brand), #43a29b);
+  box-shadow: 0 0 12px rgba(23, 107, 107, 0.22);
 }
 
 .conversion-panel {
@@ -169,7 +169,7 @@
   background:
     radial-gradient(
       circle at 50% 24%,
-      rgba(54, 145, 111, 0.08),
+      rgba(54, 145, 138, 0.08),
       transparent 40%
     ),
     white;
@@ -236,7 +236,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  color: #475650;
+  color: #475655;
   font-size: 11px;
 }
 
@@ -265,7 +265,7 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   background: white;
-  box-shadow: 0 8px 24px rgba(20, 54, 43, 0.05);
+  box-shadow: 0 8px 24px rgba(20, 54, 53, 0.05);
   transition:
     transform 160ms ease,
     box-shadow 160ms ease;
@@ -278,7 +278,7 @@
 }
 
 .performance-card small {
-  color: #52615b;
+  color: #52615f;
   font-size: 11px;
   font-weight: 700;
 }
@@ -304,16 +304,16 @@
   min-height: 28px;
   padding: 5px 9px;
   border-radius: 999px;
-  color: #4d5d57;
-  background: #f0f4f2;
+  color: #4d5d5c;
+  background: #f0f4f3;
   font-size: 10px;
   font-weight: 700;
 }
 
 .health-indicator,
 .live-status {
-  color: #20664d;
-  background: #e7f4ee;
+  color: #206662;
+  background: #e7f4f2;
 }
 
 .health-indicator i,
@@ -321,8 +321,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #33a572;
-  box-shadow: 0 0 0 4px rgba(51, 165, 114, 0.12);
+  background: #33a594;
+  box-shadow: 0 0 0 4px rgba(51, 165, 148, 0.12);
 }
 
 .table-person {

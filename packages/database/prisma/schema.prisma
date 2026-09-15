@@ -16,6 +16,7 @@ enum UserRole {
 }
 
 enum WhatsAppProvider {
+  META_CLOUD
   UAZAPI
   META
   EVOLUTION
@@ -28,6 +29,7 @@ enum WhatsAppConsentAction {
 }
 
 enum WhatsAppConsentCategory {
+  AUTHENTICATION
   SERVICE
   UTILITY
   MARKETING
@@ -272,6 +274,11 @@ model User {
   organizationId                String                        @db.Uuid
   email                         String
   name                          String
+  // Opcional: WhatsApp pessoal do usuário, com país e DDD (ex.
+  // +5531999999999). Nunca usado pro fluxo de autenticação/cliente — só
+  // pra alertas internos (ex. prazo de processo jurídico) enviados direto
+  // ao responsável, fora do outbox de mensagens a contatos.
+  phone                         String?
   passwordHash                  String
   role                          UserRole                      @default(AGENT)
   isActive                      Boolean                       @default(true)
@@ -333,7 +340,13 @@ model WhatsAppInstance {
   phoneNumber                String?
   connectionStatus           String               @default("UNKNOWN")
   connectedAt                DateTime?            @db.Timestamptz(3)
+  uazapiBaseUrl              String?
+  metaWabaId                 String?
+  metaApiVersion             String?
+  metaJudicialTemplateName   String?
+  metaJudicialTemplateLanguage String?
   accessTokenEncrypted       String?
+  webhookSecretHash          String?
   isActive                   Boolean              @default(true)
   qualityCircuitState        WhatsAppCircuitState @default(CLOSED)
   qualityCircuitOpenedAt     DateTime?            @db.Timestamptz(3)
@@ -1005,6 +1018,7 @@ model Message {
   content            String?
   rawPayload         Json?
   providerTimestamp  DateTime?         @db.Timestamptz(3)
+  providerSendStartedAt DateTime?       @db.Timestamptz(3)
   sentAt             DateTime?         @db.Timestamptz(3)
   deliveredAt        DateTime?         @db.Timestamptz(3)
   readAt             DateTime?         @db.Timestamptz(3)
@@ -1131,6 +1145,9 @@ model MessageTemplate {
   version        Int          @default(1)
   content        String
   variables      Json?
+  metaTemplateName String?
+  metaTemplateLanguage String?
+  metaTemplateComponents Json?
   isDefault      Boolean      @default(false)
   isActive       Boolean      @default(true)
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)

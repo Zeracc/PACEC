@@ -233,30 +233,37 @@ export default function DashboardPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const to = new Date();
-    const from = new Date(to.getTime() - periodDays * 86_400_000);
-    const query = new URLSearchParams({
-      from: from.toISOString(),
-      to: to.toISOString(),
-    });
-    setError('');
-    Promise.all([
-      api<Summary>(`/dashboard/summary?${query}`),
-      api<Funnel>(`/dashboard/funnel?${query}`),
-      api<ResponseTime[]>(`/dashboard/response-times?${query}`),
-      api<OperationalMetrics>('/dashboard/metrics'),
-    ])
-      .then(([nextSummary, nextFunnel, nextResponseTimes, nextOperational]) => {
-        setSummary(nextSummary);
-        setFunnel(nextFunnel);
-        setResponseTimes(nextResponseTimes);
-        setOperational(nextOperational);
-      })
-      .catch((caught) =>
-        setError(
-          caught instanceof Error ? caught.message : 'Falha ao carregar.',
-        ),
-      );
+    const load = () => {
+      const to = new Date();
+      const from = new Date(to.getTime() - periodDays * 86_400_000);
+      const query = new URLSearchParams({
+        from: from.toISOString(),
+        to: to.toISOString(),
+      });
+      setError('');
+      return Promise.all([
+        api<Summary>(`/dashboard/summary?${query}`),
+        api<Funnel>(`/dashboard/funnel?${query}`),
+        api<ResponseTime[]>(`/dashboard/response-times?${query}`),
+        api<OperationalMetrics>('/dashboard/metrics'),
+      ])
+        .then(
+          ([nextSummary, nextFunnel, nextResponseTimes, nextOperational]) => {
+            setSummary(nextSummary);
+            setFunnel(nextFunnel);
+            setResponseTimes(nextResponseTimes);
+            setOperational(nextOperational);
+          },
+        )
+        .catch((caught) =>
+          setError(
+            caught instanceof Error ? caught.message : 'Falha ao carregar.',
+          ),
+        );
+    };
+    void load();
+    const refresh = window.setInterval(() => void load(), 15_000);
+    return () => window.clearInterval(refresh);
   }, [periodDays]);
 
   if (!summary) {

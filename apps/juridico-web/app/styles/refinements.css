@@ -19,11 +19,11 @@
   width: 28px;
   height: 28px;
   place-items: center;
-  border: 1px solid rgba(209, 232, 221, 0.2);
+  border: 1px solid rgba(209, 232, 228, 0.2);
   border-radius: 50%;
-  color: #d7eee4;
-  background: #174a3b;
-  box-shadow: 0 6px 15px rgba(1, 20, 14, 0.26);
+  color: #d7eeeb;
+  background: #174a4a;
+  box-shadow: 0 6px 15px rgba(1, 20, 20, 0.26);
   cursor: pointer;
   font-size: 21px;
   line-height: 1;
@@ -33,8 +33,152 @@
 }
 
 .sidebar-collapse-toggle:hover {
-  background: #23654f;
+  background: #236563;
   transform: scale(1.08);
+}
+
+/* Preferências da conta — acessadas pelo cartão do usuário no rodapé
+   do menu lateral, em vez de um controle solto no cabeçalho do drawer. */
+.profile-card-trigger {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.profile-card-trigger div {
+  min-width: 0;
+}
+
+.preferences-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(6, 20, 20, 0.5);
+}
+
+.preferences-panel {
+  width: 100%;
+  max-width: 380px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(1, 20, 20, 0.3);
+}
+
+.preferences-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.preferences-panel-identity {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+
+.preferences-panel-identity div {
+  min-width: 0;
+}
+
+.preferences-panel-identity strong {
+  display: block;
+  color: var(--ink);
+}
+
+.preferences-panel-identity small {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preferences-section-label {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.theme-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.theme-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--canvas);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
+}
+
+.theme-option:hover {
+  border-color: var(--brand);
+}
+
+.theme-option.active {
+  border-color: var(--brand);
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+}
+
+.preferences-panel-footer {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.preferences-panel-footer .secondary-button {
+  width: 100%;
+}
+
+.nav-section {
+  display: grid;
+  gap: 4px;
+}
+
+.nav-section + .nav-section {
+  margin-top: 14px;
+}
+
+.nav-group-label {
+  margin: 0 0 4px 12px;
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
 
 .app-shell.sidebar-collapsed {
@@ -53,21 +197,18 @@
 
 .sidebar-collapsed .brand > div,
 .sidebar-collapsed .organization-card > div,
-.sidebar-collapsed .profile-card > div {
+.sidebar-collapsed .profile-card-trigger > div {
   display: none;
-}
-
-.sidebar-collapsed .brand .theme-toggle {
-  width: 28px;
-  height: 28px;
-  margin-left: 0;
-  font-size: 14px;
 }
 
 .sidebar-collapsed .organization-card,
 .sidebar-collapsed .profile-card {
   justify-content: center;
   padding: 10px;
+}
+
+.sidebar-collapsed .profile-card-trigger {
+  justify-content: center;
 }
 
 .sidebar-collapsed .organization-card .avatar,
@@ -103,8 +244,8 @@
   height: 24px;
   place-items: center;
   border-radius: 50%;
-  color: #d7eee4;
-  background: #174a3b;
+  color: #d7eeeb;
+  background: #174a4a;
 }
 
 .sidebar-collapsed .profile-card {

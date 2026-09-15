@@ -5,6 +5,9 @@ export type User = {
   name: string;
   email: string;
   role: 'OWNER' | 'ADMIN' | 'MANAGER' | 'AGENT' | 'VIEWER';
+  // WhatsApp pessoal, opcional — usado só pra alertas internos de processo
+  // jurídico (advogado responsável vinculado a um caso).
+  phone?: string | null;
 };
 
 export type Contact = {

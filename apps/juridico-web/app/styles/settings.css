@@ -134,7 +134,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fafcfb;
-  color: #1e2f29;
+  color: #1e2f2e;
   font:
     12px/1.55 ui-monospace,
     SFMono-Regular,
@@ -204,7 +204,7 @@
 }
 
 .ocr-status-explanation.ocr-completed {
-  border-color: #abdcca;
+  border-color: #abdcd9;
   background: #f0faf6;
 }
 
@@ -388,12 +388,32 @@ legend {
   display: flex;
   width: 100%;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   padding: 15px 18px;
   border: 0;
   border-bottom: 1px solid var(--line);
   text-align: left;
   background: #f3faf7;
+}
+
+/* .notification agora é um <div> (linha inteira) com um <button> por
+   dentro só pra marcar como lida — precisa do próprio reset porque não
+   herda mais o "border:0/background/cursor" que vinha do elemento
+   <button> de antes. Existe pra caber um link de ação (ex. "Ver
+   processo") como segundo item da linha, sem aninhar <a> dentro de
+   <button> (inválido em HTML). */
+.notification > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
@@ -488,23 +508,86 @@ legend {
 }
 
 .login-aside {
+  position: relative;
   display: flex;
+  overflow: hidden;
   flex-direction: column;
   justify-content: space-between;
   padding: clamp(32px, 7vw, 90px);
-  color: #edf7f2;
+  color: #edf7f5;
   background:
-    linear-gradient(145deg, rgba(9, 54, 40, 0.92), rgba(22, 105, 80, 0.92)),
-    radial-gradient(circle at 20% 20%, #319575, transparent 45%);
+    linear-gradient(145deg, rgba(9, 54, 54, 0.92), rgba(22, 105, 105, 0.92)),
+    radial-gradient(circle at 20% 20%, #319593, transparent 45%);
+}
+
+.login-aside::before,
+.login-aside::after {
+  position: absolute;
+  border-radius: 50%;
+  opacity: 0.55;
+  filter: blur(60px);
+  content: '';
+  pointer-events: none;
+}
+
+.login-aside::before {
+  top: -12%;
+  left: -8%;
+  width: 46vw;
+  height: 46vw;
+  max-width: 520px;
+  max-height: 520px;
+  background: radial-gradient(circle, #2fd6c4, transparent 70%);
+  animation: login-orb-drift-a 18s ease-in-out infinite;
+}
+
+.login-aside::after {
+  right: -14%;
+  bottom: -16%;
+  width: 40vw;
+  height: 40vw;
+  max-width: 460px;
+  max-height: 460px;
+  background: radial-gradient(circle, #0d5151, transparent 70%);
+  animation: login-orb-drift-b 22s ease-in-out infinite;
+}
+
+.login-aside > * {
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes login-orb-drift-a {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+
+  50% {
+    transform: translate(6%, 8%) scale(1.12);
+  }
+}
+
+@keyframes login-orb-drift-b {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+
+  50% {
+    transform: translate(-5%, -6%) scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-aside::before,
+  .login-aside::after {
+    animation: none;
+  }
 }
 
 .brand-light {
   color: white;
-}
-
-.brand-light .brand-mark {
-  color: var(--brand-dark);
-  background: white;
 }
 
 .login-aside h1 {
@@ -518,7 +601,7 @@ legend {
 
 .login-aside p {
   max-width: 540px;
-  color: #c8ddd5;
+  color: #c8dddb;
   line-height: 1.7;
 }
 

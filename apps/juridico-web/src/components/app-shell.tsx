@@ -13,14 +13,17 @@ import {
 import { api } from '../lib/api';
 import type { User } from '../lib/types';
 
-const navigation = [
-  { href: '/dashboard', label: 'Visão geral', icon: '◫' },
+const workspaceNavigation = [
+  { href: '/dashboard', label: 'Painel', icon: '◫' },
   { href: '/conversations', label: 'Conversas', icon: '◌' },
-  { href: '/leads', label: 'Leads', icon: '◇' },
+  { href: '/leads', label: 'Clientes', icon: '◇' },
   { href: '/pipeline', label: 'Funil', icon: '▥' },
   { href: '/appointments', label: 'Agenda', icon: '▦' },
   { href: '/processes', label: 'Processos', icon: '☷' },
   { href: '/follow-ups', label: 'Acompanhamentos', icon: '↗' },
+];
+
+const resourceNavigation = [
   { href: '/notifications', label: 'Alertas', icon: '◉' },
   { href: '/team', label: 'Equipe', icon: '♙', admin: true },
   { href: '/settings', label: 'Configurações', icon: '⚙', admin: true },
@@ -41,6 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
 
   useEffect(() => {
     api<User>('/auth/me')
@@ -55,8 +59,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     setSidebarCollapsed(localStorage.getItem('pacec-sidebar') === 'collapsed');
   }, []);
 
-  function toggleTheme() {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+  useEffect(() => {
+    if (!preferencesOpen) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setPreferencesOpen(false);
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [preferencesOpen]);
+
+  function applyTheme(nextTheme: 'light' | 'dark') {
     document.documentElement.dataset.theme = nextTheme;
     document.documentElement.style.colorScheme = nextTheme;
     localStorage.setItem('pacec-theme', nextTheme);
@@ -101,23 +113,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         <aside className="sidebar">
           <div className="brand">
-            <span className="brand-mark">P</span>
+            <img
+              alt="PACEC Jurídico"
+              className="brand-mark"
+              src="/brand-mark.png"
+            />
             <div>
               <strong>PACEC Jurídico</strong>
               <small>Acompanhamento processual</small>
             </div>
-            <button
-              aria-label={
-                theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'
-              }
-              aria-pressed={theme === 'dark'}
-              className="theme-toggle"
-              onClick={toggleTheme}
-              title={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
-              type="button"
-            >
-              <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
-            </button>
           </div>
           <button
             aria-label={
@@ -138,9 +142,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             {sidebarCollapsed ? '›' : '‹'}
           </button>
           <nav>
-            {navigation
-              .filter((item) => !item.admin || isAdmin)
-              .map((item) => (
+            <div className="nav-section">
+              {!sidebarCollapsed && (
+                <p className="nav-group-label">Local de trabalho</p>
+              )}
+              {workspaceNavigation.map((item) => (
                 <Link
                   className={
                     pathname === item.href ||
@@ -157,23 +163,43 @@ export function AppShell({ children }: { children: ReactNode }) {
                   {item.label}
                 </Link>
               ))}
-          </nav>
-          <button
-            aria-label={
-              theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'
-            }
-            className="theme-toggle theme-toggle-mobile"
-            onClick={toggleTheme}
-            type="button"
-          >
-            <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
-          </button>
-          <div className="profile-card">
-            <span className="avatar">{user.name[0]?.toUpperCase()}</span>
-            <div>
-              <strong>{user.name}</strong>
-              <small>{user.email}</small>
             </div>
+            <div className="nav-section">
+              {!sidebarCollapsed && <p className="nav-group-label">Recursos</p>}
+              {resourceNavigation
+                .filter((item) => !item.admin || isAdmin)
+                .map((item) => (
+                  <Link
+                    className={
+                      pathname === item.href || pathname.startsWith(item.href)
+                        ? 'nav-item active'
+                        : 'nav-item'
+                    }
+                    href={item.href}
+                    key={item.href}
+                    title={sidebarCollapsed ? item.label : undefined}
+                  >
+                    <span>{item.icon}</span>
+                    {item.label}
+                  </Link>
+                ))}
+            </div>
+          </nav>
+          <div className="profile-card">
+            <button
+              aria-expanded={preferencesOpen}
+              aria-haspopup="dialog"
+              className="profile-card-trigger"
+              onClick={() => setPreferencesOpen(true)}
+              title="Preferências da conta"
+              type="button"
+            >
+              <span className="avatar">{user.name[0]?.toUpperCase()}</span>
+              <div>
+                <strong>{user.name}</strong>
+                <small>{user.email}</small>
+              </div>
+            </button>
             <button aria-label="Sair" className="icon-button" onClick={logout}>
               ↪
             </button>
@@ -182,6 +208,75 @@ export function AppShell({ children }: { children: ReactNode }) {
         </aside>
         <main className="workspace">{children}</main>
       </div>
+      {preferencesOpen && (
+        <div
+          className="preferences-overlay"
+          onClick={() => setPreferencesOpen(false)}
+        >
+          <div
+            aria-label="Preferências da conta"
+            className="preferences-panel"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+          >
+            <header className="preferences-panel-header">
+              <div className="preferences-panel-identity">
+                <span className="avatar">{user.name[0]?.toUpperCase()}</span>
+                <div>
+                  <strong>{user.name}</strong>
+                  <small>{user.email}</small>
+                </div>
+              </div>
+              <button
+                aria-label="Fechar preferências"
+                className="icon-button"
+                onClick={() => setPreferencesOpen(false)}
+                type="button"
+              >
+                ✕
+              </button>
+            </header>
+
+            <section className="preferences-section">
+              <p className="preferences-section-label">Aparência</p>
+              <div className="theme-picker">
+                <button
+                  aria-pressed={theme === 'light'}
+                  className={
+                    theme === 'light' ? 'theme-option active' : 'theme-option'
+                  }
+                  onClick={() => applyTheme('light')}
+                  type="button"
+                >
+                  <span aria-hidden="true">☀</span>
+                  Modo claro
+                </button>
+                <button
+                  aria-pressed={theme === 'dark'}
+                  className={
+                    theme === 'dark' ? 'theme-option active' : 'theme-option'
+                  }
+                  onClick={() => applyTheme('dark')}
+                  type="button"
+                >
+                  <span aria-hidden="true">☾</span>
+                  Modo escuro
+                </button>
+              </div>
+            </section>
+
+            <footer className="preferences-panel-footer">
+              <button
+                className="secondary-button"
+                onClick={logout}
+                type="button"
+              >
+                ↪ Sair da conta
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
     </CurrentUserContext.Provider>
   );
 }

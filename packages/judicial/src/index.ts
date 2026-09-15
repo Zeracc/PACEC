@@ -193,4 +193,5 @@ export function compareSnapshots(
   };
 }
 
+export * from './document-ocr.js';
 export * from './messaging.js';

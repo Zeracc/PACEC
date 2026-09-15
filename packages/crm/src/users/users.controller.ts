@@ -20,7 +20,11 @@ type CreateUserInput = {
   password?: string;
   role?: UserRole;
 };
-type UpdateUserInput = { name?: string; role?: UserRole };
+type UpdateUserInput = {
+  name?: string;
+  role?: UserRole;
+  phone?: string | null;
+};
 
 @ApiTags('users')
 @ApiCookieAuth('access_token')

@@ -13,14 +13,17 @@ import {
 import { api } from '../lib/api';
 import type { User } from '../lib/types';
 
-const navigation = [
-  { href: '/dashboard', label: 'Visão geral', icon: '◫' },
+const workspaceNavigation = [
+  { href: '/dashboard', label: 'Painel', icon: '◫' },
   { href: '/conversations', label: 'Conversas', icon: '◌' },
-  { href: '/leads', label: 'Leads', icon: '◇' },
+  { href: '/leads', label: 'Clientes', icon: '◇' },
   { href: '/pipeline', label: 'Funil', icon: '▥' },
   { href: '/appointments', label: 'Agenda', icon: '▦' },
   { href: '/processes', label: 'Processos', icon: '☷' },
   { href: '/follow-ups', label: 'Acompanhamentos', icon: '↗' },
+];
+
+const resourceNavigation = [
   { href: '/notifications', label: 'Alertas', icon: '◉' },
   { href: '/contacts', label: 'Contatos', icon: '◎', admin: true },
   { href: '/team', label: 'Equipe', icon: '♙', admin: true },
@@ -107,18 +110,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               <strong>PACEC</strong>
               <small>Automação comercial</small>
             </div>
-            <button
-              aria-label={
-                theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'
-              }
-              aria-pressed={theme === 'dark'}
-              className="theme-toggle"
-              onClick={toggleTheme}
-              title={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
-              type="button"
-            >
-              <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
-            </button>
           </div>
           <button
             aria-label={
@@ -138,10 +129,24 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             {sidebarCollapsed ? '›' : '‹'}
           </button>
+          <button
+            aria-label={
+              theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'
+            }
+            aria-pressed={theme === 'dark'}
+            className="sidebar-theme-toggle"
+            onClick={toggleTheme}
+            title={theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
+            type="button"
+          >
+            <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+          </button>
           <nav>
-            {navigation
-              .filter((item) => !item.admin || isAdmin)
-              .map((item) => (
+            <div className="nav-section">
+              {!sidebarCollapsed && (
+                <p className="nav-group-label">Local de trabalho</p>
+              )}
+              {workspaceNavigation.map((item) => (
                 <Link
                   className={
                     pathname === item.href ||
@@ -158,6 +163,27 @@ export function AppShell({ children }: { children: ReactNode }) {
                   {item.label}
                 </Link>
               ))}
+            </div>
+            <div className="nav-section">
+              {!sidebarCollapsed && <p className="nav-group-label">Recursos</p>}
+              {resourceNavigation
+                .filter((item) => !item.admin || isAdmin)
+                .map((item) => (
+                  <Link
+                    className={
+                      pathname === item.href || pathname.startsWith(item.href)
+                        ? 'nav-item active'
+                        : 'nav-item'
+                    }
+                    href={item.href}
+                    key={item.href}
+                    title={sidebarCollapsed ? item.label : undefined}
+                  >
+                    <span>{item.icon}</span>
+                    {item.label}
+                  </Link>
+                ))}
+            </div>
           </nav>
           <button
             aria-label={

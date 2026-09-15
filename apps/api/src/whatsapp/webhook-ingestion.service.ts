@@ -31,7 +31,7 @@ export class WebhookIngestionService {
     event: NormalizedWebhookEvent,
   ): Promise<WebhookAcceptance> {
     if (
-      event.provider !== 'uazapi' ||
+      !['uazapi', 'meta_cloud'].includes(event.provider) ||
       (event.providerInstanceId &&
         event.providerInstanceId !== externalInstanceId)
     ) {
@@ -41,7 +41,7 @@ export class WebhookIngestionService {
     const repositories = createRepositories(getPrismaClient());
     const instance =
       await repositories.whatsappInstances.findActiveByProviderExternalId(
-        'UAZAPI',
+        event.provider === 'meta_cloud' ? 'META_CLOUD' : 'UAZAPI',
         externalInstanceId,
       );
     if (!instance) throw new NotFoundException('WhatsApp instance not found.');

@@ -28,6 +28,26 @@ try {
         role: 'OWNER',
       },
     });
+    await tx.pipeline.create({
+      data: {
+        organizationId: org.id,
+        name: 'Atendimento jurídico',
+        isDefault: true,
+        stages: {
+          create: [
+            { organizationId: org.id, name: 'Novo contato', position: 0 },
+            { organizationId: org.id, name: 'Em atendimento', position: 1 },
+            { organizationId: org.id, name: 'Cliente', position: 2 },
+            {
+              organizationId: org.id,
+              name: 'Encerrado',
+              position: 3,
+              isFinal: true,
+            },
+          ],
+        },
+      },
+    });
     return org.id;
   });
   console.log('Escritório jurídico e administrador criados.');
