@@ -281,12 +281,15 @@ export class MetaCloudWhatsAppProvider implements WhatsAppProvider {
     content: Record<string, unknown>,
     clientMessageId?: string,
   ): Promise<SendMessageResult> {
+    const recipient = to.replace(/^\+/, '');
+    if (!/^\d{10,15}$/.test(recipient))
+      throw new MetaCloudError('META_RECIPIENT_INVALID');
     const data = await this.request<{ messages?: { id: string }[] }>(
       `${this.options.phoneNumberId}/messages`,
       {
         messaging_product: 'whatsapp',
         recipient_type: 'individual',
-        to,
+        to: recipient,
         ...content,
         biz_opaque_callback_data: clientMessageId,
       },

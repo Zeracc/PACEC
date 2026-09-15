@@ -22,6 +22,18 @@ Painel, Clientes, Funil e Conversas, sem conceder acesso a processo algum. A
 migration `005_crm_inbound_sync.sql` recupera remetentes recebidos antes dessa
 sincronização.
 
+O WhatsApp jurídico aceita `JURIDICO_WHATSAPP_PROVIDER=UAZAPI` ou
+`JURIDICO_WHATSAPP_PROVIDER=META_CLOUD`. Para Meta, o callback é
+`https://SEU_HOST/webhooks/juridico/meta`; o GET usa
+`JURIDICO_META_WEBHOOK_VERIFY_TOKEN` e o POST exige a assinatura feita com
+`JURIDICO_META_APP_SECRET`. Phone Number ID e token de acesso também usam
+variáveis `JURIDICO_META_*` próprias, sem fallback para o PACEC principal.
+Dentro da janela de 24 horas, o worker responde com texto livre. Fora dela,
+exige o template `UTILITY` configurado em
+`JURIDICO_META_FALLBACK_TEMPLATE_NAME`; o template precisa estar aprovado, no
+idioma configurado e possuir uma variável de texto no corpo. Sem essa aprovação,
+a entrega fica `BLOCKED` para intervenção humana e não é enviada automaticamente.
+
 ## Estrutura
 
 - apps/api, apps/web, apps/worker: produto contábil existente.

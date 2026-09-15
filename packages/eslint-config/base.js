@@ -9,6 +9,7 @@ export default tseslint.config(
       '**/.next/**',
       '**/dist/**',
       '**/.turbo/**',
+      '**/next-env.d.ts',
     ],
   },
   eslint.configs.recommended,

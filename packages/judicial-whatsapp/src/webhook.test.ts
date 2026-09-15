@@ -3,7 +3,14 @@ import { createHmac } from 'node:crypto';
 import type { JudicialMessagingStore } from '@pacec/judicial-store';
 import { expect, test } from 'bun:test';
 
-import { acceptJudicialWebhook, loadJudicialWhatsApp } from './index.js';
+import {
+  acceptJudicialMetaWebhook,
+  acceptJudicialWebhook,
+  JudicialDeliveryProcessor,
+  type JudicialMetaConfig,
+  type JudicialUazapiConfig,
+  loadJudicialWhatsApp,
+} from './index.js';
 
 const env = {
   JURIDICO_ENABLE_WHATSAPP: 'true',
@@ -13,7 +20,7 @@ const env = {
   JURIDICO_UAZAPI_TOKEN: 'synthetic',
   JURIDICO_UAZAPI_WEBHOOK_SECRET: 'synthetic_secret_for_testing_000000000000',
 };
-const config = loadJudicialWhatsApp(env)!;
+const config = loadJudicialWhatsApp(env) as JudicialUazapiConfig;
 const payload = {
   event: 'messages',
   instance: { id: 'legal' },
@@ -83,7 +90,7 @@ test('webhook: HMAC is verified against raw body, not trusted proxy markers', as
   const secured = loadJudicialWhatsApp({
     ...env,
     JURIDICO_UAZAPI_HMAC_SECRET: hmac,
-  })!;
+  }) as JudicialUazapiConfig;
   const rawBody = Buffer.from(JSON.stringify(payload));
   const input = {
     instance: 'legal',
@@ -118,4 +125,171 @@ test('configuration: disabled by default and cannot borrow accounting credential
       UAZAPI_TOKEN: 'accounting',
     }),
   ).toThrow('CONFIGURATION_INVALID');
+});
+
+test('Meta Cloud: loads isolated judicial credentials and accepts a signed inbound message', async () => {
+  const metaEnv = {
+    JURIDICO_ENABLE_WHATSAPP: 'true',
+    JURIDICO_WHATSAPP_PROVIDER: 'META_CLOUD',
+    JURIDICO_ORGANIZATION_ID: env.JURIDICO_ORGANIZATION_ID,
+    JURIDICO_META_PHONE_NUMBER_ID: '1234567890',
+    JURIDICO_META_WABA_ID: '9876543210',
+    JURIDICO_META_ACCESS_TOKEN: 'synthetic-meta-access-token',
+    JURIDICO_META_APP_SECRET: 'synthetic-meta-app-secret',
+    JURIDICO_META_WEBHOOK_VERIFY_TOKEN: 'synthetic-meta-verify-token',
+    JURIDICO_META_API_VERSION: 'v25.0',
+  };
+  const config = loadJudicialWhatsApp(metaEnv) as JudicialMetaConfig;
+  expect(config.providerKind).toBe('META_CLOUD');
+  const accepted: unknown[] = [];
+  const statuses: unknown[] = [];
+  const store = {
+    accept: async (input: unknown) => {
+      accepted.push(input);
+      return { accepted: true };
+    },
+    updateDeliveryStatus: async (...input: unknown[]) => {
+      statuses.push(input);
+      return { updated: true };
+    },
+  } as unknown as JudicialMessagingStore;
+  const payload = {
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'waba-1',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              metadata: { phone_number_id: '1234567890' },
+              contacts: [
+                { wa_id: '5511999990000', profile: { name: 'Maria' } },
+              ],
+              messages: [
+                {
+                  id: 'wamid.judicial-1',
+                  from: '5511999990000',
+                  timestamp: '1789430400',
+                  type: 'text',
+                  text: { body: 'CONSULTAR' },
+                },
+              ],
+              statuses: [
+                {
+                  id: 'wamid.outbound-1',
+                  status: 'delivered',
+                  timestamp: '1789430401',
+                  recipient_id: '5511999990000',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  };
+  const rawBody = Buffer.from(JSON.stringify(payload));
+  const signature = `sha256=${createHmac('sha256', metaEnv.JURIDICO_META_APP_SECRET).update(rawBody).digest('hex')}`;
+  expect(
+    await acceptJudicialMetaWebhook(config, store, {
+      payload,
+      rawBody,
+      signature,
+    }),
+  ).toEqual({ accepted: true, events: 1 });
+  expect(accepted).toEqual([
+    {
+      organizationId: env.JURIDICO_ORGANIZATION_ID,
+      instanceId: '1234567890',
+      externalId: 'wamid.judicial-1',
+      phone: '+5511999990000',
+      name: 'Maria',
+      text: 'CONSULTAR',
+    },
+  ]);
+  expect(statuses).toEqual([
+    [
+      env.JURIDICO_ORGANIZATION_ID,
+      '1234567890',
+      'wamid.outbound-1',
+      'DELIVERED',
+    ],
+  ]);
+  await expect(
+    acceptJudicialMetaWebhook(config, store, {
+      payload,
+      rawBody,
+      signature: 'sha256=' + '0'.repeat(64),
+    }),
+  ).rejects.toThrow('JUDICIAL_WEBHOOK_UNAUTHORIZED');
+});
+
+test('Meta Cloud: uses an approved utility template outside the 24 hour window', async () => {
+  const calls: unknown[] = [];
+  const provider = {
+    sendText: async (input: unknown) => {
+      calls.push(['text', input]);
+      return { providerMessageId: 'text' };
+    },
+    listTemplates: async () => [
+      {
+        id: 'template-1',
+        name: 'judicial_update',
+        language: 'pt_BR',
+        status: 'APPROVED',
+        category: 'UTILITY',
+      },
+    ],
+    sendTemplate: async (input: unknown) => {
+      calls.push(['template', input]);
+      return { providerMessageId: 'template' };
+    },
+  };
+  const config = {
+    providerKind: 'META_CLOUD',
+    organizationId: env.JURIDICO_ORGANIZATION_ID,
+    instanceId: '1234567890',
+    verifyToken: 'verify',
+    appSecret: 'secret',
+    wabaId: '9876543210',
+    fallbackTemplateName: 'judicial_update',
+    fallbackTemplateLanguage: 'pt_BR',
+    provider,
+  } as unknown as JudicialMetaConfig;
+  const store = {
+    dispatchOne: async (
+      _organizationId: string,
+      _instanceId: string,
+      send: (input: {
+        organizationId: string;
+        recipientPhone: string;
+        text: string;
+        clientMessageId: string;
+        receivedAt: Date;
+      }) => Promise<unknown>,
+    ) =>
+      send({
+        organizationId: env.JURIDICO_ORGANIZATION_ID,
+        recipientPhone: '+5511999990000',
+        text: 'Seu processo foi atualizado.',
+        clientMessageId: 'delivery-1',
+        receivedAt: new Date(Date.now() - 25 * 60 * 60 * 1_000),
+      }),
+  } as unknown as JudicialMessagingStore;
+  await new JudicialDeliveryProcessor(store, config).tick();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject([
+    'template',
+    {
+      name: 'judicial_update',
+      language: 'pt_BR',
+      components: [
+        {
+          type: 'body',
+          parameters: [{ type: 'text', text: 'Seu processo foi atualizado.' }],
+        },
+      ],
+    },
+  ]);
 });

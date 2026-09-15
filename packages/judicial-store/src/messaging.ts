@@ -18,6 +18,7 @@ export type JudicialSend = (input: {
   recipientPhone: string;
   text: string;
   clientMessageId: string;
+  receivedAt: Date;
 }) => Promise<{ providerMessageId: string }>;
 const denied =
   'Não foi possível autorizar a consulta. Fale com o escritório para conferir seu cadastro e vínculo com o processo.';
@@ -137,6 +138,36 @@ export class JudicialMessagingStore {
         ],
       );
       return { accepted: true };
+    });
+  }
+
+  async updateDeliveryStatus(
+    organizationId: string,
+    instanceId: string,
+    providerMessageId: string,
+    status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED',
+  ) {
+    const ranks = { ACCEPTED: 0, SENT: 1, DELIVERED: 2, READ: 3 } as const;
+    return this.transaction(async (db) => {
+      const current = await db.query(
+        `SELECT id,status FROM judicial.deliveries
+         WHERE organization_id=$1 AND instance_id=$2 AND provider_message_id=$3
+         FOR UPDATE`,
+        [organizationId, instanceId, providerMessageId],
+      );
+      if (!current.rowCount) return { updated: false };
+      const previous: string = current.rows[0].status;
+      if (
+        status !== 'FAILED' &&
+        previous in ranks &&
+        ranks[previous as keyof typeof ranks] >= ranks[status]
+      )
+        return { updated: false };
+      await db.query(
+        `UPDATE judicial.deliveries SET status=$2,finished_at=now() WHERE id=$1`,
+        [current.rows[0].id, status],
+      );
+      return { updated: true };
     });
   }
 
@@ -316,22 +347,47 @@ export class JudicialMessagingStore {
       }
       let providerId: string | null = null;
       let status = 'UNKNOWN';
+      let failureCode: string | null = null;
       try {
         const result = await send({
           organizationId: org,
           recipientPhone: delivery.phone,
           text: message,
           clientMessageId: delivery.id,
+          receivedAt: new Date(delivery.created_at),
         });
         providerId = result.providerMessageId;
         status = 'ACCEPTED';
-      } catch {
-        /* timeout/network failure may occur after the provider accepted */
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          [
+            'JUDICIAL_META_TEMPLATE_REQUIRED',
+            'JUDICIAL_META_TEMPLATE_NOT_APPROVED',
+          ].includes(error.message)
+        ) {
+          status = 'BLOCKED';
+          failureCode = error.message;
+        }
+        /* Other failures remain UNKNOWN: a timeout may occur after acceptance. */
       }
       await db.query(
-        'UPDATE judicial.deliveries SET status=$2,provider_message_id=$3,finished_at=now() WHERE id=$1',
-        [delivery.id, status, providerId],
+        'UPDATE judicial.deliveries SET status=$2,provider_message_id=$3,failure_code=$4,finished_at=now() WHERE id=$1',
+        [delivery.id, status, providerId, failureCode],
       );
+      if (status === 'BLOCKED') {
+        const users = await db.query(
+          'SELECT id FROM "User" WHERE "organizationId"=$1 AND "isActive"=true',
+          [org],
+        );
+        for (const user of users.rows)
+          await db.query(
+            `INSERT INTO "Notification"(id,"organizationId","userId",type,"entityType","entityId",title,"createdAt")
+             VALUES($1,$2,$3,'JUDICIAL_WHATSAPP_TEMPLATE_REQUIRED','JUDICIAL_DELIVERY',$4,
+                    'Resposta jurídica exige template Meta aprovado',now())`,
+            [randomUUID(), org, user.id, delivery.id],
+          );
+      }
       await db.query(
         'INSERT INTO judicial.audit(id,organization_id,actor_id,action,entity_id) VALUES($1,$2,NULL,$3,$4)',
         [randomUUID(), org, `WHATSAPP_${status}`, delivery.id],
@@ -342,7 +398,7 @@ export class JudicialMessagingStore {
   async listDeliveries(org: string) {
     return (
       await this.store.pool.query(
-        'SELECT id,query_id,status,created_at,started_at,finished_at FROM judicial.deliveries WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 100',
+        'SELECT id,query_id,status,failure_code,created_at,started_at,finished_at FROM judicial.deliveries WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 100',
         [org],
       )
     ).rows;

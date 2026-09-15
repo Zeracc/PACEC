@@ -18,6 +18,7 @@ type Delivery = {
   id: string;
   query_id: string | null;
   status: string;
+  failure_code: string | null;
   created_at: string;
 };
 type ImportResult = {
@@ -28,6 +29,11 @@ const deliveryLabels: Record<string, string> = {
   PENDING: 'Aguardando',
   SENDING: 'Enviando',
   ACCEPTED: 'Aceita pelo WhatsApp',
+  SENT: 'Enviada',
+  DELIVERED: 'Entregue',
+  READ: 'Lida',
+  FAILED: 'Falha no envio',
+  BLOCKED: 'Template aprovado necessário',
   UNKNOWN: 'Envio incerto — conferir no WhatsApp',
   CANCELED: 'Cancelada',
 };

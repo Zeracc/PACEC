@@ -257,6 +257,31 @@ test('WhatsApp SQL: receipt is idempotent, query and reply survive repository re
   );
   expect(body).toContain('Primeira consulta');
   expect(body).not.toContain('PRIVATE BODY');
+  expect(
+    await messaging.updateDeliveryStatus(
+      org,
+      'legal-instance',
+      'sent-1',
+      'DELIVERED',
+    ),
+  ).toEqual({ updated: true });
+  expect(
+    await messaging.updateDeliveryStatus(
+      org,
+      'legal-instance',
+      'sent-1',
+      'READ',
+    ),
+  ).toEqual({ updated: true });
+  expect(
+    await messaging.updateDeliveryStatus(
+      org,
+      'legal-instance',
+      'sent-1',
+      'DELIVERED',
+    ),
+  ).toEqual({ updated: false });
+  expect((await messaging.listDeliveries(org))[0]?.status).toBe('READ');
   expect(await messaging.dispatchOne(org, 'legal-instance', send)).toBe(false);
   await messaging.accept({ ...scenario.inbound, externalId: randomUUID() });
   await finishQuery(scenario.record);
@@ -333,6 +358,26 @@ test('WhatsApp SQL: failed collection is not no-change, ambiguous sends are neve
   expect(calls).toBe(1);
   const rows = await messaging.listDeliveries(org);
   expect(rows.some((row) => row.status === 'UNKNOWN')).toBe(true);
+});
+
+test('Meta SQL: missing approved template blocks delivery and alerts the team', async () => {
+  const scenario = await messagingScenario();
+  await messaging.accept(scenario.inbound);
+  await finishQuery(scenario.record);
+  await messaging.dispatchOne(org, 'legal-instance', async () => {
+    throw new Error('JUDICIAL_META_TEMPLATE_NOT_APPROVED');
+  });
+  const deliveries = await messaging.listDeliveries(org);
+  expect(deliveries[0]).toMatchObject({
+    status: 'BLOCKED',
+    failure_code: 'JUDICIAL_META_TEMPLATE_NOT_APPROVED',
+  });
+  const notifications = await db.query<{ total: number }>(
+    `SELECT count(*)::int total FROM "Notification"
+     WHERE "organizationId"=$1 AND type='JUDICIAL_WHATSAPP_TEMPLATE_REQUIRED'`,
+    [org],
+  );
+  expect(notifications.rows[0].total).toBeGreaterThan(0);
 });
 
 test('WhatsApp SQL: in-progress query and sender limit do not duplicate browser work', async () => {
