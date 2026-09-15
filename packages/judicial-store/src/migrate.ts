@@ -1,8 +1,14 @@
 import { readdir, readFile } from 'node:fs/promises';
 
-import { configureJudicialDatabase, JudicialStore } from './index.js';
+import {
+  configureJudicialDatabase,
+  describeDatabaseTarget,
+  JudicialStore,
+} from './index.js';
 
-const store = new JudicialStore(configureJudicialDatabase());
+const url = configureJudicialDatabase();
+console.log(`Aplicando migrations jurídicas em ${describeDatabaseTarget(url)}`);
+const store = new JudicialStore(url);
 try {
   const directory = new URL('../migrations/', import.meta.url);
   const files = (await readdir(directory))

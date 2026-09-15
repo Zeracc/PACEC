@@ -30,7 +30,8 @@ const org = randomUUID(),
   other = randomUUID(),
   staff = randomUUID(),
   contact = randomUUID(),
-  outsider = randomUUID();
+  outsider = randomUUID(),
+  legalInstance = randomUUID();
 beforeAll(async () => {
   const directory = new URL(
     '../../database/prisma/migrations/',
@@ -68,6 +69,12 @@ beforeAll(async () => {
       'INSERT INTO "Contact"(id,"organizationId",phone,name,"updatedAt") VALUES($1,$2,$3,$4,now())',
       [id, organization, '+5511999990000', 'Synthetic contact'],
     );
+  // Without a token it stays out of webhook/delivery selection, but CRM rows still bind to it.
+  await db.query(
+    `INSERT INTO "WhatsAppInstance"(id,"organizationId",provider,"externalInstanceId","displayName","updatedAt")
+     VALUES($1,$2,'META_CLOUD','legal-instance','Legal instance',now())`,
+    [legalInstance, org],
+  );
 }, 60000);
 afterAll(() => store.close());
 
@@ -276,10 +283,16 @@ test('WhatsApp SQL: receipt is idempotent, query and reply survive repository re
     `SELECT
        (SELECT count(*)::int FROM "Lead" WHERE "organizationId"=$1 AND "contactId"=$2) AS leads,
        (SELECT count(*)::int FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2) AS conversations,
-       (SELECT count(*)::int FROM "Message" m JOIN "Conversation" c ON c.id=m."conversationId" WHERE c."organizationId"=$1 AND c."contactId"=$2) AS messages`,
+       (SELECT count(*)::int FROM "Message" m JOIN "Conversation" c ON c.id=m."conversationId" WHERE c."organizationId"=$1 AND c."contactId"=$2) AS messages,
+       (SELECT "whatsappInstanceId" FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2) AS instance`,
     [org, scenario.contact],
   );
-  expect(crm.rows[0]).toEqual({ leads: 1, conversations: 1, messages: 1 });
+  expect(crm.rows[0]).toEqual({
+    leads: 1,
+    conversations: 1,
+    messages: 1,
+    instance: legalInstance,
+  });
   expect(await store.listQueries(org, scenario.record.id)).toHaveLength(1);
   let body = '';
   const send = async (input: { text: string }) => {
@@ -418,6 +431,108 @@ test('Meta SQL: missing approved template blocks delivery and alerts the team', 
   expect(notifications.rows[0].total).toBeGreaterThan(0);
 });
 
+test('WhatsApp SQL: provider rejection stays UNKNOWN and records only the provider code', async () => {
+  const scenario = await messagingScenario();
+  await messaging.accept(scenario.inbound);
+  await finishQuery(scenario.record);
+  const rejection = Object.assign(new Error('META_100'), { code: 'META_100' });
+  const delivery = async () =>
+    (
+      await db.query<{ status: string; failure_code: string | null }>(
+        'SELECT status,failure_code FROM judicial.deliveries WHERE organization_id=$1 AND phone=$2',
+        [org, scenario.phone],
+      )
+    ).rows[0];
+  for (let i = 0; i < 10 && (await delivery()).status === 'PENDING'; i++)
+    await messaging.dispatchOne(org, 'legal-instance', async () => {
+      throw rejection;
+    });
+  expect(await delivery()).toEqual({
+    status: 'UNKNOWN',
+    failure_code: 'META_100',
+  });
+});
+
+test('WhatsApp SQL: greeting gets the office menu; team request notifies once and silences the menu', async () => {
+  const scenario = await messagingScenario();
+  const receive = (text: string, selectionId?: string) =>
+    messaging.accept({
+      ...scenario.inbound,
+      externalId: randomUUID(),
+      text,
+      selectionId,
+    });
+  const deliveries = async () =>
+    (
+      await db.query<{
+        message: string | null;
+        interactive: { options: { id: string }[] } | null;
+      }>(
+        'SELECT message,interactive FROM judicial.deliveries WHERE organization_id=$1 AND phone=$2 ORDER BY created_at',
+        [org, scenario.phone],
+      )
+    ).rows;
+  expect(await receive('Olá')).toEqual({ accepted: true });
+  const [menu] = await deliveries();
+  expect(menu!.message).toContain('Synthetic office');
+  expect(menu!.interactive!.options.map((option) => option.id)).toEqual([
+    'judicial:query',
+    'judicial:team',
+  ]);
+  expect(await receive('Falar com a equipe', 'judicial:team')).toEqual({
+    accepted: true,
+  });
+  expect(await receive('Falar com a equipe', 'judicial:team')).toEqual({
+    accepted: true,
+  });
+  const conversation = (
+    await db.query<{ id: string; reason: string | null }>(
+      'SELECT id,"humanRequestReason" AS reason FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2',
+      [org, scenario.contact],
+    )
+  ).rows[0]!;
+  expect(conversation.reason).toBe('JUDICIAL_TEAM_REQUESTED');
+  const notified = await db.query<{ total: number }>(
+    `SELECT count(*)::int total FROM "Notification" WHERE type='JUDICIAL_TEAM_REQUESTED' AND "entityId"=$1`,
+    [conversation.id],
+  );
+  expect(notified.rows[0]!.total).toBe(1);
+  expect(await receive('Ainda aguardo retorno')).toEqual({
+    accepted: true,
+    awaitingTeam: true,
+  });
+  const rows = await deliveries();
+  expect(rows).toHaveLength(3);
+  expect(
+    rows
+      .slice(1)
+      .every(
+        (row) => row.interactive === null && row.message?.includes('equipe'),
+      ),
+  ).toBe(true);
+  await db.query(
+    "UPDATE judicial.deliveries SET status='CANCELED' WHERE organization_id=$1 AND phone=$2 AND status='PENDING'",
+    [org, scenario.phone],
+  );
+});
+
+test('WhatsApp SQL: "Consultar processo" button starts the same authorized query as CONSULTAR', async () => {
+  const scenario = await messagingScenario();
+  expect(
+    await messaging.accept({
+      ...scenario.inbound,
+      text: 'Consultar processo',
+      selectionId: 'judicial:query',
+    }),
+  ).toEqual({ accepted: true });
+  expect(await store.listQueries(org, scenario.record.id)).toHaveLength(1);
+  await finishQuery(scenario.record);
+  await db.query(
+    "UPDATE judicial.deliveries SET status='CANCELED' WHERE organization_id=$1 AND phone=$2 AND status='PENDING'",
+    [org, scenario.phone],
+  );
+});
+
 test('WhatsApp SQL: in-progress query and sender limit do not duplicate browser work', async () => {
   const scenario = await messagingScenario();
   await messaging.accept(scenario.inbound);
@@ -481,4 +596,78 @@ test('WhatsApp SQL: sixth receipt is limited; crashed send becomes UNKNOWN witho
       (r: unknown) => (r as { status: string }).status === 'UNKNOWN',
     ),
   ).toBe(true);
+});
+
+test('WhatsApp SQL: bot replies are recorded in the panel conversation and follow Meta statuses', async () => {
+  const scenario = await messagingScenario();
+  const outbound = async () =>
+    (
+      await db.query<{
+        type: string;
+        status: string;
+        content: string | null;
+        provider: string | null;
+        failure: string | null;
+        payload: { options: { id: string }[] } | null;
+      }>(
+        `SELECT m.type,m.status,m.content,m."providerMessageId" AS provider,
+                m."failureCode" AS failure,m."rawPayload" AS payload
+           FROM "Message" m JOIN "Conversation" v ON v.id=m."conversationId"
+          WHERE v."organizationId"=$1 AND v."contactId"=$2 AND m.direction='OUTBOUND'
+          ORDER BY m."createdAt"`,
+        [org, scenario.contact],
+      )
+    ).rows;
+  const dispatchAll = async (
+    send: Parameters<typeof messaging.dispatchOne>[2],
+  ) => {
+    for (let i = 0; i < 10; i++) {
+      const pending = await db.query<{ total: number }>(
+        `SELECT count(*)::int total FROM judicial.deliveries WHERE organization_id=$1 AND phone=$2 AND status='PENDING'`,
+        [org, scenario.phone],
+      );
+      if (!pending.rows[0]!.total) return;
+      await messaging.dispatchOne(org, 'legal-instance', send);
+    }
+  };
+  await messaging.accept({ ...scenario.inbound, text: 'Olá' });
+  await dispatchAll(async () => ({
+    providerMessageId: `menu-${randomUUID()}`,
+  }));
+  const [menu] = await outbound();
+  expect(menu).toMatchObject({
+    type: 'INTERACTIVE',
+    status: 'SENT',
+    failure: null,
+  });
+  expect(menu!.content).toContain('Como podemos ajudar');
+  expect(menu!.payload!.options.map((option) => option.id)).toEqual([
+    'judicial:query',
+    'judicial:team',
+  ]);
+  await messaging.updateDeliveryStatus(
+    org,
+    'legal-instance',
+    menu!.provider!,
+    'READ',
+  );
+  expect((await outbound())[0]!.status).toBe('READ');
+
+  await messaging.accept({
+    ...scenario.inbound,
+    externalId: randomUUID(),
+    text: 'Falar com a equipe',
+    selectionId: 'judicial:team',
+  });
+  await dispatchAll(async () => {
+    throw Object.assign(new Error('META_131047'), { code: 'META_131047' });
+  });
+  const rows = await outbound();
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toMatchObject({
+    type: 'TEXT',
+    status: 'FAILED',
+    provider: null,
+    failure: 'META_131047',
+  });
 });

@@ -10,6 +10,7 @@
     "generate": "prisma generate",
     "migrate:dev": "prisma migrate dev",
     "migrate:deploy": "prisma migrate deploy",
+    "migrate:status": "prisma migrate status",
     "test:deploy": "cross-env PRISMA_TEST_DATABASE=true prisma migrate deploy",
     "seed": "prisma db seed",
     "pilot:configure": "bun prisma/pilot.ts",

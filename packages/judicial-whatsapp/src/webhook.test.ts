@@ -2,9 +2,11 @@ import { createHash, createHmac } from 'node:crypto';
 
 import { encryptSecret } from '@pacec/config/secret-crypto';
 import type { JudicialMessagingStore } from '@pacec/judicial-store';
+import { normalizeMetaWebhooks } from '@pacec/whatsapp';
 import { expect, test } from 'bun:test';
 
 import {
+  acceptJudicialMetaEvent,
   acceptJudicialMetaWebhook,
   acceptJudicialWebhook,
   JudicialDeliveryProcessor,
@@ -327,6 +329,114 @@ test('Meta Cloud: uses an approved utility template outside the 24 hour window',
           parameters: [{ type: 'text', text: 'Seu processo foi atualizado.' }],
         },
       ],
+    },
+  ]);
+});
+
+test('Meta Cloud: menu button replies reach the store with their stable id', async () => {
+  const accepted: unknown[] = [];
+  const store = {
+    accept: async (input: unknown) => {
+      accepted.push(input);
+      return { accepted: true };
+    },
+  } as unknown as JudicialMessagingStore;
+  const [event] = normalizeMetaWebhooks({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'waba-1',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              metadata: { phone_number_id: '1234567890' },
+              messages: [
+                {
+                  id: 'wamid.button-1',
+                  from: '5511999990000',
+                  timestamp: '1789430400',
+                  type: 'interactive',
+                  interactive: {
+                    button_reply: {
+                      id: 'judicial:team',
+                      title: 'Falar com a equipe',
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  await acceptJudicialMetaEvent(
+    { organizationId, instanceId: '1234567890' } as JudicialMetaConfig,
+    store,
+    event!,
+  );
+  expect(accepted).toEqual([
+    {
+      organizationId,
+      instanceId: '1234567890',
+      externalId: 'wamid.button-1',
+      phone: '+5511999990000',
+      text: 'Falar com a equipe',
+      selectionId: 'judicial:team',
+    },
+  ]);
+});
+
+test('delivery: the office menu is sent as reply buttons inside the 24 hour window', async () => {
+  const calls: unknown[] = [];
+  const provider = {
+    sendText: async () => {
+      throw new Error('menu must not degrade to plain text');
+    },
+    sendChoice: async (input: unknown) => {
+      calls.push(input);
+      return { providerMessageId: 'menu' };
+    },
+  };
+  const config = {
+    providerKind: 'META_CLOUD',
+    organizationId,
+    instanceId: '1234567890',
+    provider,
+  } as unknown as JudicialMetaConfig;
+  const interactive = {
+    footer: 'Envie SAIR para não receber mensagens.',
+    options: [
+      { id: 'judicial:query', title: 'Consultar processo' },
+      { id: 'judicial:team', title: 'Falar com a equipe' },
+    ],
+  };
+  const store = {
+    dispatchOne: async (
+      _organizationId: string,
+      _instanceId: string,
+      send: (input: Record<string, unknown>) => Promise<unknown>,
+    ) =>
+      send({
+        organizationId,
+        recipientPhone: '+5511999990000',
+        text: 'Olá! Você está falando com Escritório.',
+        clientMessageId: 'delivery-menu',
+        receivedAt: new Date(),
+        interactive,
+      }),
+  } as unknown as JudicialMessagingStore;
+  await new JudicialDeliveryProcessor(store, config).tick();
+  expect(calls).toEqual([
+    {
+      organizationId,
+      recipientPhone: '+5511999990000',
+      body: 'Olá! Você está falando com Escritório.',
+      options: interactive.options,
+      presentation: 'button',
+      footer: interactive.footer,
+      clientMessageId: 'delivery-menu',
     },
   ]);
 });
