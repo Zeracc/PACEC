@@ -94,16 +94,16 @@ chega", confira onde o callback está apontado (seção 5.2).
 
 ### 2.4 Documentos por área
 
-| Área alterada                        | Leia antes                                                                |
-| ------------------------------------ | ------------------------------------------------------------------------- |
-| Separação Contábil/Jurídico          | `docs/deployment-separation.md`, `docs/entregas/001-*`                    |
-| Jurídico: runtime, banco, consultas  | `docs/juridico-runtime.md`, `docs/architecture/juridico.md`               |
-| Jurídico: WhatsApp                   | `docs/entregas/002-juridico-whatsapp.md`, `docs/meta-cloud.md`            |
-| WhatsApp Contábil (Uazapi/Meta)      | `docs/uazapi.md`, `docs/meta-cloud.md`, `docs/mvp-whatsapp-automation.md` |
-| Proposta, pagamento, OCR, documentos | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`      |
-| Docker, túnel, backup, deploy        | `docs/operations-runbook.md`, `docs/production.md`                        |
-| Homologação                          | `docs/pilot-homologation.md`                                              |
-| Estilos do painel                    | `apps/*/app/styles/README.md`                                             |
+| Área alterada                        | Leia antes                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------------------- |
+| Separação Contábil/Jurídico          | `docs/deployment-separation.md`, `docs/entregas/001-*`                                |
+| Jurídico: runtime, banco, consultas  | `docs/juridico-runtime.md`, `docs/architecture/juridico.md`                           |
+| Jurídico: WhatsApp                   | `docs/entregas/002-juridico-whatsapp.md`, `docs/entregas/003-*`, `docs/meta-cloud.md` |
+| WhatsApp Contábil (Uazapi/Meta)      | `docs/uazapi.md`, `docs/meta-cloud.md`, `docs/mvp-whatsapp-automation.md`             |
+| Proposta, pagamento, OCR, documentos | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                  |
+| Docker, túnel, backup, deploy        | `docs/operations-runbook.md`, `docs/production.md`                                    |
+| Homologação                          | `docs/pilot-homologation.md`                                                          |
+| Estilos do painel                    | `apps/*/app/styles/README.md`                                                         |
 
 ---
 
