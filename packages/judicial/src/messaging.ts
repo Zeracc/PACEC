@@ -1,9 +1,35 @@
 import type { compareSnapshots, JudicialSnapshot } from './index.js';
 
-export function parseJudicialCommand(text: string) {
+export type JudicialInteractive = {
+  footer?: string;
+  options: readonly { id: string; title: string }[];
+};
+
+// Meta limits reply button titles to 20 characters and footers to 60.
+export const JUDICIAL_MENU: JudicialInteractive = {
+  footer: 'Envie SAIR para não receber mensagens.',
+  options: [
+    { id: 'judicial:query', title: 'Consultar processo' },
+    { id: 'judicial:team', title: 'Falar com a equipe' },
+  ],
+};
+
+export function formatJudicialMenu(officeName: string) {
+  return `Olá! Você está falando com ${officeName}.\n\nComo podemos ajudar?`;
+}
+
+export function parseJudicialCommand(text: string, selectionId?: string) {
   const value = text.trim().toUpperCase();
   if (/^(SAIR|PARAR|CANCELAR MENSAGENS)$/.test(value))
     return { kind: 'stop' } as const;
+  // Buttons send their id; typed titles and numbers cover providers that render menus as text.
+  if (
+    selectionId === 'judicial:query' ||
+    /^(1|CONSULTAR PROCESSO)$/.test(value)
+  )
+    return { kind: 'query', number: undefined } as const;
+  if (selectionId === 'judicial:team' || /^(2|FALAR COM A EQUIPE)$/.test(value))
+    return { kind: 'team' } as const;
   const match =
     /^(?:CONSULTAR|CONSULTA)(?:\s+(\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}))?$/.exec(
       value,
