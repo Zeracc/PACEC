@@ -49,27 +49,23 @@ automaticamente.
 - packages/judicial-store: tabelas e repositório judicial no PostgreSQL.
 - packages/tjmg-collector: navegador Playwright, sem runner de testes.
 
-Cada produto deve ter banco, domínio, instância WhatsApp e segredos próprios.
-O schema public do banco jurídico recebe as migrações existentes para reutilizar
-Organization, User, Session, Contact e auditoria. Isso cria também tabelas
-operacionais atualmente não utilizadas pelo Jurídico; não registra APIs
-contábeis nem compartilha os registros com o banco contábil.
-A separação futura do schema comum é uma migração própria, não está implícita
-nesta entrega. As tabelas novas ficam no schema judicial, instalado apenas no
-banco jurídico.
+O PACEC e o PACEC Jud usam o mesmo banco organizacional para compartilhar
+Organization, User, Contact, conversas e `WhatsAppInstance`. As tabelas de
+processos judiciais permanecem isoladas no schema `judicial`. Esse desenho
+permite que uma conexão WhatsApp cadastrada uma vez seja reutilizada pelo Jud
+sem copiar credenciais.
 
 ## Inicialização local (PowerShell)
 
-Crie antes um PostgreSQL exclusivo para o Jurídico. Exemplo de porta: 5544.
-Não aponte os comandos seguintes ao banco do PACEC Contábil.
-
-1. Copie examples/juridico/environment.example para .env.juridico.
-2. Preencha as duas URLs com o mesmo banco jurídico e escolha segredos próprios.
+1. Configure o PostgreSQL compartilhado no `.env` da raiz.
+2. Copie examples/juridico/environment.example para .env.juridico e escolha os
+   segredos específicos do runtime jurídico.
 3. Execute na raiz:
 
 ```powershell
 bun install
-bun --env-file=.env.juridico run db:deploy
+bun run db:up
+bun run db:deploy
 bun run juridico:migrate
 bun run juridico:bootstrap
 bunx playwright install chromium
@@ -78,7 +74,7 @@ bun run dev:juridico
 
 O bootstrap cria um escritório e um administrador; use uma única vez.
 Não use o seed contábil para configurar este produto.
-Acesse http://localhost:3100. O Swagger está em http://localhost:3101/docs.
+Acesse http://localhost:3102. O Swagger está em http://localhost:3101/docs.
 O dev contábil continua usando bun run dev; ele não inicia as apps jurídicas.
 Para evitar conflito de cookies em desenvolvimento, use os painéis em perfis
 de navegador diferentes. Na implantação futura, use domínios distintos.

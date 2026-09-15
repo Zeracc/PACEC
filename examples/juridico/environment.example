@@ -1,8 +1,5 @@
-# Copie para .env.juridico na raiz. Não use o banco/credenciais do Contábil.
+# Copie para .env.juridico na raiz. O DATABASE_URL vem do .env compartilhado.
 NODE_ENV=development
-JURIDICO_DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico
-# Prisma base migrations and shared repositories use DATABASE_URL.
-DATABASE_URL=postgresql://juridico:SUA_SENHA@localhost:5544/pacec_juridico
 JURIDICO_JWT_SECRET=SUBSTITUA_POR_UM_SEGREDO_ALEATORIO_DE_32_OU_MAIS_CARACTERES
 JURIDICO_WEB_ORIGIN=http://localhost:3102
 # PORT é lido nativamente pelo Next.js (apps/juridico-web/package.json) —

@@ -33,10 +33,14 @@ export type JudicialWhatsAppInstance = {
 };
 
 export function configureJudicialDatabase() {
-  const url = process.env.JURIDICO_DATABASE_URL;
-  if (!url) throw new Error('JURIDICO_DATABASE_URL_REQUIRED');
-  if (process.env.DATABASE_URL && process.env.DATABASE_URL !== url)
-    throw new Error('DATABASE_URL_MUST_MATCH_JURIDICO_DATABASE_URL');
+  const url = process.env.DATABASE_URL ?? process.env.JURIDICO_DATABASE_URL;
+  if (!url) throw new Error('DATABASE_URL_REQUIRED');
+  if (
+    process.env.JURIDICO_DATABASE_URL &&
+    process.env.DATABASE_URL &&
+    process.env.DATABASE_URL !== process.env.JURIDICO_DATABASE_URL
+  )
+    throw new Error('JURIDICO_DATABASE_MUST_SHARE_PACEC_DATABASE');
   process.env.DATABASE_URL = url;
   return url;
 }
