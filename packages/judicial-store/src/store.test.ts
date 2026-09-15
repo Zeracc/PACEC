@@ -71,6 +71,44 @@ beforeAll(async () => {
 }, 60000);
 afterAll(() => store.close());
 
+test('WhatsApp SQL: only configured instances are eligible for webhook and delivery', async () => {
+  const incompleteId = randomUUID();
+  const configuredId = randomUUID();
+  await db.query(
+    `INSERT INTO "WhatsAppInstance"(
+       id,"organizationId",provider,"externalInstanceId","displayName",
+       "accessTokenEncrypted","updatedAt"
+     ) VALUES
+       ($1,$2,'UAZAPI','incomplete-uazapi','Incomplete UAZAPI',NULL,now()),
+       ($3,$2,'META_CLOUD','configured-meta','Configured Meta',$4,now())`,
+    [incompleteId, org, configuredId, 'encrypted-test-token'],
+  );
+
+  expect(
+    await store.findActiveWhatsAppInstance('UAZAPI', 'incomplete-uazapi'),
+  ).toBeNull();
+  expect(
+    await store.findActiveWhatsAppInstance('META_CLOUD', 'configured-meta'),
+  ).toMatchObject({
+    organizationId: org,
+    provider: 'META_CLOUD',
+    externalInstanceId: 'configured-meta',
+    accessTokenEncrypted: 'encrypted-test-token',
+  });
+  expect(
+    await store.findActiveWhatsAppInstanceForOrganization(org),
+  ).toMatchObject({
+    provider: 'META_CLOUD',
+    externalInstanceId: 'configured-meta',
+  });
+  expect(await store.listActiveWhatsAppInstances()).toEqual([
+    expect.objectContaining({
+      provider: 'META_CLOUD',
+      externalInstanceId: 'configured-meta',
+    }),
+  ]);
+});
+
 test('SQL: grant isolation, idempotency, collection, revocation and phone changes', async () => {
   const legalCase = await store.createCase(
     org,
