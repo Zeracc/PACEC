@@ -145,6 +145,16 @@ test('configuration: disabled by default and requires the shared encryption key'
       JURIDICO_ENABLE_WHATSAPP: 'true',
     }),
   ).toThrow('CONFIGURATION_INVALID');
+  expect(
+    loadJudicialWhatsAppEnvironment({
+      JURIDICO_ENABLE_WHATSAPP: 'true',
+      ENCRYPTION_KEY: encryptionKey,
+      META_APP_SECRET: '',
+      META_WEBHOOK_VERIFY_TOKEN: '',
+      UAZAPI_BASE_URL: '',
+      UAZAPI_WEBHOOK_HMAC_SECRET: '',
+    }),
+  ).toEqual({ encryptionKey });
 });
 
 test('Meta Cloud: resolves the office credentials and accepts a signed inbound message', async () => {

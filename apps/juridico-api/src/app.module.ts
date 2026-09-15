@@ -4,7 +4,6 @@ import {
   AuthController,
   AuthenticationGuard,
   AuthorizationGuard,
-  AuthReflector,
   AuthService,
   PasswordService,
   TokenService,
@@ -65,7 +64,6 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
   ],
   providers: [
     AuthService,
-    AuthReflector,
     PasswordService,
     TokenService,
     AppointmentSchedulingService,

@@ -43,6 +43,13 @@ export type JudicialWhatsAppEnvironment = {
   uazapiWebhookHmacSecret?: string;
 };
 
+const optionalEnvironmentValue = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess(
+    (value) =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    schema.optional(),
+  );
+
 export function loadJudicialWhatsAppEnvironment(
   env: NodeJS.ProcessEnv = process.env,
 ): JudicialWhatsAppEnvironment | null {
@@ -55,14 +62,15 @@ export function loadJudicialWhatsAppEnvironment(
           (value) => Buffer.from(value, 'base64').byteLength === 32,
           'A 32-byte base64 encryption key is required.',
         ),
-      META_APP_SECRET: z.string().min(16).optional(),
-      META_WEBHOOK_VERIFY_TOKEN: z.string().min(16).optional(),
-      UAZAPI_BASE_URL: z
-        .string()
-        .url()
-        .refine((value) => new URL(value).protocol === 'https:')
-        .optional(),
-      UAZAPI_WEBHOOK_HMAC_SECRET: z.string().min(32).optional(),
+      META_APP_SECRET: optionalEnvironmentValue(z.string().min(16)),
+      META_WEBHOOK_VERIFY_TOKEN: optionalEnvironmentValue(z.string().min(16)),
+      UAZAPI_BASE_URL: optionalEnvironmentValue(
+        z
+          .string()
+          .url()
+          .refine((value) => new URL(value).protocol === 'https:'),
+      ),
+      UAZAPI_WEBHOOK_HMAC_SECRET: optionalEnvironmentValue(z.string().min(32)),
     })
     .safeParse(env);
   if (!parsed.success)

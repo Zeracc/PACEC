@@ -63,6 +63,7 @@ export class JudicialStore {
          "metaJudicialTemplateName","metaJudicialTemplateLanguage"
        FROM "WhatsAppInstance"
        WHERE provider=$1 AND "externalInstanceId"=$2 AND "isActive"=true
+         AND "accessTokenEncrypted" IS NOT NULL
        LIMIT 1`,
       [provider, externalInstanceId],
     );
@@ -77,6 +78,7 @@ export class JudicialStore {
            "metaJudicialTemplateName","metaJudicialTemplateLanguage"
          FROM "WhatsAppInstance"
          WHERE provider IN ('UAZAPI','META_CLOUD') AND "isActive"=true
+           AND "accessTokenEncrypted" IS NOT NULL
          ORDER BY "organizationId","createdAt"`,
       )
     ).rows;
@@ -91,7 +93,7 @@ export class JudicialStore {
          "metaJudicialTemplateName","metaJudicialTemplateLanguage"
        FROM "WhatsAppInstance"
        WHERE "organizationId"=$1 AND provider IN ('UAZAPI','META_CLOUD')
-         AND "isActive"=true
+         AND "isActive"=true AND "accessTokenEncrypted" IS NOT NULL
        ORDER BY "createdAt" LIMIT 1`,
       [organizationId],
     );
