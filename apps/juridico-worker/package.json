@@ -5,9 +5,9 @@
   "type": "module",
   "exports": {},
   "scripts": {
-    "dev": "node --env-file=../../.env.juridico --import tsx --watch src/main.ts",
-    "start": "node --env-file=../../.env.juridico --import tsx src/main.ts",
-    "demo": "node --env-file=../../.env.juridico --import tsx src/demo-consulta.ts",
+    "dev": "node --env-file=../../.env --env-file=../../.env.juridico --import tsx --watch src/main.ts",
+    "start": "node --env-file=../../.env --env-file=../../.env.juridico --import tsx src/main.ts",
+    "demo": "node --env-file=../../.env --env-file=../../.env.juridico --import tsx src/demo-consulta.ts",
     "build": "tsc -p tsconfig.json",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit -p tsconfig.json",

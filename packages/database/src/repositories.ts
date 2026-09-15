@@ -1498,8 +1498,11 @@ export class WhatsAppInstanceRepository {
       phoneNumber?: string | null;
       accessTokenEncrypted?: string | null;
       webhookSecretHash?: string | null;
+      uazapiBaseUrl?: string | null;
       metaWabaId?: string | null;
       metaApiVersion?: string | null;
+      metaJudicialTemplateName?: string | null;
+      metaJudicialTemplateLanguage?: string | null;
       isActive?: boolean;
     },
   ) {

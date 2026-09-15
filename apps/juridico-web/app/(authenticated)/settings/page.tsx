@@ -100,6 +100,9 @@ export default function SettingsPage() {
     WhatsAppInstanceQuality[]
   >([]);
   const [error, setError] = useState('');
+  const [whatsappProvider, setWhatsappProvider] = useState<
+    'UAZAPI' | 'META_CLOUD'
+  >('META_CLOUD');
 
   async function load() {
     const [
@@ -383,6 +386,132 @@ export default function SettingsPage() {
             </button>
           </form>
         </article>
+        {canManageSettings && (
+          <article className="panel full-span">
+            <h2>Conectar WhatsApp</h2>
+            <p className="muted">
+              A conexão pertence a este escritório e também será usada pelo
+              PACEC Jud. O token é armazenado criptografado.
+            </p>
+            <form
+              className="form-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = event.currentTarget;
+                const data = new FormData(form);
+                void mutate('/whatsapp-instances', {
+                  provider: whatsappProvider,
+                  displayName: data.get('displayName'),
+                  externalInstanceId: data.get('externalInstanceId'),
+                  accessToken: data.get('accessToken'),
+                  ...(whatsappProvider === 'UAZAPI'
+                    ? {
+                        webhookSecret: data.get('webhookSecret'),
+                        uazapiBaseUrl: data.get('uazapiBaseUrl'),
+                      }
+                    : {
+                        metaWabaId: data.get('metaWabaId'),
+                        metaApiVersion: data.get('metaApiVersion'),
+                        metaJudicialTemplateName: data.get(
+                          'metaJudicialTemplateName',
+                        ),
+                        metaJudicialTemplateLanguage: data.get(
+                          'metaJudicialTemplateLanguage',
+                        ),
+                      }),
+                }).then(() => form.reset());
+              }}
+            >
+              <label>
+                Provedor
+                <select
+                  value={whatsappProvider}
+                  onChange={(event) =>
+                    setWhatsappProvider(
+                      event.target.value as 'UAZAPI' | 'META_CLOUD',
+                    )
+                  }
+                >
+                  <option value="META_CLOUD">API oficial da Meta</option>
+                  <option value="UAZAPI">UAZAPI</option>
+                </select>
+              </label>
+              <label>
+                Nome da conexão
+                <input name="displayName" required />
+              </label>
+              <label>
+                {whatsappProvider === 'META_CLOUD'
+                  ? 'Phone Number ID'
+                  : 'ID da instância'}
+                <input name="externalInstanceId" required />
+              </label>
+              <label>
+                Token de acesso
+                <input
+                  autoComplete="new-password"
+                  name="accessToken"
+                  type="password"
+                  required
+                />
+              </label>
+              {whatsappProvider === 'UAZAPI' ? (
+                <>
+                  <label>
+                    URL base da UAZAPI
+                    <input
+                      name="uazapiBaseUrl"
+                      placeholder="https://sua-instancia.uazapi.com"
+                      type="url"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Segredo do webhook
+                    <input
+                      autoComplete="new-password"
+                      minLength={16}
+                      name="webhookSecret"
+                      pattern="[A-Za-z0-9_-]+"
+                      type="password"
+                      required
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label>
+                    WhatsApp Business Account ID
+                    <input name="metaWabaId" required />
+                  </label>
+                  <label>
+                    Versão da Graph API
+                    <input
+                      defaultValue="v25.0"
+                      name="metaApiVersion"
+                      pattern="v[0-9]+\.[0-9]+"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Template jurídico fora de 24 horas (opcional)
+                    <input name="metaJudicialTemplateName" />
+                  </label>
+                  <label>
+                    Idioma do template
+                    <input
+                      defaultValue="pt_BR"
+                      name="metaJudicialTemplateLanguage"
+                    />
+                  </label>
+                </>
+              )}
+              <button className="primary-button" type="submit">
+                Salvar conexão
+              </button>
+            </form>
+          </article>
+        )}
         <article className="panel full-span">
           <h2>Segurança do WhatsApp</h2>
           <p className="muted">

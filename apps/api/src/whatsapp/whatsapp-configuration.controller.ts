@@ -28,6 +28,10 @@ const configuration = z.discriminatedUnion('provider', [
     externalInstanceId: z.string().min(1).max(255),
     displayName: z.string().min(1).max(255),
     accessToken: z.string().min(1),
+    uazapiBaseUrl: z
+      .string()
+      .url()
+      .refine((value) => new URL(value).protocol === 'https:'),
     webhookSecret: z
       .string()
       .min(16)
@@ -43,6 +47,14 @@ const configuration = z.discriminatedUnion('provider', [
     accessToken: z.string().min(1),
     metaWabaId: z.string().regex(/^\d+$/),
     metaApiVersion: z.string().regex(/^v\d+\.\d+$/),
+    metaJudicialTemplateName: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.string().trim().min(1).max(512).optional(),
+    ),
+    metaJudicialTemplateLanguage: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.string().trim().min(2).max(35).optional(),
+    ),
     isActive: z.boolean().default(true),
   }),
 ]);
@@ -69,6 +81,7 @@ export class WhatsAppConfigurationController {
             provider: parsed.data.provider,
             externalInstanceId: parsed.data.externalInstanceId,
             displayName: parsed.data.displayName,
+            uazapiBaseUrl: parsed.data.uazapiBaseUrl,
             isActive: parsed.data.isActive,
           }
         : {
@@ -77,6 +90,9 @@ export class WhatsAppConfigurationController {
             displayName: parsed.data.displayName,
             metaWabaId: parsed.data.metaWabaId,
             metaApiVersion: parsed.data.metaApiVersion,
+            metaJudicialTemplateName: parsed.data.metaJudicialTemplateName,
+            metaJudicialTemplateLanguage:
+              parsed.data.metaJudicialTemplateLanguage,
             isActive: parsed.data.isActive,
           };
     const webhookSecretHash =

@@ -22,18 +22,21 @@ import {
 import { Public } from '@pacec/auth';
 import { JudicialMessagingStore, JudicialStore } from '@pacec/judicial-store';
 import {
-  acceptJudicialMetaWebhook,
+  acceptJudicialMetaEvent,
   acceptJudicialWebhook,
-  loadJudicialWhatsApp,
+  type JudicialMetaConfig,
+  loadJudicialWhatsAppEnvironment,
+  resolveJudicialWhatsApp,
 } from '@pacec/judicial-whatsapp';
+import { normalizeMetaWebhooks, verifyMetaWebhook } from '@pacec/whatsapp';
 import type { Request } from 'express';
 
 @ApiTags('WhatsApp jurídico')
 @Controller('webhooks/juridico/uazapi')
 export class JudicialWhatsAppController {
-  private readonly config = loadJudicialWhatsApp();
+  private readonly environment = loadJudicialWhatsAppEnvironment();
   private readonly messaging: JudicialMessagingStore;
-  constructor(store: JudicialStore) {
+  constructor(private readonly store: JudicialStore) {
     this.messaging = new JudicialMessagingStore(store);
   }
   @Public()
@@ -61,12 +64,18 @@ export class JudicialWhatsAppController {
     @Req() request: Request & { rawBody?: Buffer },
     @Headers('x-hub-signature-256') signature?: string,
   ) {
-    if (!this.config)
+    if (!this.environment)
       throw new ServiceUnavailableException('Integração desativada.');
-    if (this.config.providerKind !== 'UAZAPI')
-      throw new ServiceUnavailableException('Provedor UAZAPI desativado.');
     try {
-      return await acceptJudicialWebhook(this.config, this.messaging, {
+      const record = await this.store.findActiveWhatsAppInstance(
+        'UAZAPI',
+        instance,
+      );
+      if (!record) throw new Error('JUDICIAL_WEBHOOK_UNAUTHORIZED');
+      const config = resolveJudicialWhatsApp(this.environment, record);
+      if (config.providerKind !== 'UAZAPI')
+        throw new Error('JUDICIAL_WEBHOOK_UNAUTHORIZED');
+      return await acceptJudicialWebhook(config, this.messaging, {
         instance,
         secret,
         payload,
@@ -89,10 +98,10 @@ export class JudicialWhatsAppController {
 @ApiTags('WhatsApp jurídico')
 @Controller('webhooks/juridico/meta')
 export class JudicialMetaWhatsAppController {
-  private readonly config = loadJudicialWhatsApp();
+  private readonly environment = loadJudicialWhatsAppEnvironment();
   private readonly messaging: JudicialMessagingStore;
 
-  constructor(store: JudicialStore) {
+  constructor(private readonly store: JudicialStore) {
     this.messaging = new JudicialMessagingStore(store);
   }
 
@@ -105,10 +114,9 @@ export class JudicialMetaWhatsAppController {
     @Query('hub.challenge') challenge: string,
   ) {
     if (
-      !this.config ||
-      this.config.providerKind !== 'META_CLOUD' ||
+      !this.environment?.metaWebhookVerifyToken ||
       mode !== 'subscribe' ||
-      token !== this.config.verifyToken ||
+      token !== this.environment.metaWebhookVerifyToken ||
       !/^\d+$/.test(challenge ?? '')
     )
       throw new UnauthorizedException();
@@ -124,16 +132,45 @@ export class JudicialMetaWhatsAppController {
     @Req() request: Request & { rawBody?: Buffer },
     @Headers('x-hub-signature-256') signature?: string,
   ) {
-    if (!this.config)
+    if (!this.environment)
       throw new ServiceUnavailableException('Integração desativada.');
-    if (this.config.providerKind !== 'META_CLOUD')
-      throw new ServiceUnavailableException('Provedor Meta Cloud desativado.');
     try {
-      return await acceptJudicialMetaWebhook(this.config, this.messaging, {
-        payload,
-        signature,
-        rawBody: request.rawBody,
-      });
+      if (
+        !request.rawBody ||
+        !this.environment.metaAppSecret ||
+        !verifyMetaWebhook(
+          request.rawBody,
+          signature,
+          this.environment.metaAppSecret,
+        )
+      )
+        throw new Error('JUDICIAL_WEBHOOK_UNAUTHORIZED');
+      const configurations = new Map<string, JudicialMetaConfig | null>();
+      let accepted = 0;
+      for (const event of normalizeMetaWebhooks(payload)) {
+        const instanceId = event.providerInstanceId;
+        if (!instanceId) continue;
+        if (!configurations.has(instanceId)) {
+          const record = await this.store.findActiveWhatsAppInstance(
+            'META_CLOUD',
+            instanceId,
+          );
+          const resolved = record
+            ? resolveJudicialWhatsApp(this.environment, record)
+            : null;
+          configurations.set(
+            instanceId,
+            resolved?.providerKind === 'META_CLOUD' ? resolved : null,
+          );
+        }
+        const config = configurations.get(instanceId);
+        if (
+          config &&
+          (await acceptJudicialMetaEvent(config, this.messaging, event))
+        )
+          accepted++;
+      }
+      return { accepted: true, events: accepted };
     } catch (error) {
       if (
         error instanceof Error &&

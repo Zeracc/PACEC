@@ -340,8 +340,11 @@ model WhatsAppInstance {
   phoneNumber                String?
   connectionStatus           String               @default("UNKNOWN")
   connectedAt                DateTime?            @db.Timestamptz(3)
+  uazapiBaseUrl              String?
   metaWabaId                 String?
   metaApiVersion             String?
+  metaJudicialTemplateName   String?
+  metaJudicialTemplateLanguage String?
   accessTokenEncrypted       String?
   webhookSecretHash          String?
   isActive                   Boolean              @default(true)

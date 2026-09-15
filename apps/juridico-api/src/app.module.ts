@@ -4,6 +4,7 @@ import {
   AuthController,
   AuthenticationGuard,
   AuthorizationGuard,
+  AuthReflector,
   AuthService,
   PasswordService,
   TokenService,
@@ -37,6 +38,7 @@ import {
   JudicialMetaWhatsAppController,
   JudicialWhatsAppController,
 } from './whatsapp.controller.js';
+import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controller.js';
 
 // The generic CRM (leads, conversations, agenda, funnel, follow-ups, alerts,
 // team and org settings) is shared with the accounting product via
@@ -59,9 +61,11 @@ import {
     StatusController,
     JudicialWhatsAppController,
     JudicialMetaWhatsAppController,
+    JudicialWhatsAppSettingsController,
   ],
   providers: [
     AuthService,
+    AuthReflector,
     PasswordService,
     TokenService,
     AppointmentSchedulingService,

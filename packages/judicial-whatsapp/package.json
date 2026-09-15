@@ -13,6 +13,7 @@
     "test": "bun test src/*.test.ts"
   },
   "dependencies": {
+    "@pacec/config": "workspace:*",
     "@pacec/whatsapp": "workspace:*",
     "@pacec/judicial-store": "workspace:*",
     "zod": "^3.24.2"

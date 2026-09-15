@@ -21,7 +21,10 @@ import {
 import { type AuthenticatedUser, CurrentUser, Public } from '@pacec/auth';
 import { createRepositories, getPrismaClient } from '@pacec/database';
 import { JudicialMessagingStore, JudicialStore } from '@pacec/judicial-store';
-import { loadJudicialWhatsApp } from '@pacec/judicial-whatsapp';
+import {
+  loadJudicialWhatsAppEnvironment,
+  resolveJudicialWhatsApp,
+} from '@pacec/judicial-whatsapp';
 import { z } from 'zod';
 
 import { parseCasesCsv } from './judicial-import.js';
@@ -506,8 +509,14 @@ export class JudicialController {
         },
       });
       const lawyer = await prisma.user.findUnique({ where: { id: lawyerId } });
-      const whatsapp = loadJudicialWhatsApp();
-      if (whatsapp && lawyer?.phone) {
+      const environment = loadJudicialWhatsAppEnvironment();
+      const instance = environment
+        ? await this.store.findActiveWhatsAppInstanceForOrganization(
+            organizationId,
+          )
+        : null;
+      if (environment && instance && lawyer?.phone) {
+        const whatsapp = resolveJudicialWhatsApp(environment, instance);
         await whatsapp.provider.sendText({
           organizationId,
           recipientPhone: lawyer.phone,

@@ -19,6 +19,19 @@ export type QueryJob = {
 };
 type Db = pg.Pool | pg.PoolClient;
 
+export type JudicialWhatsAppInstance = {
+  organizationId: string;
+  provider: 'UAZAPI' | 'META_CLOUD';
+  externalInstanceId: string;
+  accessTokenEncrypted: string | null;
+  webhookSecretHash: string | null;
+  uazapiBaseUrl: string | null;
+  metaWabaId: string | null;
+  metaApiVersion: string | null;
+  metaJudicialTemplateName: string | null;
+  metaJudicialTemplateLanguage: string | null;
+};
+
 export function configureJudicialDatabase() {
   const url = process.env.JURIDICO_DATABASE_URL;
   if (!url) throw new Error('JURIDICO_DATABASE_URL_REQUIRED');
@@ -34,6 +47,51 @@ export class JudicialStore {
   }
   async close() {
     await this.pool.end();
+  }
+  async findActiveWhatsAppInstance(
+    provider: 'UAZAPI' | 'META_CLOUD',
+    externalInstanceId: string,
+  ): Promise<JudicialWhatsAppInstance | null> {
+    const result = await this.pool.query<JudicialWhatsAppInstance>(
+      `SELECT
+         "organizationId",provider,"externalInstanceId","accessTokenEncrypted",
+         "webhookSecretHash","uazapiBaseUrl","metaWabaId","metaApiVersion",
+         "metaJudicialTemplateName","metaJudicialTemplateLanguage"
+       FROM "WhatsAppInstance"
+       WHERE provider=$1 AND "externalInstanceId"=$2 AND "isActive"=true
+       LIMIT 1`,
+      [provider, externalInstanceId],
+    );
+    return result.rows[0] ?? null;
+  }
+  async listActiveWhatsAppInstances(): Promise<JudicialWhatsAppInstance[]> {
+    return (
+      await this.pool.query<JudicialWhatsAppInstance>(
+        `SELECT
+           "organizationId",provider,"externalInstanceId","accessTokenEncrypted",
+           "webhookSecretHash","uazapiBaseUrl","metaWabaId","metaApiVersion",
+           "metaJudicialTemplateName","metaJudicialTemplateLanguage"
+         FROM "WhatsAppInstance"
+         WHERE provider IN ('UAZAPI','META_CLOUD') AND "isActive"=true
+         ORDER BY "organizationId","createdAt"`,
+      )
+    ).rows;
+  }
+  async findActiveWhatsAppInstanceForOrganization(
+    organizationId: string,
+  ): Promise<JudicialWhatsAppInstance | null> {
+    const result = await this.pool.query<JudicialWhatsAppInstance>(
+      `SELECT
+         "organizationId",provider,"externalInstanceId","accessTokenEncrypted",
+         "webhookSecretHash","uazapiBaseUrl","metaWabaId","metaApiVersion",
+         "metaJudicialTemplateName","metaJudicialTemplateLanguage"
+       FROM "WhatsAppInstance"
+       WHERE "organizationId"=$1 AND provider IN ('UAZAPI','META_CLOUD')
+         AND "isActive"=true
+       ORDER BY "createdAt" LIMIT 1`,
+      [organizationId],
+    );
+    return result.rows[0] ?? null;
   }
   private async transaction<T>(operation: (db: pg.PoolClient) => Promise<T>) {
     const db = await this.pool.connect();

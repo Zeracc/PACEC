@@ -22,17 +22,21 @@ Painel, Clientes, Funil e Conversas, sem conceder acesso a processo algum. A
 migration `005_crm_inbound_sync.sql` recupera remetentes recebidos antes dessa
 sincronização.
 
-O WhatsApp jurídico aceita `JURIDICO_WHATSAPP_PROVIDER=UAZAPI` ou
-`JURIDICO_WHATSAPP_PROVIDER=META_CLOUD`. Para Meta, o callback é
-`https://SEU_HOST/webhooks/juridico/meta`; o GET usa
-`JURIDICO_META_WEBHOOK_VERIFY_TOKEN` e o POST exige a assinatura feita com
-`JURIDICO_META_APP_SECRET`. Phone Number ID e token de acesso também usam
-variáveis `JURIDICO_META_*` próprias, sem fallback para o PACEC principal.
+O WhatsApp jurídico resolve `UAZAPI` ou `META_CLOUD` pelo cadastro
+`WhatsAppInstance` da organização. Phone Number ID, WABA, token criptografado,
+versão da Graph API e template jurídico opcional são cadastrados uma vez em
+Configurações > Conectar WhatsApp e reutilizados pelo PACEC Jud. Para Meta, o
+callback é `https://SEU_HOST/webhooks/juridico/meta`; o GET usa o
+`META_WEBHOOK_VERIFY_TOKEN` global e o POST valida a assinatura com o
+`META_APP_SECRET` global. Esses dois segredos identificam a aplicação PACEC na
+Meta; `ENCRYPTION_KEY` protege os tokens persistidos. Nenhum deles é repetido
+por escritório.
+
 Dentro da janela de 24 horas, o worker responde com texto livre. Fora dela,
-exige o template `UTILITY` configurado em
-`JURIDICO_META_FALLBACK_TEMPLATE_NAME`; o template precisa estar aprovado, no
-idioma configurado e possuir uma variável de texto no corpo. Sem essa aprovação,
-a entrega fica `BLOCKED` para intervenção humana e não é enviada automaticamente.
+exige o template `UTILITY` opcional configurado na conexão do escritório; ele
+precisa estar aprovado e no idioma configurado. Sem template aprovado, a
+entrega fica `BLOCKED`, cria uma pendência humana e não é enviada
+automaticamente.
 
 ## Estrutura
 
