@@ -33,6 +33,7 @@
     "reflect-metadata": "latest",
     "rxjs": "latest",
     "zod": "^3.24.2",
-    "@pacec/judicial-whatsapp": "workspace:*"
+    "@pacec/judicial-whatsapp": "workspace:*",
+    "@pacec/djen-collector": "workspace:*"
   }
 }

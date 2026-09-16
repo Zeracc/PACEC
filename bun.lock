@@ -67,6 +67,7 @@
         "@pacec/config": "workspace:*",
         "@pacec/crm": "workspace:*",
         "@pacec/database": "workspace:*",
+        "@pacec/djen-collector": "workspace:*",
         "@pacec/judicial": "workspace:*",
         "@pacec/judicial-store": "workspace:*",
         "@pacec/judicial-whatsapp": "workspace:*",
@@ -103,6 +104,7 @@
       "name": "@pacec/juridico-worker",
       "version": "0.0.0",
       "dependencies": {
+        "@pacec/djen-collector": "workspace:*",
         "@pacec/eproc-collector": "workspace:*",
         "@pacec/judicial": "workspace:*",
         "@pacec/judicial-store": "workspace:*",
@@ -203,6 +205,10 @@
         "cross-env": "^7.0.3",
         "prisma": "^7.0.0",
       },
+    },
+    "packages/djen-collector": {
+      "name": "@pacec/djen-collector",
+      "version": "0.1.0",
     },
     "packages/eslint-config": {
       "name": "@pacec/eslint-config",
@@ -557,6 +563,8 @@
     "@pacec/crm": ["@pacec/crm@workspace:packages/crm"],
 
     "@pacec/database": ["@pacec/database@workspace:packages/database"],
+
+    "@pacec/djen-collector": ["@pacec/djen-collector@workspace:packages/djen-collector"],
 
     "@pacec/eproc-collector": ["@pacec/eproc-collector@workspace:packages/pacec-eproc-collector"],
 
