@@ -27,12 +27,15 @@ import {
   UsersController,
   UsersService,
 } from '@pacec/crm';
+import { DjenClient } from '@pacec/djen-collector';
 import {
   configureJudicialDatabase,
   JudicialStore,
 } from '@pacec/judicial-store';
+import { JudicialDjenStore } from '@pacec/judicial-store/djen';
 
 import { JudicialController, StatusController } from './judicial.controller.js';
+import { JudicialDjenController } from './judicial-djen.controller.js';
 import { JudicialServicesController } from './judicial-services.controller.js';
 import {
   JudicialMetaWhatsAppController,
@@ -58,6 +61,7 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
     NotificationsController,
     UsersController,
     JudicialController,
+    JudicialDjenController,
     JudicialServicesController,
     StatusController,
     JudicialWhatsAppController,
@@ -81,6 +85,14 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
       provide: JudicialStore,
       useFactory: () => new JudicialStore(configureJudicialDatabase()),
     },
+    {
+      provide: JudicialDjenStore,
+      useFactory: (store: JudicialStore) => new JudicialDjenStore(store),
+      inject: [JudicialStore],
+    },
+    // Um cliente por processo: o limitador de taxa do DJEN (20 requisições por
+    // janela) precisa ser compartilhado entre as requisições da API.
+    { provide: DjenClient, useFactory: () => new DjenClient() },
     { provide: APP_GUARD, useClass: AuthenticationGuard },
     { provide: APP_GUARD, useClass: AuthorizationGuard },
   ],
