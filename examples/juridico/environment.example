@@ -20,6 +20,13 @@ JURIDICO_HEADLESS=false
 # Ativa o EprocCollector (captcha resolvido via PaddleOCR) e o despacho
 # automático PJe->eproc para casos com tribunal='TJMG_AUTO'.
 JURIDICO_ENABLE_EPROC=false
+# Intimações do DJEN por OAB (comunica.pje.jus.br, API pública do CNJ, sem
+# credencial). Com true, o worker consulta as OABs vinculadas em Intimações.
+# A primeira consulta de cada OAB só cria referência (últimos 30 dias, sem
+# alerta). Ver docs/entregas/005-juridico-intimacoes-djen.md.
+JURIDICO_ENABLE_DJEN=false
+# Intervalo entre consultas de cada advogado, em minutos (15 a 1440).
+JURIDICO_DJEN_INTERVAL_MINUTES=60
 # Captcha do eproc E extração de documentos que não vêm como HTML de texto
 # (PDF escaneado, imagem — ver packages/judicial/src/document-ocr.ts)
 # reaproveitam o MESMO container "ocr" do PACEC Contábil (docker-compose.yml,
