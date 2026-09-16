@@ -60,6 +60,14 @@ export default function NotificationsPage() {
                 </small>
               </span>
             </button>
+            {item.entityType === 'JUDICIAL_DJEN_LAWYER' && (
+              <Link
+                className="secondary-button"
+                href={`/intimations?userId=${item.entityId}`}
+              >
+                Ver intimações
+              </Link>
+            )}
             {item.entityType === 'JUDICIAL_CASE' && (
               <Link
                 className="secondary-button"
