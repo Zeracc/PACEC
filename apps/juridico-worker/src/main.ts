@@ -1,3 +1,4 @@
+import { DjenClient } from '@pacec/djen-collector';
 import { EprocCollector } from '@pacec/eproc-collector';
 import type { JudicialCollector } from '@pacec/judicial';
 import {
@@ -5,6 +6,7 @@ import {
   JudicialMessagingStore,
   JudicialStore,
 } from '@pacec/judicial-store';
+import { JudicialDjenStore } from '@pacec/judicial-store/djen';
 import {
   JudicialDeliveryProcessor,
   loadJudicialWhatsAppEnvironment,
@@ -13,6 +15,10 @@ import {
 import { TjmgCollector } from '@pacec/tjmg-collector';
 
 import { AutoJudicialCollector } from './auto-collector.js';
+import {
+  DjenSweepProcessor,
+  loadDjenWorkerEnvironment,
+} from './djen-processor.js';
 import { type CollectorResolver, JudicialQueryProcessor } from './processor.js';
 
 if (process.env.NODE_ENV === 'production')
@@ -21,6 +27,8 @@ if (process.env.JURIDICO_ENABLE_TJMG !== 'true')
   throw new Error(
     'Defina JURIDICO_ENABLE_TJMG=true para executar consultas reais.',
   );
+// Validado antes de abrir conexões: intervalo inválido derruba a subida.
+const djenEnvironment = loadDjenWorkerEnvironment(process.env);
 const store = new JudicialStore(configureJudicialDatabase());
 
 const pje = new TjmgCollector();
@@ -93,11 +101,31 @@ const tick = () =>
     .catch(() => console.error('JUDICIAL_WORKER_TICK_FAILED'));
 const interval = setInterval(tick, 2000);
 tick();
+// Intimações do DJEN por OAB (comunica.pje.jus.br): só com o flag explícito,
+// para não consultar a API do CNJ só por o worker ter subido.
+const djenProcessor = djenEnvironment.enabled
+  ? new DjenSweepProcessor(new JudicialDjenStore(store), new DjenClient(), {
+      intervalMinutes: djenEnvironment.intervalMinutes,
+    })
+  : null;
+const djenTick = () =>
+  void djenProcessor?.tick().catch((error: unknown) =>
+    console.error(
+      JSON.stringify({
+        event: 'JUDICIAL_DJEN_TICK_FAILED',
+        code: error instanceof Error ? error.message : 'UNKNOWN_ERROR',
+      }),
+    ),
+  );
+const djenInterval = djenProcessor ? setInterval(djenTick, 5000) : undefined;
+djenTick();
 async function shutdown() {
   clearInterval(interval);
   clearInterval(deliveryInterval);
+  clearInterval(djenInterval);
   await deliveryRun;
   await processor.stop();
+  await djenProcessor?.stop();
   await store.close();
 }
 process.once('SIGINT', () => void shutdown());

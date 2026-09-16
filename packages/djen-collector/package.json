@@ -1,0 +1,16 @@
+{
+  "name": "@pacec/djen-collector",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test src/*.test.ts",
+    "smoke": "bun smoke.ts"
+  }
+}

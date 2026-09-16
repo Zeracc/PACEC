@@ -77,6 +77,7 @@ compartilhamento é proibido (seção 3.1).
 | `@pacec/judicial-whatsapp`                        | resolução da conexão por escritório, webhook e envio jurídico     | Jurídico                 |
 | `@pacec/tjmg-collector`                           | coleta PJe (Playwright)                                           | Jurídico                 |
 | `@pacec/eproc-collector`                          | coleta eproc com captcha via PaddleOCR                            | Jurídico                 |
+| `@pacec/djen-collector`                           | consulta de intimações do DJEN por OAB (API pública do CNJ)       | Jurídico                 |
 | `@pacec/ui`, `eslint-config`, `typescript-config` | UI e configuração                                                 | ambos                    |
 
 ### 2.3 Webhooks
@@ -101,6 +102,7 @@ chega", confira onde o callback está apontado (seção 5.2).
 | Jurídico: runtime, banco, consultas  | `docs/juridico-runtime.md`, `docs/architecture/juridico.md`                           |
 | Jurídico: WhatsApp                   | `docs/entregas/002-juridico-whatsapp.md`, `docs/entregas/003-*`, `docs/meta-cloud.md` |
 | Jurídico: catálogo e agendamento     | `docs/entregas/004-juridico-catalogo-servicos.md`, `docs/juridico-runtime.md`         |
+| Jurídico: intimações do DJEN por OAB | `docs/entregas/005-juridico-intimacoes-djen.md`, `packages/djen-collector/README.md`  |
 | WhatsApp Contábil (Uazapi/Meta)      | `docs/uazapi.md`, `docs/meta-cloud.md`, `docs/mvp-whatsapp-automation.md`             |
 | Proposta, pagamento, OCR, documentos | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                  |
 | Docker, túnel, backup, deploy        | `docs/operations-runbook.md`, `docs/production.md`                                    |
