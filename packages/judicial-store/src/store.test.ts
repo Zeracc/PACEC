@@ -671,3 +671,226 @@ test('WhatsApp SQL: bot replies are recorded in the panel conversation and follo
     failure: 'META_131047',
   });
 });
+
+const businessHours = {
+  monday: ['08:00', '18:00'],
+  tuesday: ['08:00', '18:00'],
+  wednesday: ['08:00', '18:00'],
+  thursday: ['08:00', '18:00'],
+  friday: ['08:00', '18:00'],
+};
+// O catálogo vale por organização e os testes compartilham a mesma; cada
+// cenário começa do zero para o menu refletir só o que ele cadastrou.
+async function clearCatalog() {
+  await db.query(
+    `UPDATE "Service" SET "isActive"=false,"updatedAt"=now() WHERE "organizationId"=$1`,
+    [org],
+  );
+}
+async function catalogService(isActive = true) {
+  const id = randomUUID();
+  await db.query(
+    `UPDATE "Organization" SET timezone='America/Sao_Paulo',"businessHours"=$2::jsonb,"updatedAt"=now() WHERE id=$1`,
+    [org, JSON.stringify(businessHours)],
+  );
+  await db.query(
+    `INSERT INTO "Service"(id,"organizationId",name,description,"processType","requiresMeeting",
+       "meetingDurationMinutes","meetingLeadTimeHours","isActive","createdAt","updatedAt")
+     VALUES($1,$2,$3,'Primeira conversa','GENERAL',true,45,2,$4,now(),now())`,
+    // Nome é único por organização; cada chamada cadastra o seu.
+    [id, org, `Consultoria ${id.slice(0, 8)}`, isActive],
+  );
+  return id;
+}
+async function lastDelivery(phone: string) {
+  return (
+    await db.query<{
+      message: string | null;
+      interactive: { options: { id: string }[] } | null;
+    }>(
+      'SELECT message,interactive FROM judicial.deliveries WHERE organization_id=$1 AND phone=$2 ORDER BY created_at DESC LIMIT 1',
+      [org, phone],
+    )
+  ).rows[0]!;
+}
+
+test('WhatsApp SQL: catálogo ativo agenda a consultoria na agenda do escritório', async () => {
+  const scenario = await messagingScenario();
+  await clearCatalog();
+  const serviceId = await catalogService();
+  const receive = (text: string, selectionId?: string) =>
+    messaging.accept({
+      ...scenario.inbound,
+      externalId: randomUUID(),
+      text,
+      selectionId,
+    });
+
+  expect(await receive('Olá')).toEqual({ accepted: true });
+  expect(
+    (await lastDelivery(scenario.phone)).interactive!.options.map((o) => o.id),
+  ).toEqual(['judicial:query', 'judicial:schedule', 'judicial:team']);
+
+  await receive('Agendar consultoria', 'judicial:schedule');
+  expect((await lastDelivery(scenario.phone)).interactive!.options[0]!.id).toBe(
+    `judicial:service:${serviceId}`,
+  );
+
+  await receive('', `judicial:service:${serviceId}`);
+  const slots = (await lastDelivery(scenario.phone)).interactive!;
+  expect(slots.options.length).toBeGreaterThan(0);
+  const chosen = slots.options[0]!.id;
+
+  await receive('', chosen);
+  const confirmation = await lastDelivery(scenario.phone);
+  expect(confirmation.message).toContain('Agendamento confirmado');
+  const appointment = (
+    await db.query<{
+      status: string;
+      serviceId: string;
+      leadId: string;
+      timezone: string;
+      startsAt: Date;
+    }>(
+      `SELECT status,"serviceId","leadId",timezone,"startsAt" FROM "Appointment"
+       WHERE "organizationId"=$1 AND "contactId"=$2`,
+      [org, scenario.contact],
+    )
+  ).rows;
+  expect(appointment).toHaveLength(1);
+  expect(appointment[0]).toMatchObject({
+    status: 'SCHEDULED',
+    serviceId,
+    timezone: 'America/Sao_Paulo',
+  });
+  // O horário gravado é exatamente o que a opção carregava.
+  expect(Math.floor(new Date(appointment[0]!.startsAt).getTime() / 1000)).toBe(
+    Number(chosen.split(':').at(-1)),
+  );
+  const context = (
+    await db.query<{
+      automationState: string;
+      leadService: string | null;
+      notified: number;
+    }>(
+      `SELECT v."automationState",l."serviceId" AS "leadService",
+        (SELECT count(*)::int FROM "Notification" n
+          WHERE n.type='JUDICIAL_APPOINTMENT_SCHEDULED' AND n."organizationId"=$1) AS notified
+       FROM "Conversation" v JOIN "Lead" l ON l.id=v."leadId"
+       WHERE v."organizationId"=$1 AND v."contactId"=$2`,
+      [org, scenario.contact],
+    )
+  ).rows[0]!;
+  expect(context.automationState).toBe('MEETING_SCHEDULED');
+  expect(context.leadService).toBe(serviceId);
+  expect(context.notified).toBeGreaterThan(0);
+
+  // A mesma conversa não marca um segundo horário sozinha.
+  await receive('', chosen);
+  expect((await lastDelivery(scenario.phone)).message).toContain(
+    'já tem um horário marcado',
+  );
+  expect(
+    (
+      await db.query(
+        `SELECT 1 FROM "Appointment" WHERE "organizationId"=$1 AND "contactId"=$2`,
+        [org, scenario.contact],
+      )
+    ).rows,
+  ).toHaveLength(1);
+  await db.query(
+    "UPDATE judicial.deliveries SET status='CANCELED' WHERE organization_id=$1 AND phone=$2 AND status='PENDING'",
+    [org, scenario.phone],
+  );
+});
+
+test('WhatsApp SQL: sem catálogo ativo não há agendamento, e horário vencido não vira reunião', async () => {
+  const scenario = await messagingScenario();
+  await clearCatalog();
+  const serviceId = await catalogService(false);
+  const receive = (text: string, selectionId?: string) =>
+    messaging.accept({
+      ...scenario.inbound,
+      externalId: randomUUID(),
+      text,
+      selectionId,
+    });
+
+  await receive('Olá');
+  expect(
+    (await lastDelivery(scenario.phone)).interactive!.options.map((o) => o.id),
+  ).toEqual(['judicial:query', 'judicial:team']);
+
+  await receive('Agendar', 'judicial:schedule');
+  expect((await lastDelivery(scenario.phone)).message).toContain(
+    'não há atendimentos disponíveis',
+  );
+
+  // Serviço inativo escolhido por um menu antigo continua sem agendar.
+  await receive('', `judicial:service:${serviceId}`);
+  expect((await lastDelivery(scenario.phone)).message).toContain(
+    'não há atendimentos disponíveis',
+  );
+
+  const active = await catalogService();
+  const past = Math.floor((Date.now() - 24 * 60 * 60 * 1_000) / 1_000);
+  await receive('', `judicial:slot:${active}:${past}`);
+  expect((await lastDelivery(scenario.phone)).message).toContain(
+    'Não encontrei horários livres',
+  );
+  expect(
+    (
+      await db.query(
+        `SELECT 1 FROM "Appointment" WHERE "organizationId"=$1 AND "contactId"=$2`,
+        [org, scenario.contact],
+      )
+    ).rows,
+  ).toHaveLength(0);
+  await db.query(
+    "UPDATE judicial.deliveries SET status='CANCELED' WHERE organization_id=$1 AND phone=$2 AND status='PENDING'",
+    [org, scenario.phone],
+  );
+});
+
+test('Prévia do catálogo mostra o mesmo menu do cliente e não grava nada', async () => {
+  await clearCatalog();
+  const serviceId = await catalogService();
+  const before = await db.query<{ total: number }>(
+    'SELECT count(*)::int AS total FROM judicial.inbound WHERE organization_id=$1',
+    [org],
+  );
+
+  const preview = await messaging.preview(org);
+  expect(preview.scheduling).toBe(true);
+  expect(preview.menu.map((option) => option.id)).toEqual([
+    'judicial:query',
+    'judicial:schedule',
+    'judicial:team',
+  ]);
+  expect(preview.greeting).toContain('Synthetic office');
+  expect(preview.services[0]!.id).toBe(`judicial:service:${serviceId}`);
+  expect(preview.slots[0]!.serviceId).toBe(serviceId);
+  expect(preview.slots[0]!.options.length).toBeGreaterThan(0);
+  // Três por dia: a lista cobre dias diferentes.
+  expect(
+    new Set(
+      preview.slots[0]!.options.map((option) => option.id.split(':').at(-1)),
+    ).size,
+  ).toBe(preview.slots[0]!.options.length);
+
+  // Sem catálogo ativo, a prévia mostra o menu curto — igual ao do cliente.
+  await clearCatalog();
+  const semCatalogo = await messaging.preview(org);
+  expect(semCatalogo.scheduling).toBe(false);
+  expect(semCatalogo.menu.map((option) => option.id)).toEqual([
+    'judicial:query',
+    'judicial:team',
+  ]);
+  expect(semCatalogo.services).toEqual([]);
+
+  const after = await db.query<{ total: number }>(
+    'SELECT count(*)::int AS total FROM judicial.inbound WHERE organization_id=$1',
+    [org],
+  );
+  expect(after.rows[0]!.total).toBe(before.rows[0]!.total);
+});

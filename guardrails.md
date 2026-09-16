@@ -96,9 +96,11 @@ chega", confira onde o callback está apontado (seção 5.2).
 
 | Área alterada                        | Leia antes                                                                            |
 | ------------------------------------ | ------------------------------------------------------------------------------------- |
+| Qualquer investigação de sintoma     | `docs/problemas-recorrentes.md`                                                       |
 | Separação Contábil/Jurídico          | `docs/deployment-separation.md`, `docs/entregas/001-*`                                |
 | Jurídico: runtime, banco, consultas  | `docs/juridico-runtime.md`, `docs/architecture/juridico.md`                           |
 | Jurídico: WhatsApp                   | `docs/entregas/002-juridico-whatsapp.md`, `docs/entregas/003-*`, `docs/meta-cloud.md` |
+| Jurídico: catálogo e agendamento     | `docs/entregas/004-juridico-catalogo-servicos.md`, `docs/juridico-runtime.md`         |
 | WhatsApp Contábil (Uazapi/Meta)      | `docs/uazapi.md`, `docs/meta-cloud.md`, `docs/mvp-whatsapp-automation.md`             |
 | Proposta, pagamento, OCR, documentos | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                  |
 | Docker, túnel, backup, deploy        | `docs/operations-runbook.md`, `docs/production.md`                                    |
@@ -137,6 +139,12 @@ chega", confira onde o callback está apontado (seção 5.2).
   contém somente segredos da aplicação/implantação (`ENCRYPTION_KEY`,
   `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, JWT, URL do banco).
 - Não existe token Meta global usado como fallback entre clientes.
+- O catálogo de serviços do Jurídico (tela **Catálogo**, rotas
+  `/judicial-services`) pertence ao dono do sistema, não ao escritório. O
+  acesso vem de `JURIDICO_SYSTEM_ADMIN_USER_IDS` no `.env.juridico` (ids de
+  usuário, não credenciais de escritório): `OWNER` e `ADMIN` têm as mesmas
+  permissões e a tela Equipe troca papéis, então um papel seria auto-concedível
+  pelo painel. Não crie tabela nem tela paralela à `Service` para isso.
 
 ### 3.3 Arquitetura de código
 
@@ -205,8 +213,17 @@ Checklist obrigatório (registre as respostas na descrição do trabalho):
 
 ### 5.1 Geral
 
+- **Leia `docs/problemas-recorrentes.md` antes de investigar.** A maior parte
+  dos sintomas já aconteceu, tem causa conhecida e não é bug de código. Quando
+  um problema se repetir, registre-o lá.
 - Olhe o estado real: `docker ps -a`, portas em uso, processos em execução,
   conteúdo das tabelas, migrations aplicadas (`_prisma_migrations`).
+- API (3101), painel (3102) e worker jurídico não rodam em Docker: são
+  processos do sistema. Porta ocupada quase sempre é um `dev:juridico` anterior
+  ainda vivo, não container.
+- **Não deixe processos rodando ao terminar.** Quem sobe `dev:juridico` para
+  validar encerra ao final e avisa o responsável; caso contrário a porta fica
+  ocupada e o responsável não consegue subir o próprio ambiente.
 - Confirme **qual banco** cada processo está usando antes de concluir que
   "dados sumiram" ou "não gravou".
 - Nunca imprima segredos em logs, terminal ou mensagens. Mostre apenas presença

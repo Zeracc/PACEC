@@ -34,6 +34,11 @@ PADDLEOCR_API_TOKEN=SUBSTITUA_PELO_MESMO_TOKEN_DO_ENV_DA_RAIZ
 PADDLEOCR_TIMEOUT_MS=20000
 # Timeout maior: documentos podem ter várias páginas.
 PADDLEOCR_DOCUMENT_TIMEOUT_MS=600000
+# Catálogo de serviços do WhatsApp jurídico: ids (UUID) dos usuários que
+# administram o sistema, separados por vírgula. Só eles veem e alteram o
+# catálogo; o responsável pelo escritório (OWNER/ADMIN) não. Fica aqui, e não
+# no banco, porque papéis podem ser trocados pelo painel em Equipe.
+JURIDICO_SYSTEM_ADMIN_USER_IDS=
 JURIDICO_ADMIN_EMAIL=admin@seu-escritorio.example
 JURIDICO_ADMIN_PASSWORD=SUBSTITUA_POR_SENHA_FORTE
 JURIDICO_OFFICE_NAME=Escritório de homologação jurídica
