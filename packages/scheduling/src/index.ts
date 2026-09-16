@@ -102,6 +102,110 @@ export class BusinessCalendar {
     return at;
   }
 
+  /** A meeting fits only inside one business day, aligned to 30 minutes. */
+  canHost(startsAt: Date, endsAt: Date) {
+    if (!this.hours) return false;
+    const start = this.localParts(startsAt);
+    const end = this.localParts(endsAt);
+    if (
+      start.year !== end.year ||
+      start.month !== end.month ||
+      start.day !== end.day ||
+      start.second !== 0 ||
+      start.minute % 30 !== 0
+    )
+      return false;
+    const hours = this.hours[this.weekday(start)];
+    if (!hours) return false;
+    return (
+      start.hour * 60 + start.minute >= this.minutes(hours[0]) &&
+      end.hour * 60 + end.minute <= this.minutes(hours[1])
+    );
+  }
+
+  /**
+   * Free starts inside business hours, respecting the service duration, its
+   * minimum lead time and the meetings already booked. Pure: the caller
+   * supplies `busy` and `now`, so it also runs outside a request.
+   */
+  slots(input: {
+    durationMinutes: number;
+    leadTimeHours: number;
+    busy: readonly { startsAt: Date; endsAt: Date }[];
+    now?: Date;
+    limit?: number;
+    horizonDays?: number;
+    /** Máximo por dia, espalhados do início ao fim do expediente. */
+    maxPerDay?: number;
+  }) {
+    if (!this.hours) return [];
+    const now = input.now ?? new Date();
+    const limit = input.limit ?? 6;
+    const horizonDays = input.horizonDays ?? 21;
+    const minimumStart = new Date(
+      now.getTime() + input.leadTimeHours * 60 * 60_000,
+    );
+    const today = this.localParts(now);
+    const slots: { startsAt: Date; endsAt: Date }[] = [];
+    for (
+      let offset = 0;
+      offset <= horizonDays && slots.length < limit;
+      offset += 1
+    ) {
+      const date = this.addDays(today, offset);
+      const hours = this.hours[this.weekday(date)];
+      if (!hours) continue;
+      const opening = this.minutes(hours[0]);
+      const closing = this.minutes(hours[1]);
+      const free: { startsAt: Date; endsAt: Date }[] = [];
+      for (
+        let minute = opening;
+        minute + input.durationMinutes <= closing;
+        minute += 30
+      ) {
+        const startsAt = this.localToUtc({
+          ...date,
+          hour: Math.floor(minute / 60),
+          minute: minute % 60,
+        });
+        if (startsAt < minimumStart) continue;
+        const endsAt = new Date(
+          startsAt.getTime() + input.durationMinutes * 60_000,
+        );
+        if (
+          input.busy.some(
+            (meeting) => meeting.startsAt < endsAt && meeting.endsAt > startsAt,
+          )
+        )
+          continue;
+        free.push({ startsAt, endsAt });
+      }
+      // Sem maxPerDay o dia inteiro entra na ordem natural. Com ele, os
+      // horários são distribuídos ao longo do expediente (manhã, meio e
+      // fim), para que a lista ofereça dias diferentes em vez de encher
+      // tudo com o primeiro dia disponível.
+      const chosen =
+        input.maxPerDay && free.length > input.maxPerDay
+          ? [
+              ...new Set(
+                Array.from({ length: input.maxPerDay }, (_, index) =>
+                  input.maxPerDay === 1
+                    ? 0
+                    : Math.round(
+                        (index * (free.length - 1)) / (input.maxPerDay! - 1),
+                      ),
+                ),
+              ),
+            ].map((index) => free[index]!)
+          : free;
+      for (const slot of chosen) {
+        if (slots.length >= limit) break;
+        slots.push(slot);
+      }
+    }
+    return slots;
+  }
+
   private parse(value: unknown): BusinessHours | null {
     if (!value || typeof value !== 'object' || Array.isArray(value))
       return null;

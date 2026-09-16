@@ -55,7 +55,11 @@ export default function LoginPage() {
         <small>Seguro, rastreável e feito para escritórios de advocacia.</small>
       </section>
       <section className="login-panel">
-        <form className="login-form" onSubmit={submit}>
+        {/* method="post" é a rede de proteção para o envio nativo que ocorre
+            quando o React ainda não hidratou: sem ele o navegador manda o
+            formulário como GET e a senha vai parar na URL, no histórico e nos
+            logs do servidor. O envio real continua sendo o fetch em submit(). */}
+        <form className="login-form" method="post" onSubmit={submit}>
           <p className="eyebrow">Bem-vindo</p>
           <h2>Acesse seu painel</h2>
           <p className="muted">Use as credenciais da sua organização.</p>

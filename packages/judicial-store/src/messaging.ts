@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  formatJudicialAppointmentConfirmation,
   formatJudicialMenu,
+  formatJudicialServicePrompt,
+  formatJudicialSlot,
+  formatJudicialSlotPrompt,
   formatJudicialSummary,
-  JUDICIAL_MENU,
   type JudicialInteractive,
+  judicialMenu,
+  type JudicialSchedulableService,
+  judicialServiceMenu,
+  judicialSlotMenu,
   parseJudicialCommand,
 } from '@pacec/judicial';
+import { BusinessCalendar } from '@pacec/scheduling';
 import type pg from 'pg';
 
 import type { JudicialStore } from './index.js';
@@ -28,8 +36,22 @@ export type JudicialSend = (input: {
   receivedAt: Date;
   interactive?: JudicialInteractive;
 }) => Promise<{ providerMessageId: string }>;
+type SchedulableService = JudicialSchedulableService & {
+  meetingLeadTimeHours: number;
+};
+type OrganizationSchedule = {
+  name: string;
+  timezone: string;
+  businessHours: unknown;
+};
 const denied =
   'Não foi possível autorizar a consulta. Fale com o escritório para conferir seu cadastro e vínculo com o processo.';
+const schedulingUnavailable =
+  'No momento não há atendimentos disponíveis para agendamento por aqui. Responda FALAR COM A EQUIPE que alguém do escritório ajuda.';
+const noSlots =
+  'Não encontrei horários livres nos próximos dias. Responda FALAR COM A EQUIPE que o escritório combina um horário com você.';
+const slotTaken =
+  'Esse horário acabou de ser reservado. Responda AGENDAR para ver os horários que continuam livres.';
 
 export class JudicialMessagingStore {
   constructor(private readonly store: JudicialStore) {}
@@ -66,7 +88,21 @@ export class JudicialMessagingStore {
       if (!receipt.rowCount) return { duplicate: true };
       const inboundId = receipt.rows[0].id;
       const crm = await this.registerCrmInbound(db, input);
-      const command = parseJudicialCommand(input.text, input.selectionId);
+      // A typed number means "the nth option I was shown", so the last menu
+      // sent to this sender is what resolves it.
+      const lastMenu = await db.query<{
+        interactive: JudicialInteractive | null;
+      }>(
+        `SELECT interactive FROM judicial.deliveries
+         WHERE organization_id=$1 AND phone=$2 AND interactive IS NOT NULL
+         ORDER BY created_at DESC LIMIT 1`,
+        [input.organizationId, input.phone],
+      );
+      const command = parseJudicialCommand(
+        input.text,
+        input.selectionId,
+        lastMenu.rows[0]?.interactive?.options.map((option) => option.id),
+      );
       const contacts = await db.query(
         'SELECT id,"optedOutAt" FROM "Contact" WHERE "organizationId"=$1 AND phone=$2',
         [input.organizationId, input.phone],
@@ -99,12 +135,49 @@ export class JudicialMessagingStore {
           [crm.conversationId],
         );
         if (waiting.rowCount) return { accepted: true, awaitingTeam: true };
-        const office = await db.query(
-          'SELECT name FROM "Organization" WHERE id=$1',
-          [input.organizationId],
+        const office = await this.organization(db, input.organizationId);
+        message = formatJudicialMenu(office.name);
+        interactive = judicialMenu({
+          scheduling: await this.schedulingOffered(
+            db,
+            input.organizationId,
+            office,
+          ),
+        });
+      }
+      if (command.kind === 'schedule') {
+        const services = await this.activeServices(db, input.organizationId);
+        if (!services.length) message = schedulingUnavailable;
+        else {
+          message = formatJudicialServicePrompt();
+          interactive = judicialServiceMenu(services);
+        }
+      }
+      if (command.kind === 'service') {
+        const office = await this.organization(db, input.organizationId);
+        const [service] = await this.activeServices(
+          db,
+          input.organizationId,
+          command.serviceId,
         );
-        message = formatJudicialMenu(office.rows[0].name);
-        interactive = JUDICIAL_MENU;
+        const slots = service
+          ? await this.availableSlots(db, input.organizationId, office, service)
+          : [];
+        if (!service) message = schedulingUnavailable;
+        else if (!slots.length) message = noSlots;
+        else {
+          message = formatJudicialSlotPrompt(service.name);
+          interactive = judicialSlotMenu(slots, office.timezone);
+        }
+      }
+      if (command.kind === 'slot') {
+        message = await this.book(db, input.organizationId, {
+          serviceId: command.serviceId,
+          startsAt: command.startsAt,
+          contactId: crm.contactId,
+          leadId: crm.leadId,
+          conversationId: crm.conversationId,
+        });
       }
       if (command.kind === 'team') {
         message =
@@ -116,19 +189,13 @@ export class JudicialMessagingStore {
            RETURNING id`,
           [crm.conversationId],
         );
-        if (requested.rowCount) {
-          const users = await db.query(
-            'SELECT id FROM "User" WHERE "organizationId"=$1 AND "isActive"=true',
-            [input.organizationId],
-          );
-          for (const user of users.rows)
-            await db.query(
-              `INSERT INTO "Notification"(id,"organizationId","userId",type,"entityType","entityId",title,"createdAt")
-               VALUES($1,$2,$3,'JUDICIAL_TEAM_REQUESTED','Conversation',$4,
-                      'Cliente pediu atendimento da equipe',now())`,
-              [randomUUID(), input.organizationId, user.id, crm.conversationId],
-            );
-        }
+        if (requested.rowCount)
+          await this.notifyTeam(db, input.organizationId, {
+            type: 'JUDICIAL_TEAM_REQUESTED',
+            entityType: 'Conversation',
+            entityId: crm.conversationId,
+            title: 'Cliente pediu atendimento da equipe',
+          });
       }
       if (command.kind === 'query') {
         const grants = await db.query(
@@ -222,6 +289,263 @@ export class JudicialMessagingStore {
       );
       return { updated: true };
     });
+  }
+
+  /**
+   * O que o cliente veria agora no WhatsApp, montado pelo mesmo código que
+   * responde de verdade — nada é enviado nem gravado. Serve à tela Catálogo,
+   * para o efeito de cada mudança ficar explícito antes de chegar ao cliente.
+   */
+  async preview(organizationId: string) {
+    const db = await this.store.pool.connect();
+    try {
+      const office = await this.organization(db, organizationId);
+      const services = await this.activeServices(db, organizationId);
+      const scheduling = await this.schedulingOffered(
+        db,
+        organizationId,
+        office,
+      );
+      const slots = [];
+      for (const service of services) {
+        const offered = await this.availableSlots(
+          db,
+          organizationId,
+          office,
+          service,
+        );
+        slots.push({
+          serviceId: service.id,
+          serviceName: service.name,
+          prompt: formatJudicialSlotPrompt(service.name),
+          options: judicialSlotMenu(offered, office.timezone).options,
+        });
+      }
+      return {
+        office: office.name,
+        timezone: office.timezone,
+        scheduling,
+        greeting: formatJudicialMenu(office.name),
+        menu: judicialMenu({ scheduling }).options,
+        servicePrompt: formatJudicialServicePrompt(),
+        services: services.length ? judicialServiceMenu(services).options : [],
+        slots,
+      };
+    } finally {
+      db.release();
+    }
+  }
+
+  private async organization(
+    db: pg.PoolClient,
+    organizationId: string,
+  ): Promise<OrganizationSchedule> {
+    const result = await db.query<OrganizationSchedule>(
+      'SELECT name,timezone,"businessHours" FROM "Organization" WHERE id=$1',
+      [organizationId],
+    );
+    return result.rows[0]!;
+  }
+
+  // The catalogue is the Service table of the Jurídico database, managed by
+  // the system owner (apps/juridico-api/src/judicial-services.controller.ts).
+  private async activeServices(
+    db: pg.PoolClient,
+    organizationId: string,
+    serviceId?: string,
+  ) {
+    const result = await db.query<SchedulableService>(
+      `SELECT id,name,description,"meetingDurationMinutes","meetingLeadTimeHours"
+       FROM "Service"
+       WHERE "organizationId"=$1 AND "isActive"=true AND ($2::uuid IS NULL OR id=$2)
+       ORDER BY name LIMIT 10`,
+      [organizationId, serviceId ?? null],
+    );
+    return result.rows;
+  }
+
+  // Without business hours there is no slot to offer, so the menu does not
+  // show an option that would lead the client nowhere.
+  private async schedulingOffered(
+    db: pg.PoolClient,
+    organizationId: string,
+    office: OrganizationSchedule,
+  ) {
+    if (
+      !new BusinessCalendar(
+        office.timezone,
+        office.businessHours,
+      ).isConfigured()
+    )
+      return false;
+    return (await this.activeServices(db, organizationId)).length > 0;
+  }
+
+  private async availableSlots(
+    db: pg.PoolClient,
+    organizationId: string,
+    office: OrganizationSchedule,
+    service: SchedulableService,
+  ) {
+    const now = new Date();
+    const horizon = new Date(now.getTime() + 21 * 24 * 60 * 60_000);
+    const busy = await db.query<{ startsAt: Date; endsAt: Date }>(
+      `SELECT "startsAt","endsAt" FROM "Appointment"
+       WHERE "organizationId"=$1 AND status='SCHEDULED' AND "startsAt"<$2 AND "endsAt">$3`,
+      [organizationId, horizon, now],
+    );
+    return new BusinessCalendar(office.timezone, office.businessHours)
+      .slots({
+        durationMinutes: service.meetingDurationMinutes,
+        leadTimeHours: service.meetingLeadTimeHours,
+        busy: busy.rows.map((meeting) => ({
+          startsAt: new Date(meeting.startsAt),
+          endsAt: new Date(meeting.endsAt),
+        })),
+        now,
+        limit: 10,
+        // Até três por dia: a lista cobre vários dias em vez de encher com
+        // o primeiro dia disponível.
+        maxPerDay: 3,
+      })
+      .map((slot) => ({
+        serviceId: service.id,
+        startsAt: slot.startsAt,
+        durationMinutes: service.meetingDurationMinutes,
+      }));
+  }
+
+  /**
+   * Books the chosen slot. The offered time is revalidated here — business
+   * hours, lead time and conflicts — because the client may answer an old
+   * menu, and the panel books against the same organization lock.
+   */
+  private async book(
+    db: pg.PoolClient,
+    organizationId: string,
+    input: {
+      serviceId: string;
+      startsAt: Date;
+      contactId: string;
+      leadId: string;
+      conversationId: string;
+    },
+  ) {
+    const [service] = await this.activeServices(
+      db,
+      organizationId,
+      input.serviceId,
+    );
+    if (!service) return schedulingUnavailable;
+    const office = await this.organization(db, organizationId);
+    // Same key as the panel (AppointmentRepository.acquireOrganizationLock),
+    // so two bookings for the same office never race.
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      `appointments:${organizationId}`,
+    ]);
+    const booked = await db.query<{ startsAt: Date }>(
+      `SELECT "startsAt" FROM "Appointment"
+       WHERE "organizationId"=$1 AND "conversationId"=$2 AND status='SCHEDULED' AND "endsAt">now()
+       ORDER BY "startsAt" LIMIT 1`,
+      [organizationId, input.conversationId],
+    );
+    if (booked.rowCount)
+      return `Você já tem um horário marcado para ${formatJudicialSlot(new Date(booked.rows[0]!.startsAt), office.timezone)}. Se precisar remarcar ou cancelar, responda por aqui que a equipe ajuda.`;
+    const endsAt = new Date(
+      input.startsAt.getTime() + service.meetingDurationMinutes * 60_000,
+    );
+    const calendar = new BusinessCalendar(
+      office.timezone,
+      office.businessHours,
+    );
+    if (
+      !calendar.canHost(input.startsAt, endsAt) ||
+      input.startsAt.getTime() <
+        Date.now() + service.meetingLeadTimeHours * 60 * 60_000
+    )
+      return noSlots;
+    const conflict = await db.query(
+      `SELECT 1 FROM "Appointment"
+       WHERE "organizationId"=$1 AND status='SCHEDULED' AND "startsAt"<$3 AND "endsAt">$2`,
+      [organizationId, input.startsAt, endsAt],
+    );
+    if (conflict.rowCount) return slotTaken;
+    const appointmentId = randomUUID();
+    await db.query(
+      `INSERT INTO "Appointment"(id,"organizationId","leadId","conversationId","contactId","serviceId",
+         "startsAt","endsAt",timezone,status,source,"createdAt","updatedAt")
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'SCHEDULED','WHATSAPP',now(),now())`,
+      [
+        appointmentId,
+        organizationId,
+        input.leadId,
+        input.conversationId,
+        input.contactId,
+        service.id,
+        input.startsAt,
+        endsAt,
+        office.timezone,
+      ],
+    );
+    // The panel shows which service the client asked for; an existing choice is kept.
+    await db.query(
+      'UPDATE "Lead" SET "serviceId"=COALESCE("serviceId",$2),"updatedAt"=now() WHERE id=$1',
+      [input.leadId, service.id],
+    );
+    await db.query(
+      `UPDATE "Conversation" SET "automationState"='MEETING_SCHEDULED',"updatedAt"=now() WHERE id=$1`,
+      [input.conversationId],
+    );
+    await this.notifyTeam(db, organizationId, {
+      type: 'JUDICIAL_APPOINTMENT_SCHEDULED',
+      entityType: 'Appointment',
+      entityId: appointmentId,
+      title: `Consultoria agendada: ${service.name} — ${formatJudicialSlot(input.startsAt, office.timezone)}`,
+    });
+    await db.query(
+      'INSERT INTO judicial.audit(id,organization_id,actor_id,action,entity_id) VALUES($1,$2,NULL,$3,$4)',
+      [
+        randomUUID(),
+        organizationId,
+        'WHATSAPP_APPOINTMENT_SCHEDULED',
+        appointmentId,
+      ],
+    );
+    return formatJudicialAppointmentConfirmation({
+      serviceName: service.name,
+      startsAt: input.startsAt,
+      timezone: office.timezone,
+    });
+  }
+
+  private async notifyTeam(
+    db: pg.PoolClient,
+    organizationId: string,
+    notification: {
+      type: string;
+      entityType: string;
+      entityId: string;
+      title: string;
+    },
+  ) {
+    const users = await db.query(
+      'SELECT id FROM "User" WHERE "organizationId"=$1 AND "isActive"=true',
+      [organizationId],
+    );
+    for (const user of users.rows)
+      await db.query(
+        `INSERT INTO "Notification"(id,"organizationId","userId",type,"entityType","entityId",title,"createdAt")
+         VALUES($1,$2,$3,$4,$5,$6,$7,now())`,
+        [
+          randomUUID(),
+          organizationId,
+          user.id,
+          notification.type,
+          notification.entityType,
+          notification.entityId,
+          notification.title,
+        ],
+      );
   }
 
   private async registerCrmInbound(db: pg.PoolClient, input: JudicialInbound) {
@@ -394,8 +718,9 @@ export class JudicialMessagingStore {
           ? JSON.stringify({
               kind: 'choice',
               options: input.interactive.options,
-              presentation: 'button',
+              presentation: input.interactive.presentation ?? 'button',
               footer: input.interactive.footer,
+              listButton: input.interactive.listButton,
             })
           : null,
         input.failureCode,

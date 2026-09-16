@@ -300,7 +300,9 @@ export class JudicialDeliveryProcessor {
     receivedAt: Date;
     interactive?: {
       footer?: string;
-      options: readonly { id: string; title: string }[];
+      options: readonly { id: string; title: string; description?: string }[];
+      presentation?: 'button' | 'list';
+      listButton?: string;
     };
   }) {
     const config = this.config;
@@ -309,13 +311,16 @@ export class JudicialDeliveryProcessor {
       Date.now() - input.receivedAt.getTime() < 24 * 60 * 60 * 1_000
     ) {
       if (!input.interactive) return config.provider.sendText(input);
+      // The office menu fits three reply buttons; the service and slot
+      // catalogues are longer and travel as a list.
       return config.provider.sendChoice({
         organizationId: input.organizationId,
         recipientPhone: input.recipientPhone,
         body: input.text,
         options: [...input.interactive.options],
-        presentation: 'button',
+        presentation: input.interactive.presentation ?? 'button',
         footer: input.interactive.footer,
+        listButton: input.interactive.listButton,
         clientMessageId: input.clientMessageId,
       });
     }

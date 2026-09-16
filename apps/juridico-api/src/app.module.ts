@@ -33,6 +33,7 @@ import {
 } from '@pacec/judicial-store';
 
 import { JudicialController, StatusController } from './judicial.controller.js';
+import { JudicialServicesController } from './judicial-services.controller.js';
 import {
   JudicialMetaWhatsAppController,
   JudicialWhatsAppController,
@@ -57,6 +58,7 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
     NotificationsController,
     UsersController,
     JudicialController,
+    JudicialServicesController,
     StatusController,
     JudicialWhatsAppController,
     JudicialMetaWhatsAppController,

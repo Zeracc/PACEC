@@ -67,8 +67,10 @@
         "@pacec/config": "workspace:*",
         "@pacec/crm": "workspace:*",
         "@pacec/database": "workspace:*",
+        "@pacec/judicial": "workspace:*",
         "@pacec/judicial-store": "workspace:*",
         "@pacec/judicial-whatsapp": "workspace:*",
+        "@pacec/scheduling": "workspace:*",
         "@pacec/whatsapp": "workspace:*",
         "@types/cookie-parser": "^1.4.9",
         "@types/express": "^5.0.5",
@@ -220,6 +222,7 @@
       "dependencies": {
         "@pacec/database": "workspace:*",
         "@pacec/judicial": "workspace:*",
+        "@pacec/scheduling": "workspace:*",
         "@types/pg": "^8.15.4",
         "pg": "^8.16.3",
       },
