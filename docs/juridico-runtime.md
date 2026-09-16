@@ -78,6 +78,9 @@ automaticamente.
 - packages/judicial: contratos, autorização e comparação.
 - packages/judicial-store: tabelas e repositório judicial no PostgreSQL.
 - packages/tjmg-collector: navegador Playwright, sem runner de testes.
+- packages/djen-collector: consulta de intimações do DJEN por OAB, sem
+  navegador; varredura no worker com `JURIDICO_ENABLE_DJEN=true`. Ver
+  [entrega 005](entregas/005-juridico-intimacoes-djen.md).
 
 Cada produto tem banco, domínio, instância WhatsApp e segredos próprios
 (`docs/deployment-separation.md` e `guardrails.md`, seção 3.1). O schema public
@@ -163,6 +166,7 @@ bun run --filter @pacec/judicial test
 bun run --filter @pacec/juridico-worker test
 bun run --filter @pacec/judicial-store test
 bun run --filter @pacec/auth test
+bun run --filter @pacec/djen-collector test
 bun run check
 ```
 

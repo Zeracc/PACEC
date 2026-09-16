@@ -18,6 +18,7 @@
     "@pacec/judicial": "workspace:*",
     "@pacec/tjmg-collector": "workspace:*",
     "@pacec/eproc-collector": "workspace:*",
-    "@pacec/judicial-whatsapp": "workspace:*"
+    "@pacec/judicial-whatsapp": "workspace:*",
+    "@pacec/djen-collector": "workspace:*"
   }
 }

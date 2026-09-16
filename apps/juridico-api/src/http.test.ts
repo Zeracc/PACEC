@@ -39,6 +39,8 @@ test('HTTP: application boots with shared Nest dependencies and blank optional W
     }
     expect(ready).toBe(true);
     expect((await fetch(url + '/judicial/deliveries')).status).toBe(401);
+    // Rotas do DJEN registradas (404 se não) e protegidas por sessão.
+    expect((await fetch(url + '/judicial/djen/lawyers')).status).toBe(401);
     expect(
       (
         await fetch(url + '/auth/login', {
