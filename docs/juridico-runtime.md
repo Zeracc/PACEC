@@ -34,8 +34,23 @@ repetidos por escritório. Um aplicativo Meta tem uma única URL de callback e
 atende um único produto.
 
 Mensagens que não são comandos recebem uma saudação com o nome do escritório e
-dois botões: **Consultar processo** (mesmo fluxo de `CONSULTAR`) e **Falar com
-a equipe**. Ao pedir a equipe, a conversa fica `WAITING_HUMAN` com
+os botões **Consultar processo** (mesmo fluxo de `CONSULTAR`) e **Falar com
+a equipe**. Um terceiro botão, **Agendar consultoria**, aparece quando o
+escritório tem serviço ativo no catálogo e horário de atendimento configurado:
+o cliente escolhe o serviço, escolhe um horário livre e a reunião entra na
+Agenda, com lead, conversa e serviço vinculados. O horário é revalidado na
+gravação (horário de atendimento, antecedência e conflito), sob a mesma trava
+que o painel usa para agendar. Uma conversa com reunião futura não marca outra.
+Ver [entrega 004](entregas/004-juridico-catalogo-servicos.md).
+
+O catálogo fica em **Catálogo**, no painel, e só aparece para os usuários
+listados em `JURIDICO_SYSTEM_ADMIN_USER_IDS` do `.env.juridico` — o responsável
+pelo escritório não cadastra serviços. A variável fica no ambiente, e não no
+banco, porque papéis (`OWNER`/`ADMIN`) podem ser trocados pelo próprio painel
+em Equipe. Os serviços usam a tabela `Service` do banco jurídico; não há
+cadastro paralelo.
+
+Ao pedir a equipe, a conversa fica `WAITING_HUMAN` com
 `humanRequestReason=JUDICIAL_TEAM_REQUESTED`, os usuários ativos recebem uma
 notificação única e, por 24 horas, textos livres aguardam a equipe sem repetir o
 menu. `CONSULTAR` e `SAIR` continuam funcionando. Em provedores que exibem o

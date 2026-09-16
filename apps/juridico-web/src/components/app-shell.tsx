@@ -27,6 +27,9 @@ const resourceNavigation = [
   { href: '/notifications', label: 'Alertas', icon: '◉' },
   { href: '/team', label: 'Equipe', icon: '♙', admin: true },
   { href: '/settings', label: 'Configurações', icon: '⚙', admin: true },
+  // Catálogo de serviços: só o responsável pelo sistema, nunca o escritório
+  // (apps/juridico-api/src/system-admin.ts).
+  { href: '/catalog', label: 'Catálogo', icon: '☰', systemAdmin: true },
 ];
 
 const CurrentUserContext = createContext<User | null>(null);
@@ -41,6 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
+  const [systemAdmin, setSystemAdmin] = useState(false);
   const [error, setError] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -50,6 +54,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     api<User>('/auth/me')
       .then(setUser)
       .catch(() => router.replace('/login'));
+    api<{ systemAdmin: boolean }>('/judicial-services/access')
+      .then((access) => setSystemAdmin(access.systemAdmin))
+      .catch(() => setSystemAdmin(false));
   }, [router]);
 
   useEffect(() => {
@@ -167,7 +174,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="nav-section">
               {!sidebarCollapsed && <p className="nav-group-label">Recursos</p>}
               {resourceNavigation
-                .filter((item) => !item.admin || isAdmin)
+                .filter(
+                  (item) =>
+                    (!item.admin || isAdmin) &&
+                    (!item.systemAdmin || systemAdmin),
+                )
                 .map((item) => (
                   <Link
                     className={
