@@ -28,7 +28,11 @@ Nenhum commit foi para `main`. Duas branches, para revisão separada:
 | `feat/juridico-funil-quadro`       | `49f2fca` | Quadro do funil: filtro por escopo, ocultar etapas, visão guardada no navegador e arrastar |
 
 O quadro do funil estava pendente na árvore de trabalho desde 15/09/2026 e
-foi commitado separado por não ter relação com as entregas 006/007.
+ganhou branch própria por não ter relação com as entregas 006/007. Como
+alteração pendente ele sumia da tela a cada troca de branch, então o mesmo
+commit foi trazido para `feat/juridico-intimacao-processo` (`fd18c1a`): as
+duas branches carregam esse trabalho, e a revisão dele pode ser feita na
+branch própria.
 
 ### Verificação antes do envio
 
