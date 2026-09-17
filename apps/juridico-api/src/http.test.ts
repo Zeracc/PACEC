@@ -97,6 +97,9 @@ test('HTTP: application boots with shared Nest dependencies and blank optional W
       ).status,
     ).toBe(403);
     expect((await fetch(url + '/commercial/settings')).status).toBe(404);
+    // Follow-ups não existem no Jurídico: o worker jurídico não os executa.
+    for (const path of ['/follow-ups', '/follow-up-sequences'])
+      expect((await fetch(url + path)).status).toBe(404);
   } finally {
     child.kill();
     await child.exited;
