@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
 import { api, apiBaseUrl } from '../../../src/lib/api';
-import { deliveryKindLabels, deliveryRetry } from '../../../src/lib/deliveries';
 
 type Case = {
   id: string;
@@ -15,29 +14,9 @@ type Case = {
   created_at: string;
   client_names: string | null;
 };
-type Delivery = {
-  id: string;
-  query_id: string | null;
-  kind: string;
-  status: string;
-  failure_code: string | null;
-  created_at: string;
-};
 type ImportResult = {
   created: Case[];
   failed: { number: string; title: string; reason: string }[];
-};
-const deliveryLabels: Record<string, string> = {
-  PENDING: 'Aguardando',
-  SENDING: 'Enviando',
-  ACCEPTED: 'Aceita pelo WhatsApp',
-  SENT: 'Enviada',
-  DELIVERED: 'Entregue',
-  READ: 'Lida',
-  FAILED: 'Falha no envio',
-  BLOCKED: 'Template aprovado necessário',
-  UNKNOWN: 'Envio incerto — conferir no WhatsApp',
-  CANCELED: 'Cancelada',
 };
 const tribunalLabels: Record<string, string> = {
   TJMG_1G: 'PJe',
@@ -55,10 +34,12 @@ const importFailureLabels: Record<string, string> = {
 // Lista + cadastro de processos. Autorizações extras, consultas e o
 // resultado da última coleta ficam na tela de detalhe (processes/[id]) —
 // evita empilhar tudo numa página só. Um processo cadastrado avulso aqui
-// já nasce com o cliente vinculado e autorizado a consultar (nome +
-// WhatsApp do cliente são obrigatórios no formulário abaixo) — um número
-// de processo sem ninguém pra consultá-lo não serve pra nada, então não
-// existe mais o caminho de cadastrar só o número e deixar pra depois.
+// já nasce com o cliente vinculado e autorizado a consultar: pelo WhatsApp
+// do cliente ou, quando ele não tem, pelo CPF ou RG, só para consulta
+// (entrega 010) — um número de processo sem ninguém vinculado não serve pra
+// nada, então não existe o caminho de cadastrar só o número. O número do
+// cliente sem WhatsApp pode ser cadastrado depois, na tela do processo.
+// Falhas de envio ao cliente chegam em Alertas, com link para o processo.
 // Já é um lead do CRM? É mais rápido pela tela de Leads (ação "Cadastrar
 // processo" por linha), que reaproveita o contato existente sem pedir os
 // dados de novo. A importação em lote por CSV segue a mesma regra: nome e
@@ -70,24 +51,18 @@ export default function ProcessesPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [cases, setCases] = useState<Case[]>([]);
-  const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [showNewCase, setShowNewCase] = useState(false);
+  // Marcado, o cadastro troca o WhatsApp por CPF ou RG e deixa explícito que
+  // nada é enviado ao cliente.
+  const [withoutWhatsApp, setWithoutWhatsApp] = useState(false);
   const [prefillNumber, setPrefillNumber] = useState('');
   const [showImport, setShowImport] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [filter, setFilter] = useState('');
-  // Reenvio de envio incerto pede um segundo clique: a mensagem pode já ter
-  // chegado ao cliente. No máximo um aviso aberto por vez.
-  const [confirmingResend, setConfirmingResend] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function loadBase() {
-    const [c, messages] = await Promise.all([
-      api<Case[]>('/judicial/cases'),
-      api<Delivery[]>('/judicial/deliveries'),
-    ]);
-    setCases(c);
-    setDeliveries(messages);
+    setCases(await api<Case[]>('/judicial/cases'));
   }
   async function action(fn: () => Promise<void>) {
     setBusy(true);
@@ -193,35 +168,55 @@ export default function ProcessesPage() {
               const form = e.currentTarget;
               const f = new FormData(form);
               void action(async () => {
-                // Sem contato vinculado o processo fica sem ninguém
-                // autorizado a consultá-lo — por isso o contato é criado
-                // (ou reaproveitado, se o WhatsApp já existir) antes do
-                // processo, no mesmo envio.
-                const contact = await api<{ id: string }>(
-                  '/judicial/contacts',
-                  {
+                if (withoutWhatsApp) {
+                  await api('/judicial/cases', {
                     method: 'POST',
                     body: JSON.stringify({
-                      name: f.get('clientName'),
-                      phone: f.get('clientPhone'),
+                      number: f.get('number'),
+                      title: f.get('title'),
+                      client: {
+                        name: f.get('clientName'),
+                        documentType: f.get('documentType'),
+                        document: f.get('document'),
+                      },
+                      identityVerified: true,
+                      withoutWhatsAppAcknowledged: true,
                     }),
-                  },
-                );
-                await api('/judicial/cases', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    number: f.get('number'),
-                    title: f.get('title'),
-                    contactId: contact.id,
-                    identityVerified: true,
-                  }),
-                });
+                  });
+                } else {
+                  // Sem contato vinculado o processo fica sem ninguém
+                  // autorizado a consultá-lo — por isso o contato é criado
+                  // (ou reaproveitado, se o WhatsApp já existir) antes do
+                  // processo, no mesmo envio.
+                  const contact = await api<{ id: string }>(
+                    '/judicial/contacts',
+                    {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        name: f.get('clientName'),
+                        phone: f.get('clientPhone'),
+                      }),
+                    },
+                  );
+                  await api('/judicial/cases', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      number: f.get('number'),
+                      title: f.get('title'),
+                      contactId: contact.id,
+                      identityVerified: true,
+                    }),
+                  });
+                }
                 form.reset();
                 setShowNewCase(false);
                 await loadBase();
                 setNotice(
-                  'Processo cadastrado com o acesso do cliente já autorizado.',
+                  withoutWhatsApp
+                    ? 'Processo cadastrado com o cliente vinculado pelo documento, só para consulta.'
+                    : 'Processo cadastrado com o acesso do cliente já autorizado.',
                 );
+                setWithoutWhatsApp(false);
               });
             }}
           >
@@ -243,20 +238,60 @@ export default function ProcessesPage() {
               Nome do cliente
               <input name="clientName" required minLength={2} maxLength={120} />
             </label>
-            <label>
-              WhatsApp do cliente, com país e DDD
+            <label className="check">
               <input
-                name="clientPhone"
-                type="tel"
-                required
-                placeholder="+5531999999999"
-              />
+                checked={withoutWhatsApp}
+                onChange={(e) => setWithoutWhatsApp(e.target.checked)}
+                type="checkbox"
+              />{' '}
+              O cliente não possui WhatsApp. Vincular pelo CPF ou RG, só para
+              consulta.
             </label>
+            {withoutWhatsApp ? (
+              <>
+                <p className="judicial-warning-note">
+                  Sem WhatsApp, o sistema não envia nada ao cliente: nem aviso
+                  de intimação, nem resumo, nem resposta automática. O processo
+                  fica só para consulta do escritório, e o andamento é repassado
+                  pelo advogado. Se o cliente passar a ter WhatsApp, cadastre o
+                  número dentro do processo.
+                </p>
+                <label>
+                  Documento do cliente
+                  <select name="documentType" required>
+                    <option value="CPF">CPF</option>
+                    <option value="RG">RG</option>
+                  </select>
+                </label>
+                <label>
+                  Número do documento
+                  <input
+                    name="document"
+                    required
+                    maxLength={30}
+                    placeholder="000.000.000-00"
+                  />
+                </label>
+              </>
+            ) : (
+              <label>
+                WhatsApp do cliente, com país e DDD
+                <input
+                  name="clientPhone"
+                  type="tel"
+                  required
+                  placeholder="+5531999999999"
+                />
+              </label>
+            )}
             <p className="muted">
-              Sem nome e número vinculados o processo não é cadastrado — não faz
-              sentido registrar um número sem ninguém autorizado a consultá-lo.
+              Sem cliente vinculado (por WhatsApp ou por CPF/RG) o processo não
+              é cadastrado — não faz sentido registrar um número sem ninguém
+              autorizado a consultá-lo.
             </p>
-            <button disabled={busy}>Cadastrar processo</button>
+            <button className="primary-button" disabled={busy}>
+              Cadastrar processo
+            </button>
           </form>
         )}
         {showImport && (
@@ -375,95 +410,6 @@ export default function ProcessesPage() {
             </table>
           </div>
         )}
-      </section>
-      <section className="panel section-gap">
-        <div className="panel-heading">
-          <h2>Respostas pelo WhatsApp</h2>
-          <button
-            className="secondary-button"
-            disabled={busy}
-            onClick={() =>
-              void action(async () =>
-                setDeliveries(await api<Delivery[]>('/judicial/deliveries')),
-              )
-            }
-          >
-            Atualizar envios
-          </button>
-        </div>
-        {!deliveries.length ? (
-          <p>Nenhuma resposta registrada.</p>
-        ) : (
-          deliveries.map((d) => {
-            const retry = deliveryRetry(d.status);
-            const confirming = confirmingResend === d.id;
-            return (
-              <div className="judicial-info-card section-gap" key={d.id}>
-                <strong>
-                  {new Date(d.created_at).toLocaleString('pt-BR')} ·{' '}
-                  {deliveryKindLabels[d.kind] ?? d.kind}
-                </strong>
-                <div className="judicial-info-card-meta">
-                  <span>{deliveryLabels[d.status] ?? d.status}</span>
-                  {d.failure_code && (
-                    <span className="muted">{d.failure_code}</span>
-                  )}
-                  {d.query_id && (
-                    <span className="muted">Consulta {d.query_id}</span>
-                  )}
-                </div>
-                {retry.allowed && (
-                  <>
-                    {(confirming || !retry.confirm) && retry.warning && (
-                      <p className="muted">{retry.warning}</p>
-                    )}
-                    <div className="inline-actions">
-                      <button
-                        className="secondary-button"
-                        disabled={busy}
-                        onClick={() => {
-                          if (retry.confirm && !confirming) {
-                            setConfirmingResend(d.id);
-                            return;
-                          }
-                          void action(async () => {
-                            await api(`/judicial/deliveries/${d.id}/retry`, {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                confirmUncertain: retry.confirm,
-                              }),
-                            });
-                            setConfirmingResend(null);
-                            await loadBase();
-                            setNotice(
-                              'Mensagem devolvida à fila. O worker revalida a autorização do cliente antes de enviar.',
-                            );
-                          });
-                        }}
-                      >
-                        {confirming ? 'Confirmar reenvio' : 'Reenviar'}
-                      </button>
-                      {confirming && (
-                        <button
-                          className="secondary-button"
-                          disabled={busy}
-                          onClick={() => setConfirmingResend(null)}
-                        >
-                          Cancelar
-                        </button>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            );
-          })
-        )}
-        <p className="muted">
-          Aceitação pelo provedor não confirma leitura. Envios incertos precisam
-          de conferência no WhatsApp antes de qualquer reenvio: eles não são
-          repetidos sozinhos.
-        </p>
       </section>
     </main>
   );

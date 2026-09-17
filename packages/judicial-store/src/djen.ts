@@ -411,8 +411,8 @@ export class JudicialDjenStore {
          -- publicação fica na tela do processo.
          LEFT JOIN LATERAL (
            SELECT k.id, k.title,
-             (SELECT string_agg(DISTINCT ct.name, ', ' ORDER BY ct.name)
-              FROM judicial.grants g JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id
+             (SELECT string_agg(DISTINCT COALESCE(ct.name, g.client_name), ', ' ORDER BY COALESCE(ct.name, g.client_name))
+              FROM judicial.grants g LEFT JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id
               WHERE g.case_id=k.id AND g.organization_id=k.organization_id AND g.revoked_at IS NULL) AS client_names
            FROM judicial.cases k
            WHERE k.organization_id=c.organization_id
@@ -459,8 +459,8 @@ export class JudicialDjenStore {
          FROM p
          LEFT JOIN LATERAL (
            SELECT k.id, k.title,
-             (SELECT string_agg(DISTINCT ct.name, ', ' ORDER BY ct.name)
-              FROM judicial.grants g JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id
+             (SELECT string_agg(DISTINCT COALESCE(ct.name, g.client_name), ', ' ORDER BY COALESCE(ct.name, g.client_name))
+              FROM judicial.grants g LEFT JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id
               WHERE g.case_id=k.id AND g.organization_id=k.organization_id AND g.revoked_at IS NULL) AS client_names
            FROM judicial.cases k
            WHERE k.organization_id=$1

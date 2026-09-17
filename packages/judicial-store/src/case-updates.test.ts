@@ -572,3 +572,46 @@ test('não comunicar registra a ciência de todos que receberam a publicação',
   );
   expect(audit.rows).toHaveLength(1);
 });
+
+test('cliente sem WhatsApp: intimação consulta o tribunal, mas aviso ao cliente é recusado', async () => {
+  const numberE = '5000005-00.2026.8.13.0001';
+  const created = await store.createCaseWithClientDocument(
+    org,
+    admin,
+    numberE,
+    'Processo E',
+    {
+      name: 'Cliente Sem Número',
+      documentType: 'CPF',
+      document: '52998224725',
+    },
+  );
+  const job = await claimFor(org, lawyer);
+  const result = await djen.completeSweep(
+    job,
+    sweep([record(8, numberE)], false, job),
+  );
+  expect(result.links).toMatchObject([
+    { caseId: created.case.id, query: 'REQUESTED' },
+  ]);
+  const [item] = await updates.listForCase(org, created.case.id);
+  expect(item).toMatchObject({
+    headline: 'Nova intimação relacionada ao processo de Cliente Sem Número.',
+    query_status: 'PENDING',
+  });
+  await expect(
+    updates.approveNotice(org, admin, {
+      caseId: created.case.id,
+      djenId: '8',
+      grantId: created.grant.id,
+      summary: 'Resumo E.',
+      instanceId: instance,
+      recipientConfirmed: false,
+    }),
+  ).rejects.toThrow('JUDICIAL_ACCESS_DENIED');
+  const deliveries = await db.query(
+    'SELECT 1 FROM judicial.deliveries WHERE case_id=$1',
+    [created.case.id],
+  );
+  expect(deliveries.rows).toEqual([]);
+});

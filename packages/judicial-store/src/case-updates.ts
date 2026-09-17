@@ -84,8 +84,8 @@ export async function linkCommunicationsToCases(
        LEFT JOIN "User" lawyer ON lawyer.id=k.assigned_lawyer_id
          AND lawyer."organizationId"=k.organization_id AND lawyer."isActive"=true
        LEFT JOIN LATERAL (
-         SELECT string_agg(DISTINCT ct.name, ', ' ORDER BY ct.name) AS client_names
-         FROM judicial.grants g JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id
+         SELECT string_agg(DISTINCT COALESCE(ct.name, g.client_name), ', ' ORDER BY COALESCE(ct.name, g.client_name)) AS client_names
+         FROM judicial.grants g LEFT JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id
          WHERE g.case_id=k.id AND g.organization_id=k.organization_id AND g.revoked_at IS NULL
        ) clients ON true
        WHERE k.organization_id=$1 AND regexp_replace(k.process_number,'\\D','','g')=$2`,
@@ -154,11 +154,12 @@ async function requestCaseQuery(
   input: { organizationId: string; caseId: string; djenId: number },
 ): Promise<CaseIntimationLink['query']> {
   // A consulta pertence a um vínculo aprovado; o mais antigo ainda válido.
+  // Cliente sem WhatsApp também conta: consultar não envia nada.
   const grant = await db.query<{ id: string }>(
     `SELECT g.id FROM judicial.grants g
-     JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id
+     LEFT JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id
      WHERE g.organization_id=$1 AND g.case_id=$2 AND g.revoked_at IS NULL
-       AND c.phone=g.verified_phone AND c."optedOutAt" IS NULL
+       AND (g.contact_id IS NULL OR (c.phone=g.verified_phone AND c."optedOutAt" IS NULL))
      ORDER BY g.approved_at, g.id LIMIT 1`,
     [input.organizationId, input.caseId],
   );
@@ -283,8 +284,8 @@ export class JudicialCaseUpdateStore {
            n.summary_released_at, n.summary_status
          FROM grouped g
          LEFT JOIN LATERAL (
-           SELECT string_agg(DISTINCT ct.name, ', ' ORDER BY ct.name) AS client_names
-           FROM judicial.grants gr JOIN "Contact" ct ON ct.id=gr.contact_id AND ct."organizationId"=gr.organization_id
+           SELECT string_agg(DISTINCT COALESCE(ct.name, gr.client_name), ', ' ORDER BY COALESCE(ct.name, gr.client_name)) AS client_names
+           FROM judicial.grants gr LEFT JOIN "Contact" ct ON ct.id=gr.contact_id AND ct."organizationId"=gr.organization_id
            WHERE gr.organization_id=$1 AND gr.case_id=$2 AND gr.revoked_at IS NULL
          ) clients ON true
          LEFT JOIN judicial.queries q ON q.organization_id=$1 AND q.case_id=$2

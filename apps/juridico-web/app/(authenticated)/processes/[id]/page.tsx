@@ -7,11 +7,19 @@ import { useEffect, useState } from 'react';
 import { useCurrentUser } from '../../../../src/components/app-shell';
 import { api, ApiError } from '../../../../src/lib/api';
 import {
+  type CaseGrant,
+  type CaseQuery,
+  formatClientDocument,
+  hasWhatsApp,
+  visibleQueries,
+} from '../../../../src/lib/case-contacts';
+import {
   canNotify,
   type CaseIntimation,
   intimationDecision,
   intimationQueryStatus,
 } from '../../../../src/lib/case-intimations';
+import { deliveryRetry } from '../../../../src/lib/deliveries';
 import { communicationText } from '../../../../src/lib/djen-intimations';
 
 type Case = {
@@ -23,18 +31,6 @@ type Case = {
   lawyer_name: string | null;
 };
 type Contact = { id: string; name: string; phone: string };
-type Grant = {
-  id: string;
-  name: string;
-  verified_phone: string;
-  revoked_at: string | null;
-};
-type Query = {
-  id: string;
-  status: string;
-  created_at: string;
-  error_code: string | null;
-};
 type Latest = {
   snapshot: {
     collectedAt: string;
@@ -42,6 +38,7 @@ type Latest = {
     documents: { id: string; title: string; text: string }[];
   };
   comparison: { baseline: boolean; changed: boolean };
+  created_at: string;
 } | null;
 type Lawyer = { id: string; name: string; role: string };
 type Alert = {
@@ -78,8 +75,10 @@ const queryStatusTagClass: Record<string, string> = {
   FAILED: 'status-tag status-danger',
   CANCELED: 'status-tag status-danger',
 };
+const documentTypes = ['CPF', 'RG'] as const;
 
-// Detalhe de um processo: contatos autorizados, histórico de consultas e o
+// Detalhe de um processo: contatos autorizados (só os em vigor — revogados
+// ficam no banco e na auditoria), consultas em andamento ou com falha e o
 // resultado da última coleta. Sem endpoint GET /judicial/cases/:id
 // dedicado — reaproveita a lista completa (listCases já é barata pro
 // volume esperado num escritório) e filtra pelo id da rota.
@@ -93,10 +92,12 @@ export default function ProcessDetailPage() {
   const [notice, setNotice] = useState('');
   const [caseInfo, setCaseInfo] = useState<Case | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [grants, setGrants] = useState<Grant[]>([]);
-  const [queries, setQueries] = useState<Query[]>([]);
+  const [grants, setGrants] = useState<CaseGrant[]>([]);
+  const [queries, setQueries] = useState<CaseQuery[]>([]);
   const [latest, setLatest] = useState<Latest>(null);
   const [showNewContact, setShowNewContact] = useState(false);
+  // Autorizar cliente sem WhatsApp, por CPF ou RG, no lugar do contato.
+  const [addWithoutWhatsApp, setAddWithoutWhatsApp] = useState(false);
   // Formulário de "autorizar contato" (existente ou novo) fica escondido
   // por padrão assim que já existe alguém autorizado — o próximo passo
   // relevante nesse ponto já está visível na lista logo acima, não faz
@@ -114,8 +115,8 @@ export default function ProcessDetailPage() {
     const [cases, people, g, q, l, users, a, i] = await Promise.all([
       api<Case[]>('/judicial/cases'),
       api<Contact[]>('/judicial/contacts'),
-      api<Grant[]>(`/judicial/cases/${caseId}/grants`),
-      api<Query[]>(`/judicial/cases/${caseId}/queries`),
+      api<CaseGrant[]>(`/judicial/cases/${caseId}/grants`),
+      api<CaseQuery[]>(`/judicial/cases/${caseId}/queries`),
       api<Latest>(`/judicial/cases/${caseId}/latest`),
       api<Lawyer[]>('/users').catch(() => []),
       api<Alert[]>(`/judicial/cases/${caseId}/alerts`),
@@ -146,7 +147,9 @@ export default function ProcessDetailPage() {
     void action(load);
   }, [caseId]);
 
-  const activeGrants = grants.filter((g) => !g.revoked_at);
+  // A API só devolve vínculos em vigor.
+  const activeGrants = grants;
+  const shownQueries = visibleQueries(queries);
 
   return (
     <main>
@@ -207,15 +210,14 @@ export default function ProcessDetailPage() {
               <h2>Intimações do DJEN</h2>
               <p className="muted">
                 Publicações recebidas pelas OABs do escritório para este
-                processo. O cliente só recebe algo depois da sua aprovação: um
-                aviso curto pedindo que responda VER e, com a resposta, o resumo
-                revisado. O sistema não calcula prazo.
+                processo. Cada uma mostra primeiro a intimação e, abaixo, o que
+                vai ou não para o cliente. O sistema não calcula prazo.
               </p>
             </div>
           </div>
           {intimations.map((item) => (
             <IntimationCard
-              activeGrants={activeGrants}
+              grants={activeGrants}
               caseId={caseId}
               busy={busy}
               canDecide={user.role !== 'VIEWER'}
@@ -339,7 +341,7 @@ export default function ProcessDetailPage() {
           <div>
             <h2>Contatos autorizados</h2>
             <p className="muted">
-              Sem um contato autorizado a consulta ao tribunal não fica
+              Sem um cliente autorizado a consulta ao tribunal não fica
               disponível — é a garantia de que só quem teve identidade e vínculo
               verificados pelo escritório recebe informação do processo.
             </p>
@@ -353,33 +355,39 @@ export default function ProcessDetailPage() {
             </button>
           )}
         </div>
-        {!grants.length && (
+        {!activeGrants.length && (
           <p className="muted section-gap">
-            Nenhum contato autorizado ainda — sem isso o processo fica
-            registrado mas não é possível solicitar consulta ao tribunal.
+            Nenhum contato autorizado — sem isso o processo fica registrado mas
+            não é possível solicitar consulta ao tribunal.
           </p>
         )}
         <div className="judicial-contact-cards section-gap">
-          {grants.map((g) => (
-            <div className="judicial-contact-card" key={g.id}>
-              <div className="judicial-contact-row">
-                <div className="judicial-contact-identity">
-                  <span className="judicial-contact-name-row">
-                    <strong>{g.name}</strong>
-                    <span
-                      className={
-                        g.revoked_at
-                          ? 'judicial-contact-status revoked'
-                          : 'judicial-contact-status active'
-                      }
-                    >
-                      {g.revoked_at ? 'Revogado' : 'Autorizado'}
+          {activeGrants.map((g) => {
+            const document = formatClientDocument(g);
+            const withPhone = hasWhatsApp(g);
+            return (
+              <div className="judicial-contact-card" key={g.id}>
+                <div className="judicial-contact-row">
+                  <div className="judicial-contact-identity">
+                    <span className="judicial-contact-name-row">
+                      <strong>{g.name}</strong>
+                      <span
+                        className={
+                          withPhone
+                            ? 'judicial-contact-status active'
+                            : 'judicial-contact-status no-whatsapp'
+                        }
+                      >
+                        {withPhone
+                          ? 'Autorizado'
+                          : 'Sem WhatsApp · só consulta'}
+                      </span>
                     </span>
-                  </span>
-                  <small>{g.verified_phone}</small>
-                </div>
-                <div className="judicial-contact-meta">
-                  {!g.revoked_at && (
+                    <small>
+                      {[g.verified_phone, document].filter(Boolean).join(' · ')}
+                    </small>
+                  </div>
+                  <div className="judicial-contact-meta">
                     <div className="inline-actions">
                       <button
                         className="secondary-button"
@@ -419,7 +427,11 @@ export default function ProcessDetailPage() {
                           )
                         }
                       >
-                        {replacingGrantId === g.id ? 'Fechar' : 'Trocar número'}
+                        {replacingGrantId === g.id
+                          ? 'Fechar'
+                          : withPhone
+                            ? 'Trocar número'
+                            : 'Cadastrar WhatsApp'}
                       </button>
                       <button
                         className="secondary-button"
@@ -431,116 +443,92 @@ export default function ProcessDetailPage() {
                               body: '{}',
                             });
                             await load();
+                            setNotice(
+                              'Acesso revogado. O registro continua na auditoria do processo.',
+                            );
                           })
                         }
                       >
                         Revogar
                       </button>
                     </div>
-                  )}
+                  </div>
                 </div>
-              </div>
-              {replacingGrantId === g.id && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const form = e.currentTarget;
-                    const f = new FormData(form);
-                    void action(async () => {
-                      await api(`/judicial/grants/${g.id}/replace`, {
-                        method: 'POST',
-                        body: JSON.stringify({
-                          name: f.get('name'),
-                          phone: f.get('phone'),
-                          identityVerified: true,
-                        }),
+                {replacingGrantId === g.id && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const form = e.currentTarget;
+                      const f = new FormData(form);
+                      void action(async () => {
+                        await api(`/judicial/grants/${g.id}/replace`, {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            name: f.get('name'),
+                            phone: f.get('phone'),
+                            identityVerified: true,
+                          }),
+                        });
+                        setReplacingGrantId(null);
+                        await load();
+                        setNotice(
+                          withPhone
+                            ? 'Número trocado — o acesso anterior foi revogado e o novo já está autorizado.'
+                            : 'WhatsApp cadastrado — o cliente passa a receber os avisos que você aprovar.',
+                        );
                       });
-                      setReplacingGrantId(null);
-                      await load();
-                      setNotice(
-                        'Número trocado — o acesso anterior foi revogado e o novo já está autorizado.',
-                      );
-                    });
-                  }}
-                >
-                  <p className="muted">
-                    O acesso pelo número atual ({g.verified_phone}) será
-                    revogado e um novo contato, aprovado — mesma verificação de
-                    identidade de um cadastro novo.
-                  </p>
-                  <label>
-                    Nome do cliente
-                    <input
-                      name="name"
-                      required
-                      minLength={2}
-                      defaultValue={g.name}
-                    />
-                  </label>
-                  <label>
-                    Novo WhatsApp, com país e DDD
-                    <input
-                      name="phone"
-                      type="tel"
-                      required
-                      placeholder="+5531999999999"
-                    />
-                  </label>
-                  <label className="check">
-                    <input type="checkbox" required /> Confirmei a identidade e
-                    o novo telefone deste contato.
-                  </label>
-                  <button disabled={busy}>Confirmar troca</button>
-                </form>
-              )}
-            </div>
-          ))}
+                    }}
+                  >
+                    <p className="muted">
+                      {withPhone
+                        ? `O acesso pelo número atual (${g.verified_phone}) será revogado e um novo contato, aprovado — mesma verificação de identidade de um cadastro novo.`
+                        : `O vínculo só para consulta será substituído por um com WhatsApp, mantendo ${document ?? 'o documento'}. A partir daí o cliente pode receber os avisos que você aprovar.`}
+                    </p>
+                    <label>
+                      Nome do cliente
+                      <input
+                        name="name"
+                        required
+                        minLength={2}
+                        defaultValue={g.name}
+                      />
+                    </label>
+                    <label>
+                      {withPhone
+                        ? 'Novo WhatsApp, com país e DDD'
+                        : 'WhatsApp do cliente, com país e DDD'}
+                      <input
+                        name="phone"
+                        type="tel"
+                        required
+                        placeholder="+5531999999999"
+                      />
+                    </label>
+                    <label className="check">
+                      <input type="checkbox" required /> Confirmei a identidade
+                      e o telefone deste contato.
+                    </label>
+                    <button className="primary-button" disabled={busy}>
+                      {withPhone ? 'Confirmar troca' : 'Cadastrar WhatsApp'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            );
+          })}
         </div>
         {(!activeGrants.length || showAddContact) && (
           <div className="judicial-contact-add section-gap">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget);
-                void action(async () => {
-                  await api(`/judicial/cases/${caseId}/grants`, {
-                    method: 'POST',
-                    body: JSON.stringify({
-                      contactId: f.get('contact'),
-                      identityVerified: true,
-                    }),
-                  });
-                  setShowAddContact(false);
-                  await load();
-                  setNotice('Contato autorizado. Já é possível consultar.');
-                });
-              }}
-            >
-              <label>
-                Contato já cadastrado
-                <select name="contact" required>
-                  <option value="">Selecione</option>
-                  {contacts.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} · {c.phone}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="check">
-                <input type="checkbox" required /> Confirmei a identidade, o
-                telefone e a autorização deste contato para acompanhar o
-                processo.
-              </label>
-              <button disabled={busy}>Aprovar acesso</button>
-            </form>
-            <button
-              className="secondary-button section-gap"
-              onClick={() => setShowNewContact((current) => !current)}
-            >
-              {showNewContact ? 'Fechar' : 'Cadastrar um novo contato'}
-            </button>
-            {showNewContact && (
+            <label className="check">
+              <input
+                checked={addWithoutWhatsApp}
+                onChange={(e) => setAddWithoutWhatsApp(e.target.checked)}
+                type="checkbox"
+              />{' '}
+              O cliente não possui WhatsApp. Vincular pelo CPF ou RG, só para
+              consulta.
+            </label>
+            {addWithoutWhatsApp ? (
               <form
                 className="section-gap"
                 onSubmit={(e) => {
@@ -548,46 +536,165 @@ export default function ProcessDetailPage() {
                   const form = e.currentTarget;
                   const f = new FormData(form);
                   void action(async () => {
-                    await api('/judicial/contacts', {
+                    await api(`/judicial/cases/${caseId}/grants`, {
                       method: 'POST',
                       body: JSON.stringify({
-                        name: f.get('name'),
-                        phone: f.get('phone'),
-                        email: f.get('email') || undefined,
+                        client: {
+                          name: f.get('name'),
+                          documentType: f.get('documentType'),
+                          document: f.get('document'),
+                        },
+                        identityVerified: true,
+                        withoutWhatsAppAcknowledged: true,
                       }),
                     });
                     form.reset();
-                    setShowNewContact(false);
+                    setAddWithoutWhatsApp(false);
+                    setShowAddContact(false);
                     await load();
                     setNotice(
-                      'Contato cadastrado. Selecione-o acima para autorizar o acesso.',
+                      'Cliente vinculado pelo documento. Já é possível consultar; nada é enviado a ele.',
                     );
                   });
                 }}
               >
+                <p className="judicial-warning-note">
+                  Sem WhatsApp, o sistema não envia nada ao cliente: nem aviso
+                  de intimação, nem resumo, nem resposta automática. O vínculo
+                  serve para o escritório consultar e repassar o andamento. Se o
+                  cliente passar a ter WhatsApp, use Cadastrar WhatsApp no
+                  contato.
+                </p>
                 <label>
-                  Nome
-                  <input name="name" required minLength={2} />
+                  Nome do cliente
+                  <input name="name" required minLength={2} maxLength={120} />
                 </label>
                 <label>
-                  WhatsApp com país e DDD
+                  Documento do cliente
+                  <select name="documentType" required>
+                    {documentTypes.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Número do documento
                   <input
-                    name="phone"
-                    type="tel"
+                    name="document"
                     required
-                    placeholder="+5531999999999"
+                    maxLength={30}
+                    placeholder="000.000.000-00"
                   />
                 </label>
-                <label>
-                  E-mail (opcional)
-                  <input
-                    name="email"
-                    type="email"
-                    placeholder="cliente@exemplo.com"
-                  />
+                <label className="check">
+                  <input type="checkbox" required /> Confirmei a identidade e o
+                  documento deste cliente e o vínculo dele com o processo.
                 </label>
-                <button disabled={busy}>Cadastrar contato</button>
+                <button className="primary-button" disabled={busy}>
+                  Vincular sem WhatsApp
+                </button>
               </form>
+            ) : (
+              <>
+                <form
+                  className="section-gap"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    void action(async () => {
+                      await api(`/judicial/cases/${caseId}/grants`, {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          contactId: f.get('contact'),
+                          identityVerified: true,
+                        }),
+                      });
+                      setShowAddContact(false);
+                      await load();
+                      setNotice('Contato autorizado. Já é possível consultar.');
+                    });
+                  }}
+                >
+                  <label>
+                    Contato já cadastrado
+                    <select name="contact" required>
+                      <option value="">Selecione</option>
+                      {contacts.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} · {c.phone}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" required /> Confirmei a identidade, o
+                    telefone e a autorização deste contato para acompanhar o
+                    processo.
+                  </label>
+                  <button className="primary-button" disabled={busy}>
+                    Aprovar acesso
+                  </button>
+                </form>
+                <button
+                  className="secondary-button section-gap"
+                  onClick={() => setShowNewContact((current) => !current)}
+                >
+                  {showNewContact ? 'Fechar' : 'Cadastrar um novo contato'}
+                </button>
+                {showNewContact && (
+                  <form
+                    className="section-gap"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const form = e.currentTarget;
+                      const f = new FormData(form);
+                      void action(async () => {
+                        await api('/judicial/contacts', {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            name: f.get('name'),
+                            phone: f.get('phone'),
+                            email: f.get('email') || undefined,
+                          }),
+                        });
+                        form.reset();
+                        setShowNewContact(false);
+                        await load();
+                        setNotice(
+                          'Contato cadastrado. Selecione-o acima para autorizar o acesso.',
+                        );
+                      });
+                    }}
+                  >
+                    <label>
+                      Nome
+                      <input name="name" required minLength={2} />
+                    </label>
+                    <label>
+                      WhatsApp com país e DDD
+                      <input
+                        name="phone"
+                        type="tel"
+                        required
+                        placeholder="+5531999999999"
+                      />
+                    </label>
+                    <label>
+                      E-mail (opcional)
+                      <input
+                        name="email"
+                        type="email"
+                        placeholder="cliente@exemplo.com"
+                      />
+                    </label>
+                    <button className="primary-button" disabled={busy}>
+                      Cadastrar contato
+                    </button>
+                  </form>
+                )}
+              </>
             )}
           </div>
         )}
@@ -604,11 +711,21 @@ export default function ProcessDetailPage() {
               Atualizar resultados
             </button>
           </div>
-          {!queries.length ? (
-            <p>Nenhuma consulta solicitada.</p>
+          {latest && (
+            <p className="section-gap">
+              Última coleta concluída em{' '}
+              {new Date(latest.created_at).toLocaleString('pt-BR')}.
+            </p>
+          )}
+          {!shownQueries.length ? (
+            <p className="muted section-gap">
+              {queries.length
+                ? 'Nenhuma consulta em andamento.'
+                : 'Nenhuma consulta solicitada.'}
+            </p>
           ) : (
-            <div className="judicial-info-cards">
-              {queries.map((q) => (
+            <div className="judicial-info-cards section-gap">
+              {shownQueries.map((q) => (
                 <div className="judicial-info-card" key={q.id}>
                   <strong>
                     {new Date(q.created_at).toLocaleString('pt-BR')}
@@ -706,7 +823,7 @@ export default function ProcessDetailPage() {
 function IntimationCard({
   caseId,
   item,
-  activeGrants,
+  grants,
   busy,
   canDecide,
   run,
@@ -714,177 +831,243 @@ function IntimationCard({
 }: {
   caseId: string;
   item: CaseIntimation;
-  activeGrants: Grant[];
+  grants: CaseGrant[];
   busy: boolean;
   canDecide: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
   onDecided: (message: string) => void;
 }) {
+  // Aviso e resumo só vão para quem tem WhatsApp; cliente sem número fica
+  // de fora da lista (entrega 010).
+  const reachable = grants.filter(hasWhatsApp);
   const [summary, setSummary] = useState(item.draft);
-  const [grantId, setGrantId] = useState(activeGrants[0]?.id ?? '');
+  const [grantId, setGrantId] = useState(reachable[0]?.id ?? '');
+  const [confirmingResend, setConfirmingResend] = useState(false);
   const query = intimationQueryStatus(item);
   const decision = intimationDecision(item);
+  const resend = deliveryRetry(item.notice_status ?? '');
   const path = `/judicial/cases/${caseId}/intimations/${item.djen_id}`;
   return (
-    <div className="judicial-info-card section-gap">
-      <strong>{item.headline}</strong>
-      <p>
-        Processo: {item.process_number}
-        <br />
-        Movimento: {item.movement} · disponibilizada em{' '}
-        {new Date(`${item.available_on}T12:00:00`).toLocaleDateString('pt-BR')}{' '}
-        · {item.tribunal} — {item.court_unit}
-        <br />
-        {item.pending ? `Ação: ${item.action}` : null}
-      </p>
-      <div className="inline-actions">
-        {!item.active && (
-          <span className="status-tag status-danger">
-            <i />
-            Cancelada no tribunal
-          </span>
-        )}
-        {!item.matched && (
-          <span className="status-tag status-warning">
-            <i />
-            OAB do escritório fora da lista de advogados — conferir destinatário
-          </span>
-        )}
-        <span className={`status-tag status-${query.tone}`}>
-          <i />
-          {query.label}
-        </span>
-        {decision && (
-          <span className={`status-tag status-${decision.tone}`}>
-            <i />
-            {decision.label}
-          </span>
-        )}
-      </div>
-      {query.detail && <p className="muted">{query.detail}</p>}
-      {!!item.added_movements?.length && !item.query_baseline && (
-        <ul>
-          {item.added_movements.map((movement, index) => (
-            <li key={index}>
-              {movement.occurredAt}: {movement.description}
-            </li>
-          ))}
-        </ul>
-      )}
-      <details>
-        <summary>
-          Inteiro teor ({item.communication_type}) · recebida por{' '}
-          {item.lawyer_names}
-        </summary>
-        <p style={{ whiteSpace: 'pre-wrap' }}>
-          {communicationText(item.content)}
+    <div className="judicial-intimation-card section-gap">
+      <div className="judicial-intimation-block">
+        <h3>1. Intimação recebida</h3>
+        <strong>{item.headline}</strong>
+        <p>
+          Processo: {item.process_number}
+          <br />
+          Movimento: {item.movement} · disponibilizada em{' '}
+          {new Date(`${item.available_on}T12:00:00`).toLocaleDateString(
+            'pt-BR',
+          )}{' '}
+          · {item.tribunal} — {item.court_unit}
+          <br />
+          {item.pending ? `Ação: ${item.action}` : null}
         </p>
-        {item.link && (
-          <a
-            className="secondary-button"
-            href={item.link}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            Abrir no tribunal
-          </a>
-        )}
-      </details>
-      {item.notice_summary && (
-        <p className="muted">
-          Resumo aprovado por {item.notice_approved_by_name ?? '—'} para{' '}
-          {item.notice_contact_name ?? '—'}: {item.notice_summary}
-        </p>
-      )}
-      {canDecide && canNotify(item) && (
-        <form
-          className="section-gap"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            void run(async () => {
-              await api(`${path}/notice`, {
-                method: 'POST',
-                body: JSON.stringify({
-                  grantId,
-                  summary,
-                  recipientConfirmed: f.get('recipientConfirmed') === 'on',
-                }),
-              });
-              onDecided(
-                'Aviso aprovado. O cliente recebe o aviso curto e, ao responder VER, o resumo revisado.',
-              );
-            });
-          }}
-        >
-          {!activeGrants.length ? (
-            <p className="muted">
-              Sem contato autorizado neste processo — não há a quem comunicar.
-            </p>
-          ) : (
-            <>
-              <label>
-                Contato autorizado
-                <select
-                  onChange={(e) => setGrantId(e.target.value)}
-                  required
-                  value={grantId}
-                >
-                  {activeGrants.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name} · {g.verified_phone}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Resumo para o cliente (revise antes de aprovar)
-                <textarea
-                  maxLength={1000}
-                  onChange={(e) => setSummary(e.target.value)}
-                  required
-                  rows={4}
-                  value={summary}
-                />
-              </label>
-              {!item.matched && (
-                <label className="check">
-                  <input name="recipientConfirmed" required type="checkbox" />{' '}
-                  Conferi que esta comunicação é deste processo e se dirige ao
-                  escritório.
-                </label>
-              )}
-            </>
+        <div className="inline-actions">
+          {!item.active && (
+            <span className="status-tag status-danger">
+              <i />
+              Cancelada no tribunal
+            </span>
           )}
+          {!item.matched && (
+            <span className="status-tag status-warning">
+              <i />
+              OAB do escritório fora da lista de advogados — conferir
+              destinatário
+            </span>
+          )}
+          <span className={`status-tag status-${query.tone}`}>
+            <i />
+            {query.label}
+          </span>
+        </div>
+        {query.detail && <p className="muted">{query.detail}</p>}
+        {!!item.added_movements?.length && !item.query_baseline && (
+          <ul>
+            {item.added_movements.map((movement, index) => (
+              <li key={index}>
+                {movement.occurredAt}: {movement.description}
+              </li>
+            ))}
+          </ul>
+        )}
+        <details>
+          <summary>
+            Inteiro teor ({item.communication_type}) · recebida por{' '}
+            {item.lawyer_names}
+          </summary>
+          <p style={{ whiteSpace: 'pre-wrap' }}>
+            {communicationText(item.content)}
+          </p>
+          {item.link && (
+            <a
+              className="secondary-button"
+              href={item.link}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Abrir no tribunal
+            </a>
+          )}
+        </details>
+      </div>
+      <div className="judicial-intimation-block">
+        <h3>2. Comunicação ao cliente</h3>
+        <p className="muted">
+          Nada vai ao cliente sem a sua aprovação. Aprovando, ele recebe um
+          aviso curto pedindo que responda VER; só com a resposta recebe o
+          resumo abaixo. Se não for comunicar, registre em Não comunicar.
+        </p>
+        {decision && (
           <div className="inline-actions">
-            {!!activeGrants.length && (
-              <button className="primary-button" disabled={busy}>
-                Aprovar e enviar aviso
-              </button>
+            <span className={`status-tag status-${decision.tone}`}>
+              <i />
+              {decision.label}
+            </span>
+          </div>
+        )}
+        {item.notice_summary && (
+          <p className="muted">
+            Resumo aprovado por {item.notice_approved_by_name ?? '—'} para{' '}
+            {item.notice_contact_name ?? '—'}: {item.notice_summary}
+          </p>
+        )}
+        {canDecide && item.notice_id && item.notice_status === 'UNKNOWN' && (
+          <>
+            {confirmingResend && resend.warning && (
+              <p className="muted">{resend.warning}</p>
             )}
-            {item.pending && (
+            <div className="inline-actions">
               <button
                 className="secondary-button"
                 disabled={busy}
                 onClick={() => {
+                  if (!confirmingResend) {
+                    setConfirmingResend(true);
+                    return;
+                  }
                   void run(async () => {
-                    await api(`${path}/dismiss`, {
+                    await api(`/judicial/deliveries/${item.notice_id}/retry`, {
                       method: 'POST',
-                      body: '{}',
+                      body: JSON.stringify({ confirmUncertain: true }),
                     });
+                    setConfirmingResend(false);
                     onDecided(
-                      'Registrado: esta intimação não será comunicada ao cliente.',
+                      'Aviso devolvido à fila. O worker revalida a autorização do cliente antes de enviar.',
                     );
                   });
                 }}
                 type="button"
               >
-                Não comunicar
+                {confirmingResend
+                  ? 'Confirmar reenvio do aviso'
+                  : 'Reenviar aviso'}
               </button>
+              {confirmingResend && (
+                <button
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => setConfirmingResend(false)}
+                  type="button"
+                >
+                  Cancelar
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        {canDecide && canNotify(item) && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              void run(async () => {
+                await api(`${path}/notice`, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    grantId,
+                    summary,
+                    recipientConfirmed: f.get('recipientConfirmed') === 'on',
+                  }),
+                });
+                onDecided(
+                  'Aviso aprovado. O cliente recebe o aviso curto e, ao responder VER, o resumo revisado.',
+                );
+              });
+            }}
+          >
+            {!reachable.length ? (
+              <p className="judicial-warning-note">
+                {grants.length
+                  ? 'O cliente deste processo não tem WhatsApp cadastrado: o sistema não tem como avisá-lo. Repasse o andamento pelo seu canal e registre em Não comunicar, ou cadastre o WhatsApp em Contatos autorizados.'
+                  : 'Sem contato autorizado neste processo — não há a quem comunicar.'}
+              </p>
+            ) : (
+              <>
+                <label>
+                  Contato que recebe
+                  <select
+                    onChange={(e) => setGrantId(e.target.value)}
+                    required
+                    value={grantId}
+                  >
+                    {reachable.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} · {g.verified_phone}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Resumo para o cliente (revise antes de aprovar)
+                  <textarea
+                    maxLength={1000}
+                    onChange={(e) => setSummary(e.target.value)}
+                    required
+                    rows={4}
+                    value={summary}
+                  />
+                </label>
+                {!item.matched && (
+                  <label className="check">
+                    <input name="recipientConfirmed" required type="checkbox" />{' '}
+                    Conferi que esta comunicação é deste processo e se dirige ao
+                    escritório.
+                  </label>
+                )}
+              </>
             )}
-          </div>
-        </form>
-      )}
+            <div className="inline-actions section-gap">
+              {!!reachable.length && (
+                <button className="primary-button" disabled={busy}>
+                  Aprovar e enviar aviso
+                </button>
+              )}
+              {item.pending && (
+                <button
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => {
+                    void run(async () => {
+                      await api(`${path}/dismiss`, {
+                        method: 'POST',
+                        body: '{}',
+                      });
+                      onDecided(
+                        'Registrado: esta intimação não será comunicada ao cliente.',
+                      );
+                    });
+                  }}
+                  type="button"
+                >
+                  Não comunicar
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

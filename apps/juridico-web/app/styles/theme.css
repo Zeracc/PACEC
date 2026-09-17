@@ -291,3 +291,9 @@ html[data-theme='dark'] .login-form {
     grid-template-columns: 1fr;
   }
 }
+
+html[data-theme='dark'] .judicial-contact-status.no-whatsapp,
+html[data-theme='dark'] .judicial-warning-note {
+  color: #e4b96f;
+  background: #3b2c17;
+}
