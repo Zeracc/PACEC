@@ -110,6 +110,7 @@ chega", confira onde o callback está apontado (seção 5.2).
 | Docker, túnel, backup, deploy        | `docs/operations-runbook.md`, `docs/production.md`                                    |
 | Homologação                          | `docs/pilot-homologation.md`                                                          |
 | Estilos do painel                    | `apps/*/app/styles/README.md`                                                         |
+| O que já foi entregue e enviado      | `docs/entregas/README.md`                                                             |
 
 ---
 
