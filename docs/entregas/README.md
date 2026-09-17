@@ -78,3 +78,9 @@ Criada a partir de `feat/juridico-intimacao-processo` (`1a8f6a3`), porque
 depende das entregas 005 a 007. Validada pelo responsável no painel: Equipe e
 cadastro, interface, filtro e acesso por papel (`MANAGER` não vê o que `ADMIN`
 vê). Sem migration.
+
+**Merge em `main` em 16/09/2026** (`git merge --no-ff`), por decisão do
+responsável de que toda entrega termina com commit, push e merge (guardrails,
+seção 10). Como a branch saiu de `feat/juridico-intimacao-processo`, o merge
+também levou a `main` as entregas 006 e 007 e o quadro do funil (`fd18c1a`,
+mesmo conteúdo de `feat/juridico-funil-quadro`).
