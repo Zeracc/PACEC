@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 
+import { alertBadge, ALERTS_CHANGED_EVENT, unreadAlerts } from '../lib/alerts';
 import { api } from '../lib/api';
 import { canViewTeam } from '../lib/team-access';
 import type { User } from '../lib/types';
@@ -63,6 +64,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [unreadAlertCount, setUnreadAlertCount] = useState(0);
 
   useEffect(() => {
     api<User>('/auth/me')
@@ -72,6 +74,34 @@ export function AppShell({ children }: { children: ReactNode }) {
       .then((access) => setSystemAdmin(access.systemAdmin))
       .catch(() => setSystemAdmin(false));
   }, [router]);
+
+  // Alertas não lidos: ao abrir o painel, a cada troca de tela, a cada minuto
+  // e quando a tela Alertas marca um como lido. Falha na contagem mantém o
+  // último número; o painel não fica bloqueado por isso.
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    function refreshAlerts() {
+      api<{ readAt: string | null }[]>('/notifications')
+        .then((items) => {
+          if (active) setUnreadAlertCount(unreadAlerts(items));
+        })
+        .catch((caught: unknown) => {
+          console.warn(
+            'Falha ao contar alertas não lidos:',
+            caught instanceof Error ? caught.message : caught,
+          );
+        });
+    }
+    refreshAlerts();
+    const interval = window.setInterval(refreshAlerts, 60_000);
+    window.addEventListener(ALERTS_CHANGED_EVENT, refreshAlerts);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener(ALERTS_CHANGED_EVENT, refreshAlerts);
+    };
+  }, [user, pathname]);
 
   useEffect(() => {
     setTheme(
@@ -125,6 +155,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   const isAdmin = ['OWNER', 'ADMIN'].includes(user.role);
+  const alertsBadge = alertBadge(unreadAlertCount);
   return (
     <CurrentUserContext.Provider value={user}>
       <div
@@ -199,23 +230,38 @@ export function AppShell({ children }: { children: ReactNode }) {
                     (!item.team || canViewTeam(user.role)) &&
                     (!item.systemAdmin || systemAdmin),
                 )
-                .map((item) => (
-                  <Link
-                    className={
-                      pathname === item.href || pathname.startsWith(item.href)
-                        ? 'nav-item active'
-                        : 'nav-item'
-                    }
-                    href={item.href}
-                    key={item.href}
-                    title={sidebarCollapsed ? item.label : undefined}
-                  >
-                    <span>
-                      <Icon name={item.icon} />
-                    </span>
-                    {item.label}
-                  </Link>
-                ))}
+                .map((item) => {
+                  // Sino de Alertas com a quantidade de não lidos.
+                  const badge =
+                    item.href === '/notifications' ? alertsBadge : null;
+                  return (
+                    <Link
+                      aria-label={badge?.label}
+                      className={
+                        pathname === item.href || pathname.startsWith(item.href)
+                          ? 'nav-item active'
+                          : 'nav-item'
+                      }
+                      href={item.href}
+                      key={item.href}
+                      title={
+                        sidebarCollapsed
+                          ? (badge?.label ?? item.label)
+                          : undefined
+                      }
+                    >
+                      <span>
+                        <Icon name={item.icon} />
+                        {badge && (
+                          <b aria-hidden="true" className="nav-badge">
+                            {badge.text}
+                          </b>
+                        )}
+                      </span>
+                      {item.label}
+                    </Link>
+                  );
+                })}
             </div>
           </nav>
           <div className="profile-card">
