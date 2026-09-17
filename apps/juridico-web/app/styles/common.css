@@ -1088,3 +1088,56 @@ tbody tr:hover {
 .judicial-intimation-full-text .secondary-button {
   display: inline-flex;
 }
+
+/* Intimações: o texto da comunicação abre numa linha própria, na largura da
+   tabela, em vez de dentro da célula Conteúdo (que o espremia numa coluna). */
+.djen-text-toggle {
+  display: flex;
+  min-height: 32px;
+  margin: 8px 0 4px;
+  padding: 5px 10px;
+}
+
+.djen-row-open td {
+  border-bottom: 0;
+}
+
+.djen-text-row td {
+  padding: 0 14px 16px;
+  white-space: normal;
+}
+
+.djen-text-row:hover {
+  background: transparent;
+}
+
+.djen-text {
+  max-width: 96ch;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--brand);
+  border-radius: 10px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.djen-text p {
+  margin: 0;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.djen-text .djen-text-type {
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.djen-text .form-error {
+  margin-top: 12px;
+}

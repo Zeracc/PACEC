@@ -88,12 +88,38 @@ Testes novos:
 | `apps/juridico-web/src/lib/panel-routes.test.ts`     | Todo link interno do painel (`href`) leva a uma página existente no App Router; o lead abre `/conversations`, e `/leads/:id` não existe |
 | `apps/juridico-web/src/lib/case-intimations.test.ts` | Selo do cartão: decisão pendente, não comunicada, aviso na fila, entregue, incerto e não entregue                                       |
 
+## Ajuste: texto da comunicação na tela Intimações
+
+Pedido do responsável em 17/09/2026: ao expandir uma comunicação em
+**Intimações**, o texto ficava numa coluna estreita e comprida, ruim de ler.
+
+Causa: o `<details>` com o inteiro teor ficava dentro da célula **Conteúdo**
+da tabela. A largura dessa célula vem das outras linhas (células com
+`white-space: nowrap`), então o texto quebrava a cada poucas palavras. O
+código veio assim desde `476614b` e não foi mexido pela 011.
+
+Correção em `intimations/page.tsx` e nos estilos: a célula **Conteúdo** mostra
+só o selo e o botão **Ler intimação** / **Ocultar texto**, que usa
+`aria-expanded`. O texto abre numa linha logo abaixo da comunicação
+(`colSpan` na largura da tabela, mesmo padrão de **Processos** em Equipe), com
+largura de leitura de ~96 caracteres, entrelinha maior e o tipo e o número do
+processo no topo. O aviso de cancelamento vai junto. Dá para abrir mais de
+uma comunicação ao mesmo tempo. A API e as ações (**Dar ciência**, **Revisar no
+processo**) não mudaram.
+
+Verificações: `bun run check` num worktree com a alteração (lint 21/21,
+typecheck 21/21, `test:juridico` 135 testes + 7 da API, 0 falhas, build
+21/21) e Prettier nos arquivos alterados. Para conferir o layout, a tabela foi
+renderizada no Chromium (Playwright) com o CSS real do painel e texto
+fictício, a 1540 px de largura, nos temas claro e escuro. Não há teste
+automático de layout: a correção é só de marcação e CSS.
+
 ## O que NÃO foi testado
 
 - **Telas no navegador com sessão**: o agente não tem credencial do painel.
   Falta o responsável conferir, nos dois temas: o cartão da intimação, o
-  clique no lead em Clientes e no Funil, Conversas sem título e os ícones
-  (menu aberto e recolhido).
+  clique no lead em Clientes e no Funil, Conversas sem título, os ícones
+  (menu aberto e recolhido) e o texto da comunicação em Intimações.
 - Nenhum dado foi criado ou alterado.
 
 ## Operação
