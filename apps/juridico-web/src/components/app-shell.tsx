@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import { api } from '../lib/api';
+import { canViewTeam } from '../lib/team-access';
 import type { User } from '../lib/types';
 
 const workspaceNavigation = [
@@ -26,7 +27,8 @@ const workspaceNavigation = [
 
 const resourceNavigation = [
   { href: '/notifications', label: 'Alertas', icon: '◉' },
-  { href: '/team', label: 'Equipe', icon: '♙', admin: true },
+  // Equipe: o gestor também vê, para cuidar das OABs (entrega 008).
+  { href: '/team', label: 'Equipe', icon: '♙', team: true },
   { href: '/settings', label: 'Configurações', icon: '⚙', admin: true },
   // Catálogo de serviços: só o responsável pelo sistema, nunca o escritório
   // (apps/juridico-api/src/system-admin.ts).
@@ -178,6 +180,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 .filter(
                   (item) =>
                     (!item.admin || isAdmin) &&
+                    (!item.team || canViewTeam(user.role)) &&
                     (!item.systemAdmin || systemAdmin),
                 )
                 .map((item) => (

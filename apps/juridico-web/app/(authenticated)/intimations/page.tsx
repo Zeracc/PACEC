@@ -1,71 +1,28 @@
 'use client';
 
 import Link from 'next/link';
-import { type FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
-import { api, jsonBody } from '../../../src/lib/api';
+import { api } from '../../../src/lib/api';
 import {
-  candidateKey,
   communicationTags,
   communicationText,
   communicationViews,
-  confidenceLabels,
-  defaultSelection,
-  type DjenCandidate,
   type DjenCommunication,
   type DjenLawyer,
   formatOab,
   hasPriorCommunications,
   sweepStatus,
 } from '../../../src/lib/djen-intimations';
-
-const UFS = [
-  'AC',
-  'AL',
-  'AM',
-  'AP',
-  'BA',
-  'CE',
-  'DF',
-  'ES',
-  'GO',
-  'MA',
-  'MG',
-  'MS',
-  'MT',
-  'PA',
-  'PB',
-  'PE',
-  'PI',
-  'PR',
-  'RJ',
-  'RN',
-  'RO',
-  'RR',
-  'RS',
-  'SC',
-  'SE',
-  'SP',
-  'TO',
-];
-const managerRoles = ['OWNER', 'ADMIN', 'MANAGER'];
-
-type LinkState = {
-  lawyer: DjenLawyer;
-  number: string;
-  uf: string;
-  candidates: DjenCandidate[] | null;
-  selected: Set<string>;
-};
+import { canManageOabs } from '../../../src/lib/team-access';
 
 // Intimações e editais do DJEN (comunica.pje.jus.br) por advogado, no Brasil
-// inteiro. A OAB é vinculada pela equipe: a busca só sugere registros, porque
-// o mesmo número com sufixo pode ser outra pessoa. A data exibida é a de
-// disponibilização — o sistema não conta prazo.
+// inteiro. As OABs são cadastradas e conferidas em Equipe (entrega 008); aqui
+// fica a situação da consulta e o registro das comunicações. A data exibida é
+// a de disponibilização — o sistema não conta prazo.
 export default function IntimationsPage() {
   const user = useCurrentUser();
-  const canManage = managerRoles.includes(user.role);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -73,8 +30,6 @@ export default function IntimationsPage() {
   const [communications, setCommunications] = useState<DjenCommunication[]>([]);
   const [lawyerFilter, setLawyerFilter] = useState('');
   const [pendingOnly, setPendingOnly] = useState(true);
-  const [link, setLink] = useState<LinkState | null>(null);
-  const [verified, setVerified] = useState(false);
 
   async function loadLawyers() {
     setLawyers(await api<DjenLawyer[]>('/judicial/djen/lawyers'));
@@ -106,7 +61,7 @@ export default function IntimationsPage() {
   }
 
   useEffect(() => {
-    // Link vindo de Alertas: /intimations?userId=...
+    // Link vindo de Alertas ou de Equipe: /intimations?userId=...
     const fromAlert =
       new URLSearchParams(window.location.search).get('userId') ?? '';
     setLawyerFilter(fromAlert);
@@ -115,50 +70,7 @@ export default function IntimationsPage() {
     });
   }, []);
 
-  function startLink(lawyer: DjenLawyer) {
-    setVerified(false);
-    setLink({
-      lawyer,
-      number: '',
-      uf: 'MG',
-      candidates: null,
-      selected: new Set(),
-    });
-  }
-
-  function discover(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!link) return;
-    void action(async () => {
-      const candidates = await api<DjenCandidate[]>(
-        `/judicial/djen/lawyers/${link.lawyer.id}/discover`,
-        {
-          method: 'POST',
-          ...jsonBody({ number: link.number, uf: link.uf }),
-        },
-      );
-      setVerified(false);
-      setLink({ ...link, candidates, selected: defaultSelection(candidates) });
-    });
-  }
-
-  function confirmSelected(
-    identities: { number: string; suffix: string; uf: string }[],
-  ) {
-    if (!link) return;
-    void action(async () => {
-      for (const identity of identities)
-        await api(`/judicial/djen/lawyers/${link.lawyer.id}/oabs`, {
-          method: 'POST',
-          ...jsonBody({ ...identity, identityVerified: true }),
-        });
-      setLink(null);
-      await loadLawyers();
-      setNotice(
-        `${identities.length} OAB(s) vinculada(s). A primeira consulta registra as comunicações dos últimos 30 dias como referência, sem gerar alerta.`,
-      );
-    });
-  }
+  const withOab = lawyers.filter((lawyer) => lawyer.oabs.length > 0);
 
   const staleTribunals = [
     ...new Map(
@@ -199,7 +111,19 @@ export default function IntimationsPage() {
 
       <section className="panel section-gap">
         <div className="panel-heading">
-          <h2>Advogados e OABs</h2>
+          <div>
+            <h2>Consulta por advogado</h2>
+            <p className="muted">
+              {canManageOabs(user.role) ? (
+                <>
+                  Advogados e OABs são cadastrados em{' '}
+                  <Link href="/team?aba=advogados">Equipe → Advogados</Link>.
+                </>
+              ) : (
+                'Advogados e OABs são cadastrados pela gestão do escritório em Equipe → Advogados.'
+              )}
+            </p>
+          </div>
           <button
             className="secondary-button"
             disabled={busy}
@@ -209,8 +133,11 @@ export default function IntimationsPage() {
             Atualizar
           </button>
         </div>
-        {!lawyers.length ? (
-          <p>Nenhum usuário ativo no escritório.</p>
+        {!withOab.length ? (
+          <p className="section-gap">
+            Nenhuma OAB vinculada. Sem OAB o DJEN não é consultado e nenhuma
+            intimação chega.
+          </p>
         ) : (
           <div className="table-wrap section-gap">
             <table>
@@ -224,43 +151,19 @@ export default function IntimationsPage() {
                 </tr>
               </thead>
               <tbody>
-                {lawyers.map((lawyer) => {
+                {withOab.map((lawyer) => {
                   const status = sweepStatus(lawyer);
                   return (
                     <tr key={lawyer.id}>
                       <td>{lawyer.name}</td>
                       <td>
-                        {!lawyer.oabs.length
-                          ? '—'
-                          : lawyer.oabs.map((oab) => (
-                              <span className="inline-actions" key={oab.id}>
-                                <span className="badge">{formatOab(oab)}</span>
-                                {canManage && (
-                                  <button
-                                    className="secondary-button"
-                                    disabled={busy}
-                                    onClick={() => {
-                                      if (
-                                        !window.confirm(
-                                          `Desvincular ${formatOab(oab)} de ${lawyer.name}? As comunicações já registradas continuam visíveis.`,
-                                        )
-                                      )
-                                        return;
-                                      void action(async () => {
-                                        await api(
-                                          `/judicial/djen/oabs/${oab.id}/revoke`,
-                                          { method: 'POST' },
-                                        );
-                                        await loadLawyers();
-                                      });
-                                    }}
-                                    type="button"
-                                  >
-                                    Desvincular
-                                  </button>
-                                )}
-                              </span>
-                            ))}
+                        <span className="inline-actions">
+                          {lawyer.oabs.map((oab) => (
+                            <span className="badge" key={oab.id}>
+                              {formatOab(oab)}
+                            </span>
+                          ))}
+                        </span>
                       </td>
                       <td>
                         <span className={`status-tag status-${status.tone}`}>
@@ -270,50 +173,17 @@ export default function IntimationsPage() {
                       </td>
                       <td>{lawyer.pending || '—'}</td>
                       <td>
-                        <div className="inline-actions">
-                          <button
-                            className="secondary-button"
-                            disabled={busy}
-                            onClick={() => {
-                              setLawyerFilter(lawyer.id);
-                              void action(() => loadCommunications(lawyer.id));
-                            }}
-                            type="button"
-                          >
-                            Ver comunicações
-                          </button>
-                          {canManage && lawyer.oabs.length > 0 && (
-                            <button
-                              className="secondary-button"
-                              disabled={busy}
-                              onClick={() =>
-                                void action(async () => {
-                                  await api(
-                                    `/judicial/djen/lawyers/${lawyer.id}/sweep`,
-                                    { method: 'POST' },
-                                  );
-                                  await loadLawyers();
-                                  setNotice(
-                                    'Consulta antecipada. O resultado aparece após o processamento pelo worker.',
-                                  );
-                                })
-                              }
-                              type="button"
-                            >
-                              Consultar agora
-                            </button>
-                          )}
-                          {canManage && (
-                            <button
-                              className="primary-button"
-                              disabled={busy}
-                              onClick={() => startLink(lawyer)}
-                              type="button"
-                            >
-                              Vincular OAB
-                            </button>
-                          )}
-                        </div>
+                        <button
+                          className="secondary-button"
+                          disabled={busy}
+                          onClick={() => {
+                            setLawyerFilter(lawyer.id);
+                            void action(() => loadCommunications(lawyer.id));
+                          }}
+                          type="button"
+                        >
+                          Ver comunicações
+                        </button>
                       </td>
                     </tr>
                   );
@@ -331,181 +201,6 @@ export default function IntimationsPage() {
               .join(', ')}
             .
           </p>
-        )}
-
-        {link && (
-          <div className="section-gap">
-            <h3>Vincular OAB — {link.lawyer.name}</h3>
-            <form onSubmit={discover}>
-              <label>
-                Número da OAB
-                <input
-                  inputMode="numeric"
-                  maxLength={20}
-                  onChange={(e) =>
-                    setLink({
-                      ...link,
-                      number: e.target.value,
-                      candidates: null,
-                    })
-                  }
-                  placeholder="123456"
-                  required
-                  value={link.number}
-                />
-              </label>
-              <label>
-                Seccional
-                <select
-                  onChange={(e) =>
-                    setLink({ ...link, uf: e.target.value, candidates: null })
-                  }
-                  value={link.uf}
-                >
-                  {UFS.map((uf) => (
-                    <option key={uf}>{uf}</option>
-                  ))}
-                </select>
-              </label>
-              <p className="muted">
-                O mesmo número existe em outras seccionais, e alguns tribunais
-                gravam a OAB com sufixo (ex.: 123456N). A busca consulta o
-                último ano no DJEN e lista os registros encontrados para você
-                conferir.
-              </p>
-              <div className="inline-actions">
-                <button disabled={busy}>
-                  {busy ? 'Buscando no DJEN…' : 'Buscar registros no DJEN'}
-                </button>
-                <button
-                  className="secondary-button"
-                  onClick={() => setLink(null)}
-                  type="button"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </form>
-
-            {link.candidates && link.candidates.length === 0 && (
-              <div className="section-gap">
-                <p>
-                  Nenhuma comunicação encontrada para esta OAB no último ano.
-                  Confira número e seccional. Se estiverem corretos, a OAB pode
-                  ser vinculada assim mesmo e passa a ser consultada.
-                </p>
-                <label>
-                  <input
-                    checked={verified}
-                    onChange={(e) => setVerified(e.target.checked)}
-                    type="checkbox"
-                  />{' '}
-                  Conferi que {link.number}/{link.uf} pertence a{' '}
-                  {link.lawyer.name}.
-                </label>
-                <button
-                  disabled={busy || !verified}
-                  onClick={() =>
-                    confirmSelected([
-                      { number: link.number, suffix: '', uf: link.uf },
-                    ])
-                  }
-                  type="button"
-                >
-                  Vincular mesmo assim
-                </button>
-              </div>
-            )}
-
-            {link.candidates && link.candidates.length > 0 && (
-              <div className="section-gap">
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th />
-                        <th>Registro</th>
-                        <th>Situação</th>
-                        <th>Nome no DJEN</th>
-                        <th>Comunicações (1 ano)</th>
-                        <th>Tribunais (amostra)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {link.candidates.map((candidate) => {
-                        const key = candidateKey(candidate);
-                        const confidence =
-                          confidenceLabels[candidate.confianca];
-                        return (
-                          <tr key={key}>
-                            <td>
-                              <input
-                                aria-label={`Selecionar ${key}`}
-                                checked={link.selected.has(key)}
-                                onChange={(e) => {
-                                  const selected = new Set(link.selected);
-                                  if (e.target.checked) selected.add(key);
-                                  else selected.delete(key);
-                                  setVerified(false);
-                                  setLink({ ...link, selected });
-                                }}
-                                type="checkbox"
-                              />
-                            </td>
-                            <td>{key}</td>
-                            <td>
-                              <span
-                                className={`status-tag status-${confidence.tone}`}
-                              >
-                                <i />
-                                {confidence.label}
-                              </span>
-                            </td>
-                            <td>{candidate.nomes.join(' / ') || '—'}</td>
-                            <td>{candidate.comunicacoes}</td>
-                            <td>{candidate.tribunais.join(', ')}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="muted">
-                  Marque só os registros deste advogado. Sufixos costumam ser o
-                  mesmo profissional, mas não sempre — um registro com nome
-                  diferente pode ser outra pessoa e traria intimações dela.
-                </p>
-                <label>
-                  <input
-                    checked={verified}
-                    onChange={(e) => setVerified(e.target.checked)}
-                    type="checkbox"
-                  />{' '}
-                  Conferi que os {link.selected.size} registro(s) marcado(s)
-                  pertencem a {link.lawyer.name}.
-                </label>
-                <button
-                  disabled={busy || !verified || link.selected.size === 0}
-                  onClick={() =>
-                    confirmSelected(
-                      link
-                        .candidates!.filter((c) =>
-                          link.selected.has(candidateKey(c)),
-                        )
-                        .map((c) => ({
-                          number: c.oab.numero,
-                          suffix: c.oab.sufixo,
-                          uf: c.oab.uf,
-                        })),
-                    )
-                  }
-                  type="button"
-                >
-                  Vincular selecionados
-                </button>
-              </div>
-            )}
-          </div>
         )}
       </section>
 

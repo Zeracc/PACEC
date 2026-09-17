@@ -72,6 +72,7 @@ export default function ProcessesPage() {
   const [cases, setCases] = useState<Case[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [showNewCase, setShowNewCase] = useState(false);
+  const [prefillNumber, setPrefillNumber] = useState('');
   const [showImport, setShowImport] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [filter, setFilter] = useState('');
@@ -101,6 +102,13 @@ export default function ProcessesPage() {
     }
   }
   useEffect(() => {
+    // Atalho de Equipe → Processos da OAB: abre o cadastro com o número.
+    const numero =
+      new URLSearchParams(window.location.search).get('numero') ?? '';
+    if (numero) {
+      setPrefillNumber(numero);
+      setShowNewCase(true);
+    }
     void action(loadBase);
   }, []);
 
@@ -224,6 +232,7 @@ export default function ProcessesPage() {
             <label>
               Número CNJ
               <input
+                defaultValue={prefillNumber}
                 name="number"
                 required
                 placeholder="0000000-00.0000.8.13.0000"
