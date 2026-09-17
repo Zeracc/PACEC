@@ -123,7 +123,6 @@ export type Lead = {
     after?: unknown;
   }>;
   conversations?: Conversation[];
-  followUps?: FollowUp[];
   appointments?: Array<{
     id: string;
     startsAt: string;
@@ -355,17 +354,6 @@ export type CompanyOnboarding = {
     status: 'OPEN' | 'RESOLVED';
     createdAt: string;
   }>;
-};
-
-export type FollowUp = {
-  id: string;
-  status: string;
-  scheduledAt: string;
-  cancellationReason?: string | null;
-  lastError?: string | null;
-  sequence?: { name: string } | null;
-  lead?: { contact: Contact } | null;
-  conversation?: { contact: Contact } | null;
 };
 
 export type Appointment = {

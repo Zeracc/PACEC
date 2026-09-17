@@ -722,6 +722,11 @@
   gap: 9px;
 }
 
+/* Três indicadores em duas colunas: o último ocupa a linha inteira. */
+.operational-stat-grid > div:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .operational-stat-grid > div {
   position: relative;
   min-height: 89px;

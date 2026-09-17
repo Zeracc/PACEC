@@ -18,6 +18,7 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [006](006-juridico-intimacao-processo.md)             | Intimação ligada ao processo e aviso revisado ao cliente | Jurídico | Conferida ponta a ponta em 16/09/2026, com envio real autorizado |
 | [007](007-juridico-reprocessamento-painel.md)         | Reprocessar consulta e reenviar mensagem pelo painel     | Jurídico | Verificada por teste; sem uso no navegador com sessão            |
 | [008](008-juridico-equipe-advogados.md)               | Advogados e OABs na Equipe, processos citados por OAB    | Jurídico | Validada pelo responsável no painel em 16/09/2026                |
+| [009](009-juridico-remover-acompanhamentos.md)        | Remoção de Acompanhamentos (follow-ups) do Jurídico      | Jurídico | Verificada por teste e subida; aguarda validação no painel       |
 
 ## O que foi enviado em 16/09/2026
 
