@@ -17,6 +17,7 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [005](005-juridico-intimacoes-djen.md)                | Intimações do DJEN por OAB (varredura e tela)            | Jurídico | Em uso local                                                     |
 | [006](006-juridico-intimacao-processo.md)             | Intimação ligada ao processo e aviso revisado ao cliente | Jurídico | Conferida ponta a ponta em 16/09/2026, com envio real autorizado |
 | [007](007-juridico-reprocessamento-painel.md)         | Reprocessar consulta e reenviar mensagem pelo painel     | Jurídico | Verificada por teste; sem uso no navegador com sessão            |
+| [008](008-juridico-equipe-advogados.md)               | Advogados e OABs na Equipe, processos citados por OAB    | Jurídico | Validada pelo responsável no painel em 16/09/2026                |
 
 ## O que foi enviado em 16/09/2026
 
@@ -66,3 +67,14 @@ alterados passam pelo Prettier.
 5. **CAPTCHA do eproc** e coleta simultânea de vários processos seguem sem
    homologação; o CAPTCHA será tratado em outro repositório, por decisão do
    responsável.
+
+## Entrega 008 enviada em 16/09/2026
+
+| Branch                           | Commit    | Conteúdo                                                                                              |
+| -------------------------------- | --------- | ----------------------------------------------------------------------------------------------------- |
+| `feat/juridico-equipe-advogados` | `9f68557` | Equipe em abas Acessos e Advogados, cadastro de advogado com OAB conferida no DJEN, processos por OAB |
+
+Criada a partir de `feat/juridico-intimacao-processo` (`1a8f6a3`), porque
+depende das entregas 005 a 007. Validada pelo responsável no painel: Equipe e
+cadastro, interface, filtro e acesso por papel (`MANAGER` não vê o que `ADMIN`
+vê). Sem migration.
