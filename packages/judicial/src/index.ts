@@ -194,5 +194,6 @@ export function compareSnapshots(
 }
 
 export * from './case-update.js';
+export * from './client-document.js';
 export * from './document-ocr.js';
 export * from './messaging.js';
