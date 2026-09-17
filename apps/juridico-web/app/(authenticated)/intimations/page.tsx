@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
 import { api } from '../../../src/lib/api';
@@ -30,6 +30,19 @@ export default function IntimationsPage() {
   const [communications, setCommunications] = useState<DjenCommunication[]>([]);
   const [lawyerFilter, setLawyerFilter] = useState('');
   const [pendingOnly, setPendingOnly] = useState(true);
+  // Comunicações com o texto aberto. O texto ocupa uma linha inteira abaixo
+  // da comunicação: dentro da célula Conteúdo ele ficava espremido numa
+  // coluna estreita.
+  const [openTexts, setOpenTexts] = useState<Set<string>>(new Set());
+
+  function toggleText(id: string) {
+    setOpenTexts((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   async function loadLawyers() {
     setLawyers(await api<DjenLawyer[]>('/judicial/djen/lawyers'));
@@ -304,129 +317,157 @@ export default function IntimationsPage() {
                 </tr>
               </thead>
               <tbody>
-                {communications.map((communication) => (
-                  <tr key={communication.id}>
-                    <td>
-                      {new Date(
-                        `${communication.available_on}T12:00:00`,
-                      ).toLocaleDateString('pt-BR')}
-                    </td>
-                    <td>
-                      {communication.tribunal}
-                      <br />
-                      <small className="muted">
-                        {communication.court_unit}
-                      </small>
-                    </td>
-                    <td>
-                      {communication.process_number}
-                      {communication.case_id && (
-                        <>
-                          <br />
-                          <Link href={`/processes/${communication.case_id}`}>
-                            {communication.client_names ??
-                              communication.case_title}
-                          </Link>
-                        </>
-                      )}
-                    </td>
-                    <td>
-                      {communication.lawyer_name}
-                      {communication.matched_oab && (
-                        <>
+                {communications.map((communication) => {
+                  const textOpen = openTexts.has(communication.id);
+                  return (
+                    <Fragment key={communication.id}>
+                      <tr className={textOpen ? 'djen-row-open' : undefined}>
+                        <td>
+                          {new Date(
+                            `${communication.available_on}T12:00:00`,
+                          ).toLocaleDateString('pt-BR')}
+                        </td>
+                        <td>
+                          {communication.tribunal}
                           <br />
                           <small className="muted">
-                            OAB {communication.matched_oab}
+                            {communication.court_unit}
                           </small>
-                        </>
-                      )}
-                    </td>
-                    <td>
-                      <div className="inline-actions">
-                        {communicationTags(communication).map((tag) => (
-                          <span
-                            className={`status-tag status-${tag.tone}`}
-                            key={tag.label}
+                        </td>
+                        <td>
+                          {communication.process_number}
+                          {communication.case_id && (
+                            <>
+                              <br />
+                              <Link
+                                href={`/processes/${communication.case_id}`}
+                              >
+                                {communication.client_names ??
+                                  communication.case_title}
+                              </Link>
+                            </>
+                          )}
+                        </td>
+                        <td>
+                          {communication.lawyer_name}
+                          {communication.matched_oab && (
+                            <>
+                              <br />
+                              <small className="muted">
+                                OAB {communication.matched_oab}
+                              </small>
+                            </>
+                          )}
+                        </td>
+                        <td>
+                          <div className="inline-actions">
+                            {communicationTags(communication).map((tag) => (
+                              <span
+                                className={`status-tag status-${tag.tone}`}
+                                key={tag.label}
+                              >
+                                <i />
+                                {tag.label}
+                              </span>
+                            ))}
+                          </div>
+                          <button
+                            aria-controls={`djen-text-${communication.id}`}
+                            aria-expanded={textOpen}
+                            className="secondary-button djen-text-toggle"
+                            onClick={() => toggleText(communication.id)}
+                            type="button"
                           >
-                            <i />
-                            {tag.label}
-                          </span>
-                        ))}
-                      </div>
-                      <details>
-                        <summary>{communication.communication_type}</summary>
-                        <p style={{ whiteSpace: 'pre-wrap' }}>
-                          {communicationText(communication.content)}
-                        </p>
-                        {communication.cancellation && (
-                          <p className="form-error">
-                            Cancelada: {communication.cancellation.reason}
-                          </p>
-                        )}
-                      </details>
-                      {communication.acknowledged_at && (
-                        <small className="muted">
-                          Ciência de {communication.acknowledged_by_name ?? '—'}{' '}
-                          em{' '}
-                          {new Date(
-                            communication.acknowledged_at,
-                          ).toLocaleString('pt-BR')}
-                        </small>
-                      )}
-                    </td>
-                    <td>
-                      <div className="inline-actions">
-                        {communication.link && (
-                          <a
-                            className="secondary-button"
-                            href={communication.link}
-                            rel="noopener noreferrer"
-                            target="_blank"
-                          >
-                            Abrir no tribunal
-                          </a>
-                        )}
-                        {/* Publicação de processo cadastrado: a decisão
+                            {textOpen
+                              ? 'Ocultar texto'
+                              : `Ler ${communication.communication_type.toLowerCase()}`}
+                          </button>
+                          {communication.acknowledged_at && (
+                            <small className="muted">
+                              Ciência de{' '}
+                              {communication.acknowledged_by_name ?? '—'} em{' '}
+                              {new Date(
+                                communication.acknowledged_at,
+                              ).toLocaleString('pt-BR')}
+                            </small>
+                          )}
+                        </td>
+                        <td>
+                          <div className="inline-actions">
+                            {communication.link && (
+                              <a
+                                className="secondary-button"
+                                href={communication.link}
+                                rel="noopener noreferrer"
+                                target="_blank"
+                              >
+                                Abrir no tribunal
+                              </a>
+                            )}
+                            {/* Publicação de processo cadastrado: a decisão
                             (comunicar ou não o cliente) fica no processo e
                             registra a ciência por lá. */}
-                        {!communication.baseline &&
-                          !communication.acknowledged_at &&
-                          communication.case_id && (
-                            <Link
-                              className="primary-button"
-                              href={`/processes/${communication.case_id}`}
+                            {!communication.baseline &&
+                              !communication.acknowledged_at &&
+                              communication.case_id && (
+                                <Link
+                                  className="primary-button"
+                                  href={`/processes/${communication.case_id}`}
+                                >
+                                  Revisar no processo
+                                </Link>
+                              )}
+                            {!communication.baseline &&
+                              !communication.acknowledged_at &&
+                              !communication.case_id &&
+                              user.role !== 'VIEWER' && (
+                                <button
+                                  className="secondary-button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void action(async () => {
+                                      await api(
+                                        `/judicial/djen/communications/${communication.id}/acknowledge`,
+                                        { method: 'POST' },
+                                      );
+                                      await Promise.all([
+                                        loadCommunications(),
+                                        loadLawyers(),
+                                      ]);
+                                    })
+                                  }
+                                  type="button"
+                                >
+                                  Dar ciência
+                                </button>
+                              )}
+                          </div>
+                        </td>
+                      </tr>
+                      {textOpen && (
+                        <tr className="djen-text-row">
+                          <td colSpan={6}>
+                            <article
+                              className="djen-text"
+                              id={`djen-text-${communication.id}`}
                             >
-                              Revisar no processo
-                            </Link>
-                          )}
-                        {!communication.baseline &&
-                          !communication.acknowledged_at &&
-                          !communication.case_id &&
-                          user.role !== 'VIEWER' && (
-                            <button
-                              className="secondary-button"
-                              disabled={busy}
-                              onClick={() =>
-                                void action(async () => {
-                                  await api(
-                                    `/judicial/djen/communications/${communication.id}/acknowledge`,
-                                    { method: 'POST' },
-                                  );
-                                  await Promise.all([
-                                    loadCommunications(),
-                                    loadLawyers(),
-                                  ]);
-                                })
-                              }
-                              type="button"
-                            >
-                              Dar ciência
-                            </button>
-                          )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                              <p className="djen-text-type">
+                                {communication.communication_type} ·{' '}
+                                {communication.process_number}
+                              </p>
+                              <p>{communicationText(communication.content)}</p>
+                              {communication.cancellation && (
+                                <p className="form-error">
+                                  Cancelada: {communication.cancellation.reason}
+                                </p>
+                              )}
+                            </article>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>

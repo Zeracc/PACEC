@@ -171,6 +171,10 @@ html[data-theme='dark'] tbody tr:hover {
   background: #1a2828;
 }
 
+html[data-theme='dark'] tbody tr.djen-text-row:hover {
+  background: transparent;
+}
+
 html[data-theme='dark'] .stage-tag,
 html[data-theme='dark'] .status-tag.status-success {
   color: #83cfc6;
