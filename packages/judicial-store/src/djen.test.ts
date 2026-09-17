@@ -202,6 +202,7 @@ test('DJEN SQL: varredura inicial cria referência sem alertar; a seguinte alert
     inserted: 0,
     baselineInserted: 2,
     canceled: false,
+    links: [],
   });
   expect(await notifications(lawyer)).toHaveLength(0);
   expect(
@@ -265,7 +266,12 @@ test('DJEN SQL: identidade nova ganha referência própria, e o recorte regular 
     staleTribunals: [],
     nextRunInMinutes: 60,
   });
-  expect(result).toEqual({ inserted: 1, baselineInserted: 1, canceled: false });
+  expect(result).toEqual({
+    inserted: 1,
+    baselineInserted: 1,
+    canceled: false,
+    links: [],
+  });
   const rows = await djen.listCommunications(org, { userId: lawyer });
   const byId = new Map(rows.map((r) => [Number(r.djen_id), r]));
   expect(byId.get(10)?.baseline).toBe(false);
@@ -292,7 +298,12 @@ test('DJEN SQL: revogação durante a coleta impede gravar comunicações daquel
     staleTribunals: [],
     nextRunInMinutes: 60,
   });
-  expect(result).toEqual({ inserted: 0, baselineInserted: 0, canceled: true });
+  expect(result).toEqual({
+    inserted: 0,
+    baselineInserted: 0,
+    canceled: true,
+    links: [],
+  });
   expect(
     await djen.listCommunications(org, { userId: secondLawyer }),
   ).toHaveLength(0);
@@ -394,4 +405,74 @@ test('DJEN SQL: leitura e ciência isoladas por escritório', async () => {
   ]);
   expect(lawyers.some((l) => l.id === inactiveLawyer)).toBe(false);
   expect(lawyers.some((l) => l.id === outsider)).toBe(false);
+});
+
+test('DJEN SQL: processos da OAB agrupados pelo número CNJ, ligados só ao processo do próprio escritório', async () => {
+  // Advogado com uma comunicação por processo: novas contam, referência e
+  // já lidas não.
+  const own = await djen.listLawyerProcesses(org, lawyer);
+  const byDjen = (id: number) =>
+    own.find((p) => p.digits === record(id).processNumber.replace(/\D/g, ''));
+  expect(own).toHaveLength(5);
+  // A 10 recebeu ciência no teste anterior; a 3 segue nova.
+  expect(byDjen(3)).toMatchObject({ communications: 1, pending: 1 });
+  expect(byDjen(10)).toMatchObject({ communications: 1, pending: 0 });
+  expect(byDjen(1)).toMatchObject({ communications: 1, pending: 0 });
+
+  await djen.confirmOab(org, admin, admin, {
+    number: '555',
+    suffix: '',
+    uf: 'RJ',
+  });
+  const job = await claimFor(admin);
+  const tjmg = '9000002-42.2026.8.13.9999';
+  const tjsp = '1234567-89.2025.8.26.0100';
+  await djen.completeSweep(job, {
+    coveredUntil: '2026-09-16',
+    regular: [],
+    baseline: [
+      { ...record(30, '555/RJ', '2026-09-10'), processNumber: tjmg },
+      // Mesmo processo gravado sem máscara por outro tribunal.
+      {
+        ...record(31, '555/RJ', '2026-09-12'),
+        tribunal: 'TRF1',
+        processNumber: tjmg.replace(/\D/g, ''),
+      },
+      { ...record(32, '555/RJ', '2026-09-11'), processNumber: tjsp },
+      // Edital sem número de processo não vira linha.
+      { ...record(33, '555/RJ', '2026-09-11'), processNumber: '' },
+    ],
+    baselineIdentityIds: job.identities.map((i) => i.id),
+    staleTribunals: [],
+    nextRunInMinutes: 60,
+  });
+  const registered = await store.createCase(org, admin, tjmg, 'Caso sintético');
+  // Mesmo número em outro escritório não é o processo deste.
+  await store.createCase(otherOrg, outsider, tjsp, 'Caso de outro escritório');
+
+  const processes = await djen.listLawyerProcesses(org, admin);
+  expect(processes).toHaveLength(2);
+  expect(processes[0]).toMatchObject({
+    digits: tjmg.replace(/\D/g, ''),
+    process_number: tjmg.replace(/\D/g, ''),
+    communications: 2,
+    pending: 0,
+    last_available_on: '2026-09-12',
+    case_id: registered.id,
+    case_title: 'Caso sintético',
+  });
+  expect([...processes[0].tribunals].sort()).toEqual(['TJMG', 'TRF1']);
+  expect(processes[1]).toMatchObject({
+    process_number: tjsp,
+    communications: 1,
+    case_id: null,
+  });
+
+  // Nada de outro advogado nem de outro escritório.
+  expect(
+    (await djen.listLawyerProcesses(org, lawyer)).some(
+      (p) => p.digits === tjmg.replace(/\D/g, ''),
+    ),
+  ).toBe(false);
+  expect(await djen.listLawyerProcesses(otherOrg, admin)).toHaveLength(0);
 });

@@ -12,12 +12,31 @@ export type QueryJob = {
   organization_id: string;
   case_id: string;
   grant_id: string;
+  /** Chave idempotente do pedido; indica a origem (djen:, whatsapp: ou uuid). */
+  request_key?: string;
   lease_token: string;
   attempts: number;
   process_number: string;
   tribunal: JudicialCaseTribunal;
 };
 type Db = pg.Pool | pg.PoolClient;
+
+const uniqueViolation = (error: unknown) =>
+  (typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === '23505') ||
+  (error instanceof Error &&
+    /duplicate key|unique constraint/i.test(error.message));
+// O número CNJ é único por escritório. Sem separar esse conflito dos demais,
+// o cadastro respondia a mesma frase genérica de "consulta já existente" —
+// quem cadastrava não descobria que o processo já está lá e que só falta
+// autorizar o contato na tela do processo.
+const asCaseConflict = (error: unknown): never => {
+  if (uniqueViolation(error))
+    throw new Error('JUDICIAL_CASE_ALREADY_REGISTERED');
+  throw error;
+};
 
 export type JudicialWhatsAppInstance = {
   organizationId: string;
@@ -166,10 +185,12 @@ export class JudicialStore {
   async createCase(org: string, actor: string, number: string, title: string) {
     return this.transaction(async (db) => {
       const id = randomUUID();
-      const result = await db.query(
-        'INSERT INTO judicial.cases(id,organization_id,process_number,title) VALUES($1,$2,$3,$4) RETURNING *',
-        [id, org, number, title],
-      );
+      const result = await db
+        .query(
+          'INSERT INTO judicial.cases(id,organization_id,process_number,title) VALUES($1,$2,$3,$4) RETURNING *',
+          [id, org, number, title],
+        )
+        .catch(asCaseConflict);
       await this.audit(db, org, actor, 'CASE_CREATED', id);
       return result.rows[0];
     });
@@ -189,10 +210,12 @@ export class JudicialStore {
   ) {
     return this.transaction(async (db) => {
       const caseId = randomUUID();
-      const created = await db.query(
-        'INSERT INTO judicial.cases(id,organization_id,process_number,title) VALUES($1,$2,$3,$4) RETURNING *',
-        [caseId, org, number, title],
-      );
+      const created = await db
+        .query(
+          'INSERT INTO judicial.cases(id,organization_id,process_number,title) VALUES($1,$2,$3,$4) RETURNING *',
+          [caseId, org, number, title],
+        )
+        .catch(asCaseConflict);
       await this.audit(db, org, actor, 'CASE_CREATED', caseId);
       const grantId = randomUUID();
       const grant = await db.query(
@@ -242,7 +265,8 @@ export class JudicialStore {
       } catch (error) {
         const duplicate =
           error instanceof Error &&
-          /duplicate key|unique constraint/i.test(error.message);
+          (error.message === 'JUDICIAL_CASE_ALREADY_REGISTERED' ||
+            uniqueViolation(error));
         failed.push({
           number: row.number,
           title: row.title,
@@ -527,6 +551,42 @@ export class JudicialStore {
         'QUERY_COMPLETED',
         job.id,
       );
+    });
+  }
+  /**
+   * Reprocessa uma consulta que terminou em falha definitiva. Devolve a
+   * mesma linha à fila em vez de criar outra: a chave idempotente continua
+   * valendo, o histórico não ganha consulta órfã e a entrega que aguardava
+   * este resultado volta a esperar. Só `FAILED` entra aqui — cancelamento
+   * vem de revogação de acesso e não se desfaz por botão.
+   */
+  async retryQuery(org: string, actor: string, queryId: string) {
+    return this.transaction(async (db) => {
+      const current = await db.query(
+        'SELECT id,case_id,grant_id,status FROM judicial.queries WHERE organization_id=$1 AND id=$2 FOR UPDATE',
+        [org, queryId],
+      );
+      if (!current.rowCount) throw new Error('QUERY_NOT_FOUND');
+      const query = current.rows[0];
+      if (query.status !== 'FAILED') throw new Error('QUERY_NOT_RETRYABLE');
+      // Mesma ordem de travas de requestUsing: concessão e depois processo.
+      if (!(await this.activeGrant(db, org, query.grant_id)))
+        throw new Error('JUDICIAL_ACCESS_DENIED');
+      await db.query(
+        'SELECT id FROM judicial.cases WHERE organization_id=$1 AND id=$2 FOR UPDATE',
+        [org, query.case_id],
+      );
+      const pending = await db.query(
+        "SELECT id FROM judicial.queries WHERE organization_id=$1 AND case_id=$2 AND status IN ('PENDING','PROCESSING')",
+        [org, query.case_id],
+      );
+      if (pending.rowCount) throw new Error('QUERY_ALREADY_PENDING');
+      const result = await db.query(
+        "UPDATE judicial.queries SET status='PENDING',attempts=0,error_code=NULL,available_at=now(),lease_token=NULL,lease_until=NULL,completed_at=NULL WHERE id=$1 RETURNING *",
+        [queryId],
+      );
+      await this.audit(db, org, actor, 'QUERY_RETRIED', queryId);
+      return result.rows[0];
     });
   }
   async fail(job: QueryJob, code: string, retryable: boolean) {

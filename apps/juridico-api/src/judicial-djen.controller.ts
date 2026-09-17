@@ -102,6 +102,18 @@ export class JudicialDjenController {
     return this.djen.listLawyers(user.organizationId);
   }
 
+  @Get('lawyers/:userId/processes')
+  @ApiOperation({
+    summary:
+      'Lista os processos citados nas comunicações do DJEN do advogado, indicando os já cadastrados no escritório; não cadastra nada',
+  })
+  lawyerProcesses(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('userId', ParseUUIDPipe) userId: string,
+  ) {
+    return this.djen.listLawyerProcesses(user.organizationId, userId);
+  }
+
   @Post('lawyers/:userId/discover')
   @ApiOperation({
     summary:

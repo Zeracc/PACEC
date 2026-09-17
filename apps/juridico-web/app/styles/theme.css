@@ -177,6 +177,11 @@ html[data-theme='dark'] .status-tag.status-success {
   background: #1a3b3a;
 }
 
+/* Texto ao lado da caixa de marcar: o cinza do tema claro some no escuro. */
+html[data-theme='dark'] .check {
+  color: var(--ink);
+}
+
 html[data-theme='dark'] .status-tag.status-warning {
   color: #e4b96f;
   background: #3b2c17;

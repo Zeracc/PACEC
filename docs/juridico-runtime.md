@@ -80,7 +80,12 @@ automaticamente.
 - packages/tjmg-collector: navegador Playwright, sem runner de testes.
 - packages/djen-collector: consulta de intimações do DJEN por OAB, sem
   navegador; varredura no worker com `JURIDICO_ENABLE_DJEN=true`. Ver
-  [entrega 005](entregas/005-juridico-intimacoes-djen.md).
+  [entrega 005](entregas/005-juridico-intimacoes-djen.md). Intimação nova de
+  processo cadastrado gera alerta do processo, pede consulta ao tribunal e
+  permite ao advogado aprovar um aviso ao cliente (responda VER → resumo
+  revisado). `bun run juridico:ensaio` grava uma publicação sintética para
+  conferir esse fluxo sem esperar uma intimação real, e `... limpar` remove.
+  Ver [entrega 006](entregas/006-juridico-intimacao-processo.md).
 
 Cada produto tem banco, domínio, instância WhatsApp e segredos próprios
 (`docs/deployment-separation.md` e `guardrails.md`, seção 3.1). O schema public
@@ -153,6 +158,24 @@ vigente e autorização válida. Mudança do telefone ou opt-out bloqueia o vín
 Revogação cancela solicitações pendentes/em execução; resultado cancelado não
 substitui o histórico. Apenas snapshots completos viram referência.
 
+Falha definitiva não é fim de linha silencioso: a consulta fica `FAILED` com o
+código do erro e o painel, na tela do processo, oferece **Tentar novamente** —
+a mesma consulta volta à fila (mesma chave idempotente, tentativas zeradas),
+sem criar outra linha no histórico. Pedir consulta enquanto já existe uma em
+andamento para o processo não cria fila duplicada: o painel avisa que o
+resultado aparecerá em Consultas quando o worker terminar.
+
+Mensagem parada também volta pelo painel, em Processos → Respostas pelo
+WhatsApp: **Reenviar** aparece para entrega `BLOCKED` (faltou template
+aprovado), `FAILED` (o provedor recusou) e `UNKNOWN` (envio incerto). O envio
+incerto exige um segundo clique de confirmação, porque pode já ter chegado ao
+cliente — nunca é repetido sozinho (guardrails 3.4). O reenvio só muda o
+estado: quem revalida concessão, opt-out e janela de 24 horas continua sendo o
+worker, imediatamente antes de enviar. Cada reenvio fica em
+`judicial.audit` (`QUERY_RETRIED`, `WHATSAPP_REQUEUED`) com o autor, e a
+conversa do painel mostra uma mensagem só por entrega, atualizada com o
+resultado da última tentativa.
+
 Documentos ficam como texto no snapshot JSONB nesta fase. Ainda não há ciclo de
 retenção nem armazenamento documental externo jurídico; definir ambos antes
 da produção. A API de leitura atual é exclusiva para equipe autenticada.
@@ -171,5 +194,22 @@ bun run check
 ```
 
 Os testes SQL usam PGlite em memória e aplicam as migrações reais, sem exigir
-banco externo. Ainda é necessário homologar concorrência
-entre processos em PostgreSQL real, CAPTCHA e coleta com outros processos.
+banco externo. PGlite usa uma conexão só, então não mede disputa entre
+processos; para isso existe:
+
+```powershell
+bun run juridico:concorrencia
+```
+
+Cria o banco descartável `pacec_juridico_conc` no mesmo servidor do jurídico,
+aplica as migrations reais e mede, com várias conexões: pedidos simultâneos de
+processos diferentes e do mesmo processo, chave idempotente em paralelo, três
+workers disputando a fila, retentativa até a falha definitiva, consulta
+abandonada por worker morto (lease vencida), webhook entregue várias vezes,
+despacho simultâneo da fila de saída e reprocessamento pelo painel clicado em
+duplicidade (consulta que falhou e reenvio de envio incerto). Não toca `pacec_juridico` e não envia
+mensagem; apaga o banco ao final
+(`packages/judicial-store/src/teste-concorrencia.ts`).
+
+Ainda é necessário homologar CAPTCHA e coleta com outros processos, e o envio
+por template fora da janela de 24 horas.

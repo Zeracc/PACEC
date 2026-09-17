@@ -233,8 +233,9 @@ em execução sem avisar, ou validar a porta ao final.
    backup antes).
 2. Reinicie `bun run dev:juridico` — a API roda com `bun --watch`, que não
    recarrega `packages/*`.
-3. No painel, em **Intimações**, clique em **Vincular OAB** para cada advogado,
-   busque no DJEN e marque só os registros dele.
+3. No painel, em **Equipe** (antes em Intimações; entrega 008), clique em
+   **Vincular OAB** para cada advogado, busque no DJEN e marque só os
+   registros dele.
 4. Para começar a consultar, defina `JURIDICO_ENABLE_DJEN=true` no
    `.env.juridico` e reinicie. A primeira consulta de cada OAB registra 30 dias
    como referência, sem alerta; a partir da seguinte, novidades geram alerta em

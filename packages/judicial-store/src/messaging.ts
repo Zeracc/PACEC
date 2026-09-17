@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  CASE_UPDATE_MORE_PENDING,
+  CASE_UPDATE_NONE_PENDING,
   formatJudicialAppointmentConfirmation,
   formatJudicialMenu,
   formatJudicialServicePrompt,
@@ -18,6 +20,7 @@ import { BusinessCalendar } from '@pacec/scheduling';
 import type pg from 'pg';
 
 import type { JudicialStore } from './index.js';
+import { contactPhoneVariants } from './phone.js';
 
 export type JudicialInbound = {
   organizationId: string;
@@ -98,23 +101,27 @@ export class JudicialMessagingStore {
          ORDER BY created_at DESC LIMIT 1`,
         [input.organizationId, input.phone],
       );
+      // O mesmo cliente pode estar cadastrado com ou sem o nono dígito.
+      const phones = contactPhoneVariants(input.phone);
       const command = parseJudicialCommand(
         input.text,
         input.selectionId,
         lastMenu.rows[0]?.interactive?.options.map((option) => option.id),
       );
       const contacts = await db.query(
-        'SELECT id,"optedOutAt" FROM "Contact" WHERE "organizationId"=$1 AND phone=$2',
-        [input.organizationId, input.phone],
+        'SELECT id,"optedOutAt" FROM "Contact" WHERE "organizationId"=$1 AND phone=ANY($2::text[])',
+        [input.organizationId, phones],
       );
       if (command.kind === 'stop') {
         await db.query(
-          'UPDATE "Contact" SET "optedOutAt"=now(),"updatedAt"=now() WHERE "organizationId"=$1 AND phone=$2',
-          [input.organizationId, input.phone],
+          'UPDATE "Contact" SET "optedOutAt"=now(),"updatedAt"=now() WHERE "organizationId"=$1 AND phone=ANY($2::text[])',
+          [input.organizationId, phones],
         );
+        // O aviso de atualização vai para o telefone do vínculo, que pode ser
+        // a outra forma do mesmo número.
         await db.query(
-          "UPDATE judicial.deliveries SET status='CANCELED',finished_at=now() WHERE organization_id=$1 AND phone=$2 AND status='PENDING'",
-          [input.organizationId, input.phone],
+          "UPDATE judicial.deliveries SET status='CANCELED',finished_at=now() WHERE organization_id=$1 AND phone=ANY($2::text[]) AND status='PENDING'",
+          [input.organizationId, phones],
         );
         return { stopped: true };
       }
@@ -128,6 +135,7 @@ export class JudicialMessagingStore {
       let queryId: string | null = null;
       let interactive: JudicialInteractive | null = null;
       let message = denied;
+      let caseUpdate: { caseId: string; communicationId: string } | null = null;
       if (command.kind === 'help') {
         // After asking for the team, free text waits for a person instead of repeating the menu.
         const waiting = await db.query(
@@ -199,8 +207,8 @@ export class JudicialMessagingStore {
       }
       if (command.kind === 'query') {
         const grants = await db.query(
-          'SELECT g.id FROM judicial.grants g JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id JOIN judicial.cases k ON k.id=g.case_id AND k.organization_id=g.organization_id WHERE g.organization_id=$1 AND c.phone=$2 AND g.verified_phone=c.phone AND g.revoked_at IS NULL AND c."optedOutAt" IS NULL AND ($3::text IS NULL OR k.process_number=$3)',
-          [input.organizationId, input.phone, command.number ?? null],
+          'SELECT g.id FROM judicial.grants g JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id JOIN judicial.cases k ON k.id=g.case_id AND k.organization_id=g.organization_id WHERE g.organization_id=$1 AND c.phone=ANY($2::text[]) AND g.verified_phone=c.phone AND g.revoked_at IS NULL AND c."optedOutAt" IS NULL AND ($3::text IS NULL OR k.process_number=$3)',
+          [input.organizationId, phones, command.number ?? null],
         );
         if (grants.rowCount === 1) {
           grantId = grants.rows[0].id;
@@ -235,8 +243,50 @@ export class JudicialMessagingStore {
           message =
             'Envie CONSULTAR seguido do número do processo que deseja acompanhar.';
       }
+      if (command.kind === 'update') {
+        // Resumo aprovado pelo advogado, guardado no aviso já enviado. Um por
+        // resposta: cada entrega revalida o vínculo do próprio processo.
+        // Envio incerto conta — se o cliente respondeu, o aviso chegou.
+        const notices = await db.query<{
+          id: string;
+          grant_id: string;
+          case_id: string;
+          communication_id: string;
+          summary: string;
+        }>(
+          `SELECT d.id, d.grant_id, d.case_id, d.communication_id, d.summary
+           FROM judicial.deliveries d
+           JOIN judicial.grants g ON g.id=d.grant_id AND g.organization_id=d.organization_id
+           JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id
+           WHERE d.organization_id=$1 AND d.kind='CASE_UPDATE_NOTICE' AND d.phone=ANY($2::text[])
+             AND d.summary_released_at IS NULL
+             AND d.status IN ('ACCEPTED','SENT','DELIVERED','READ','UNKNOWN')
+             AND d.created_at>now()-interval '30 days'
+             AND g.revoked_at IS NULL AND c.phone=g.verified_phone AND c."optedOutAt" IS NULL
+           ORDER BY d.created_at
+           FOR UPDATE OF d`,
+          [input.organizationId, phones],
+        );
+        const notice = notices.rows[0];
+        if (!notice) message = CASE_UPDATE_NONE_PENDING;
+        else {
+          await db.query(
+            'UPDATE judicial.deliveries SET summary_released_at=now() WHERE id=$1',
+            [notice.id],
+          );
+          grantId = notice.grant_id;
+          caseUpdate = {
+            caseId: notice.case_id,
+            communicationId: notice.communication_id,
+          };
+          message =
+            notices.rows.length > 1
+              ? `${notice.summary}\n\n${CASE_UPDATE_MORE_PENDING}`
+              : notice.summary;
+        }
+      }
       await db.query(
-        'INSERT INTO judicial.deliveries(id,organization_id,inbound_id,instance_id,phone,grant_id,query_id,message,interactive) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        'INSERT INTO judicial.deliveries(id,organization_id,inbound_id,instance_id,phone,grant_id,query_id,message,interactive,kind,case_id,communication_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
         [
           randomUUID(),
           input.organizationId,
@@ -247,6 +297,9 @@ export class JudicialMessagingStore {
           queryId,
           queryId ? null : message,
           interactive ? JSON.stringify(interactive) : null,
+          caseUpdate ? 'CASE_UPDATE_SUMMARY' : 'REPLY',
+          caseUpdate?.caseId ?? null,
+          caseUpdate?.communicationId ?? null,
         ],
       );
       return { accepted: true };
@@ -558,15 +611,31 @@ export class JudicialMessagingStore {
       [input.organizationId, input.instanceId],
     );
     const whatsappInstanceId: string | null = instance.rows[0]?.id ?? null;
-    const contactId = randomUUID();
-    const contact = await db.query(
-      `INSERT INTO "Contact"(id,"organizationId",phone,name,"createdAt","updatedAt")
-       VALUES($1,$2,$3,$4,now(),now())
-       ON CONFLICT("organizationId",phone) DO UPDATE SET
-         name=COALESCE("Contact".name,EXCLUDED.name),"updatedAt"=now()
-       RETURNING id`,
-      [contactId, input.organizationId, input.phone, input.name ?? null],
+    // Cliente já cadastrado noutra forma do mesmo número (ver
+    // contactPhoneVariants) é o mesmo cliente: reaproveita o cadastro em vez
+    // de abrir um segundo, que deixaria o vínculo aprovado num contato e a
+    // conversa noutro. Empate resolve pelo telefone exato.
+    const known = await db.query(
+      `SELECT id FROM "Contact"
+       WHERE "organizationId"=$1 AND phone=ANY($2::text[])
+       ORDER BY (phone=$3) DESC, "createdAt" LIMIT 1`,
+      [input.organizationId, contactPhoneVariants(input.phone), input.phone],
     );
+    const contactId = randomUUID();
+    const contact = known.rowCount
+      ? await db.query(
+          `UPDATE "Contact" SET name=COALESCE(name,$2),"updatedAt"=now()
+           WHERE id=$1 RETURNING id`,
+          [known.rows[0].id, input.name ?? null],
+        )
+      : await db.query(
+          `INSERT INTO "Contact"(id,"organizationId",phone,name,"createdAt","updatedAt")
+           VALUES($1,$2,$3,$4,now(),now())
+           ON CONFLICT("organizationId",phone) DO UPDATE SET
+             name=COALESCE("Contact".name,EXCLUDED.name),"updatedAt"=now()
+           RETURNING id`,
+          [contactId, input.organizationId, input.phone, input.name ?? null],
+        );
     const resolvedContactId: string = contact.rows[0].id;
 
     let stage = await db.query(
@@ -697,35 +766,55 @@ export class JudicialMessagingStore {
       [input.organizationId, input.instanceId],
     );
     const status = input.providerMessageId ? 'SENT' : 'FAILED';
+    const rawPayload = input.interactive
+      ? JSON.stringify({
+          kind: 'choice',
+          options: input.interactive.options,
+          presentation: input.interactive.presentation ?? 'button',
+          footer: input.interactive.footer,
+          listButton: input.interactive.listButton,
+        })
+      : null;
+    // Reenvio pelo painel reaproveita a mesma entrega: atualiza a mensagem
+    // que ficou como falha em vez de abrir outra na conversa.
+    const resent = await db.query(
+      `UPDATE "Message" SET status=$3::"MessageStatus","providerMessageId"=$4,
+         content=$5,"rawPayload"=$6::jsonb,
+         "sentAt"=CASE WHEN $3='SENT' THEN now() ELSE "sentAt" END,
+         "failedAt"=CASE WHEN $3='FAILED' THEN now() END,"failureCode"=$7
+       WHERE "organizationId"=$1 AND "clientMessageId"=$2 AND status='FAILED'`,
+      [
+        input.organizationId,
+        input.deliveryId,
+        status,
+        input.providerMessageId,
+        input.text,
+        rawPayload,
+        input.failureCode,
+      ],
+    );
     // Same shape as the Contábil qualification engine uses for choice messages.
-    await db.query(
-      `INSERT INTO "Message"(id,"organizationId","conversationId","whatsappInstanceId","providerMessageId","clientMessageId",
+    if (!resent.rowCount)
+      await db.query(
+        `INSERT INTO "Message"(id,"organizationId","conversationId","whatsappInstanceId","providerMessageId","clientMessageId",
          direction,type,status,content,"rawPayload","sentAt","failedAt","failureCode","createdAt")
        VALUES($1,$2,$3,$4,$5,$6,'OUTBOUND',$7::"MessageType",$8::"MessageStatus",$9,$10::jsonb,
          CASE WHEN $8='SENT' THEN now() END,CASE WHEN $8='FAILED' THEN now() END,$11,now())
        ON CONFLICT DO NOTHING`,
-      [
-        randomUUID(),
-        input.organizationId,
-        conversation.rows[0].id,
-        instance.rows[0]?.id ?? null,
-        input.providerMessageId,
-        input.deliveryId,
-        input.interactive ? 'INTERACTIVE' : 'TEXT',
-        status,
-        input.text,
-        input.interactive
-          ? JSON.stringify({
-              kind: 'choice',
-              options: input.interactive.options,
-              presentation: input.interactive.presentation ?? 'button',
-              footer: input.interactive.footer,
-              listButton: input.interactive.listButton,
-            })
-          : null,
-        input.failureCode,
-      ],
-    );
+        [
+          randomUUID(),
+          input.organizationId,
+          conversation.rows[0].id,
+          instance.rows[0]?.id ?? null,
+          input.providerMessageId,
+          input.deliveryId,
+          input.interactive ? 'INTERACTIVE' : 'TEXT',
+          status,
+          input.text,
+          rawPayload,
+          input.failureCode,
+        ],
+      );
     await db.query(
       `UPDATE "Conversation" SET "lastMessageAt"=now(),"updatedAt"=now() WHERE id=$1`,
       [conversation.rows[0].id],
@@ -757,14 +846,14 @@ export class JudicialMessagingStore {
       let authorized = true;
       if (delivery.grant_id) {
         const grant = await db.query(
-          'SELECT g.id FROM judicial.grants g JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id WHERE g.organization_id=$1 AND g.id=$2 AND g.revoked_at IS NULL AND c.phone=g.verified_phone AND c.phone=$3 AND c."optedOutAt" IS NULL FOR UPDATE OF g,c',
-          [org, delivery.grant_id, delivery.phone],
+          'SELECT g.id FROM judicial.grants g JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id WHERE g.organization_id=$1 AND g.id=$2 AND g.revoked_at IS NULL AND c.phone=g.verified_phone AND c.phone=ANY($3::text[]) AND c."optedOutAt" IS NULL FOR UPDATE OF g,c',
+          [org, delivery.grant_id, contactPhoneVariants(delivery.phone)],
         );
         authorized = grant.rowCount === 1;
       } else {
         const contact = await db.query(
-          'SELECT "optedOutAt" FROM "Contact" WHERE "organizationId"=$1 AND phone=$2 FOR UPDATE',
-          [org, delivery.phone],
+          'SELECT "optedOutAt" FROM "Contact" WHERE "organizationId"=$1 AND phone=ANY($2::text[]) FOR UPDATE',
+          [org, contactPhoneVariants(delivery.phone)],
         );
         authorized = !contact.rows.some((c) => c.optedOutAt);
       }
@@ -803,6 +892,17 @@ export class JudicialMessagingStore {
           return;
         }
       }
+      // A janela de 24 horas conta da última mensagem do cliente. Resposta
+      // nasce junto com ela; o aviso de atualização parte do escritório.
+      let receivedAt = new Date(delivery.created_at);
+      if (delivery.kind === 'CASE_UPDATE_NOTICE') {
+        const last = await db.query<{ at: Date | string | null }>(
+          'SELECT max(created_at) AS at FROM judicial.inbound WHERE organization_id=$1 AND phone=ANY($2::text[])',
+          [org, contactPhoneVariants(delivery.phone)],
+        );
+        const at = last.rows[0]?.at;
+        receivedAt = at ? new Date(at) : new Date(0);
+      }
       let providerId: string | null = null;
       let status = 'UNKNOWN';
       let failureCode: string | null = null;
@@ -812,7 +912,7 @@ export class JudicialMessagingStore {
           recipientPhone: delivery.phone,
           text: message,
           clientMessageId: delivery.id,
-          receivedAt: new Date(delivery.created_at),
+          receivedAt,
           interactive: delivery.interactive ?? undefined,
         });
         providerId = result.providerMessageId;
@@ -842,6 +942,7 @@ export class JudicialMessagingStore {
           JSON.stringify({
             event: 'judicial.delivery.failed',
             deliveryId: delivery.id,
+            kind: delivery.kind,
             status,
             code: failureCode,
           }),
@@ -881,10 +982,55 @@ export class JudicialMessagingStore {
     });
     return true;
   }
+  /**
+   * Devolve uma entrega parada à fila de envio. O worker revalida concessão,
+   * opt-out e janela de 24 horas antes de tentar de novo, então aqui só o
+   * estado muda. Envio incerto (UNKNOWN) exige confirmação explícita de quem
+   * clicou: pode ter chegado ao cliente (guardrails 3.4, que proíbe repetir
+   * sozinho, não repetir por decisão humana registrada).
+   */
+  async retryDelivery(
+    org: string,
+    actor: string,
+    deliveryId: string,
+    options: { confirmUncertain?: boolean } = {},
+  ) {
+    return this.transaction(async (db) => {
+      const current = await db.query(
+        'SELECT id,status,kind,communication_id,grant_id FROM judicial.deliveries WHERE organization_id=$1 AND id=$2 FOR UPDATE',
+        [org, deliveryId],
+      );
+      if (!current.rowCount) throw new Error('DELIVERY_NOT_FOUND');
+      const delivery = current.rows[0];
+      if (!['BLOCKED', 'FAILED', 'UNKNOWN'].includes(delivery.status))
+        throw new Error('DELIVERY_NOT_RETRYABLE');
+      if (delivery.status === 'UNKNOWN' && !options.confirmUncertain)
+        throw new Error('DELIVERY_UNCERTAIN_NOT_CONFIRMED');
+      // O índice deliveries_case_notice_active só conta aviso vivo. Se o
+      // advogado já aprovou outro aviso para a mesma intimação, reenviar o
+      // antigo duplicaria a mensagem.
+      if (delivery.kind === 'CASE_UPDATE_NOTICE') {
+        const live = await db.query(
+          "SELECT id FROM judicial.deliveries WHERE organization_id=$1 AND kind='CASE_UPDATE_NOTICE' AND communication_id=$2 AND grant_id=$3 AND status NOT IN ('CANCELED','BLOCKED','FAILED')",
+          [org, delivery.communication_id, delivery.grant_id],
+        );
+        if (live.rowCount) throw new Error('DELIVERY_NOTICE_SUPERSEDED');
+      }
+      await db.query(
+        "UPDATE judicial.deliveries SET status='PENDING',started_at=NULL,finished_at=NULL,failure_code=NULL,provider_message_id=NULL WHERE id=$1",
+        [deliveryId],
+      );
+      await db.query(
+        'INSERT INTO judicial.audit(id,organization_id,actor_id,action,entity_id) VALUES($1,$2,$3,$4,$5)',
+        [randomUUID(), org, actor, 'WHATSAPP_REQUEUED', deliveryId],
+      );
+      return { requeued: true, kind: delivery.kind as string };
+    });
+  }
   async listDeliveries(org: string) {
     return (
       await this.store.pool.query(
-        'SELECT id,query_id,status,failure_code,created_at,started_at,finished_at FROM judicial.deliveries WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 100',
+        'SELECT id,query_id,kind,status,failure_code,created_at,started_at,finished_at FROM judicial.deliveries WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 100',
         [org],
       )
     ).rows;
