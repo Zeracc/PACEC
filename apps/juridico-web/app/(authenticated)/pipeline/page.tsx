@@ -10,8 +10,10 @@ import {
 } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
+import { Icon } from '../../../src/components/icons';
 import { api, jsonBody } from '../../../src/lib/api';
 import { getLeadStatus } from '../../../src/lib/display-labels';
+import { leadConversationHref } from '../../../src/lib/lead-links';
 import {
   canMoveLeadToStage,
   defaultPipelineViewPreferences,
@@ -404,7 +406,9 @@ export default function PipelinePage() {
       {error && <p className="form-error">{error}</p>}
       <section className="pipeline-toolbar">
         <div className="pipeline-summary">
-          <span className="pipeline-summary-icon">↗</span>
+          <span className="pipeline-summary-icon">
+            <Icon name="trendingUp" size={20} />
+          </span>
           <div>
             <strong>{visibleLeadCount} oportunidades</strong>
             <small>
@@ -626,7 +630,7 @@ export default function PipelinePage() {
                         <Link
                           className="lead-card"
                           draggable={canWrite}
-                          href={`/leads/${lead.id}`}
+                          href={leadConversationHref(lead.id)}
                           key={lead.id}
                           onDragEnd={endLeadDrag}
                           onDragStart={(event) => startLeadDrag(event, lead.id)}

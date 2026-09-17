@@ -181,6 +181,9 @@
 }
 
 .dashboard-kpi > i {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   align-self: end;
   grid-column: 1 / -1;
   margin-top: 6px;
@@ -245,6 +248,9 @@
 }
 
 .analytics-card-header > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex: 0 0 auto;
   color: var(--brand);
   font-size: 10px;
@@ -601,6 +607,7 @@
 }
 
 .attention-list em {
+  display: flex;
   color: var(--muted);
   font-size: 12px;
   font-style: normal;

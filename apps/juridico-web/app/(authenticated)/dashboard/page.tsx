@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
+import { Icon } from '../../../src/components/icons';
 import { api } from '../../../src/lib/api';
 import { getLeadStatus } from '../../../src/lib/display-labels';
 
@@ -316,7 +317,7 @@ export default function DashboardPage() {
             ))}
           </div>
           <Link className="primary-button dashboard-cta" href="/pipeline">
-            Abrir funil <span>↗</span>
+            Abrir funil <Icon name="arrowUpRight" size={16} />
           </Link>
           <small>
             Atualizado às{' '}
@@ -335,34 +336,48 @@ export default function DashboardPage() {
         aria-label="Indicadores principais"
       >
         <Link className="dashboard-kpi kpi-blue" href="/leads">
-          <span className="kpi-icon">↗</span>
+          <span className="kpi-icon">
+            <Icon name="trendingUp" size={20} />
+          </span>
           <div>
             <small>Novos leads</small>
             <strong>{summary.newLeads}</strong>
             <em>entradas no período</em>
           </div>
-          <i>Ver leads →</i>
+          <i>
+            Ver leads <Icon name="arrowRight" size={12} />
+          </i>
         </Link>
         <Link className="dashboard-kpi kpi-purple" href="/pipeline">
-          <span className="kpi-icon">◇</span>
+          <span className="kpi-icon">
+            <Icon name="target" size={20} />
+          </span>
           <div>
             <small>Qualificados</small>
             <strong>{summary.qualifiedLeads}</strong>
             <em>prontos para avançar</em>
           </div>
-          <i>Abrir funil →</i>
+          <i>
+            Abrir funil <Icon name="arrowRight" size={12} />
+          </i>
         </Link>
         <Link className="dashboard-kpi kpi-green" href="/pipeline">
-          <span className="kpi-icon">✓</span>
+          <span className="kpi-icon">
+            <Icon name="checkCircle" size={20} />
+          </span>
           <div>
             <small>Negócios ganhos</small>
             <strong>{summary.wonLeads}</strong>
             <em>conversões no período</em>
           </div>
-          <i>Ver negócios →</i>
+          <i>
+            Ver negócios <Icon name="arrowRight" size={12} />
+          </i>
         </Link>
         <article className="dashboard-kpi kpi-orange">
-          <span className="kpi-icon">%</span>
+          <span className="kpi-icon">
+            <Icon name="percent" size={20} />
+          </span>
           <div>
             <small>Taxa de conversão</small>
             <strong>
@@ -381,13 +396,17 @@ export default function DashboardPage() {
         <article className="analytics-card pipeline-chart-card">
           <header className="analytics-card-header">
             <div>
-              <span className="analytics-icon analytics-icon-blue">▥</span>
+              <span className="analytics-icon analytics-icon-blue">
+                <Icon name="barChart" />
+              </span>
               <div>
                 <h2>Oportunidades por etapa</h2>
                 <p>Volume atual em cada fase do pipeline</p>
               </div>
             </div>
-            <Link href="/pipeline">Explorar funil →</Link>
+            <Link href="/pipeline">
+              Explorar funil <Icon name="arrowRight" size={14} />
+            </Link>
           </header>
           <PipelineStageChart stages={funnel?.stages ?? []} />
           <footer className="chart-summary">
@@ -409,7 +428,9 @@ export default function DashboardPage() {
         <article className="analytics-card status-chart-card">
           <header className="analytics-card-header">
             <div>
-              <span className="analytics-icon analytics-icon-purple">◔</span>
+              <span className="analytics-icon analytics-icon-purple">
+                <Icon name="pieChart" />
+              </span>
               <div>
                 <h2>Status dos leads</h2>
                 <p>Composição da carteira comercial</p>
@@ -427,7 +448,9 @@ export default function DashboardPage() {
         <article className="analytics-card attention-panel">
           <header className="analytics-card-header">
             <div>
-              <span className="analytics-icon analytics-icon-orange">!</span>
+              <span className="analytics-icon analytics-icon-orange">
+                <Icon name="alertTriangle" />
+              </span>
               <div>
                 <h2>Prioridades de hoje</h2>
                 <p>Itens que precisam de uma ação da equipe</p>
@@ -443,7 +466,9 @@ export default function DashboardPage() {
                   <small>Ver itens e tomar ação</small>
                 </span>
                 <b>{item.value}</b>
-                <em>→</em>
+                <em>
+                  <Icon name="chevronRight" size={16} />
+                </em>
               </Link>
             ))}
           </div>
@@ -452,7 +477,9 @@ export default function DashboardPage() {
         <article className="analytics-card team-performance-card">
           <header className="analytics-card-header">
             <div>
-              <span className="analytics-icon analytics-icon-green">◎</span>
+              <span className="analytics-icon analytics-icon-green">
+                <Icon name="clock" />
+              </span>
               <div>
                 <h2>Atendimento da equipe</h2>
                 <p>Tempo médio de resposta humana</p>
@@ -502,7 +529,9 @@ export default function DashboardPage() {
         <article className="analytics-card operations-chart-card">
           <header className="analytics-card-header">
             <div>
-              <span className="analytics-icon analytics-icon-green">⌁</span>
+              <span className="analytics-icon analytics-icon-green">
+                <Icon name="activity" />
+              </span>
               <div>
                 <h2>Fluxo de mensagens</h2>
                 <p>Distribuição da fila de execução e entrega</p>
@@ -518,7 +547,9 @@ export default function DashboardPage() {
         <article className="analytics-card operational-summary-card">
           <header className="analytics-card-header">
             <div>
-              <span className="analytics-icon analytics-icon-red">⌘</span>
+              <span className="analytics-icon analytics-icon-red">
+                <Icon name="shield" />
+              </span>
               <div>
                 <h2>Saúde operacional</h2>
                 <p>Sinais críticos da automação</p>

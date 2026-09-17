@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
+import { Icon } from '../../../src/components/icons';
 import { api, apiBaseUrl, jsonBody } from '../../../src/lib/api';
 import {
   getAutomationStatus,
@@ -16,6 +17,10 @@ import {
   getMessageStatusLabel,
   getWhatsAppConsentSourceLabel,
 } from '../../../src/lib/display-labels';
+import {
+  latestLeadConversationId,
+  leadQueryParameter,
+} from '../../../src/lib/lead-links';
 import type {
   Conversation,
   PaginatedConversations,
@@ -48,6 +53,11 @@ export default function ConversationsPage() {
     null,
   );
   const messagesRef = useRef<HTMLDivElement>(null);
+  // Clique num lead (Clientes, Funil) chega como ?lead=<id> e abre a conversa
+  // dele. Enquanto essa conversa é procurada a lista não abre a primeira por
+  // conta própria, e depois não a troca mesmo que ela esteja em outra página.
+  const [leadResolved, setLeadResolved] = useState(false);
+  const leadConversationIdRef = useRef<string | null>(null);
 
   const loadList = useCallback(async () => {
     const query = new URLSearchParams({
@@ -94,13 +104,49 @@ export default function ConversationsPage() {
   }, []);
 
   useEffect(() => {
+    const leadId = new URLSearchParams(window.location.search).get(
+      leadQueryParameter,
+    );
+    if (!leadId) {
+      setLeadResolved(true);
+      return;
+    }
+    api<{ conversations?: { id: string }[] }>(
+      `/leads/${encodeURIComponent(leadId)}`,
+    )
+      .then(async (lead) => {
+        const conversationId = latestLeadConversationId(lead);
+        if (!conversationId) {
+          setError('Este cliente ainda não tem conversa pelo WhatsApp.');
+          return;
+        }
+        leadConversationIdRef.current = conversationId;
+        await openConversation(conversationId);
+      })
+      .catch((caught) =>
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'Falha ao abrir a conversa do cliente.',
+        ),
+      )
+      .finally(() => setLeadResolved(true));
+  }, [openConversation]);
+
+  useEffect(() => {
     loadList()
       .then((conversations) => {
+        if (!leadResolved) return;
+        const keepLeadConversation =
+          !!selected && selected.id === leadConversationIdRef.current;
         if (!conversations.length) {
-          setSelected(null);
+          if (!keepLeadConversation) setSelected(null);
         } else if (
           !selected ||
-          !conversations.some((conversation) => conversation.id === selected.id)
+          (!keepLeadConversation &&
+            !conversations.some(
+              (conversation) => conversation.id === selected.id,
+            ))
         ) {
           void openConversation(conversations[0]!.id);
         }
@@ -110,7 +156,7 @@ export default function ConversationsPage() {
           caught instanceof Error ? caught.message : 'Falha ao carregar.',
         ),
       );
-  }, [loadList, openConversation, selected]);
+  }, [leadResolved, loadList, openConversation, selected]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -270,7 +316,6 @@ export default function ConversationsPage() {
       <header className="page-header conversation-page-header">
         <div>
           <p className="eyebrow">Atendimento</p>
-          <h1>Conversas</h1>
           <p>Responda contatos e acompanhe a qualificação em tempo real.</p>
         </div>
         <div className="conversation-overview">
@@ -293,7 +338,9 @@ export default function ConversationsPage() {
               {unreadTotal > 0 && <span>{unreadTotal} novas</span>}
             </div>
             <label className="search-field">
-              <span aria-hidden="true">⌕</span>
+              <span>
+                <Icon name="search" size={16} />
+              </span>
               <input
                 aria-label="Buscar conversas"
                 onChange={(event) => {
@@ -318,7 +365,10 @@ export default function ConversationsPage() {
                     selected?.id === conversation.id ? ' selected' : ''
                   }${conversation.unreadCount ? ' unread' : ''}`}
                   key={conversation.id}
-                  onClick={() => void openConversation(conversation.id)}
+                  onClick={() => {
+                    leadConversationIdRef.current = null;
+                    void openConversation(conversation.id);
+                  }}
                 >
                   <span className="avatar conversation-avatar">
                     {contactName[0]?.toUpperCase()}
@@ -462,7 +512,7 @@ export default function ConversationsPage() {
                     onClick={() => void changeMessagePage(messagePage + 1)}
                     type="button"
                   >
-                    ← Mais antigas
+                    <Icon name="arrowLeft" size={14} /> Mais antigas
                   </button>
                   <span>
                     Página {selected.messagePagination?.page ?? 1} de{' '}
@@ -477,7 +527,7 @@ export default function ConversationsPage() {
                     onClick={() => void changeMessagePage(messagePage - 1)}
                     type="button"
                   >
-                    Mais recentes →
+                    Mais recentes <Icon name="arrowRight" size={14} />
                   </button>
                 </nav>
                 <div className="messages" ref={messagesRef}>
@@ -573,7 +623,13 @@ export default function ConversationsPage() {
                     disabled={sending || Boolean(selected.contact.optedOutAt)}
                     type="submit"
                   >
-                    {sending ? 'Enviando…' : 'Enviar ↗'}
+                    {sending ? (
+                      'Enviando…'
+                    ) : (
+                      <>
+                        Enviar <Icon name="send" size={15} />
+                      </>
+                    )}
                   </button>
                 </form>
               )}

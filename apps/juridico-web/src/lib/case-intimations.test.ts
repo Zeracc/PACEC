@@ -5,6 +5,7 @@ import {
   type CaseIntimation,
   intimationDecision,
   intimationQueryStatus,
+  intimationStage,
 } from './case-intimations';
 
 const item = (overrides: Partial<CaseIntimation>): CaseIntimation => ({
@@ -98,4 +99,27 @@ test('novo aviso só depois de falha, bloqueio ou cancelamento; incerto não rep
   expect(canNotify(item({ notice_status: 'BLOCKED' }))).toBe(true);
   expect(canNotify(item({ notice_status: 'UNKNOWN' }))).toBe(false);
   expect(canNotify(item({ notice_status: 'PENDING' }))).toBe(false);
+});
+
+test('situação no topo do cartão: decisão pendente, aviso e não comunicar', () => {
+  expect(intimationStage(item({}))).toEqual({
+    label: 'Aguardando sua decisão',
+    tone: 'warning',
+  });
+  expect(intimationStage(item({ pending: false })).label).toBe(
+    'Não comunicada ao cliente',
+  );
+  expect(
+    intimationStage(item({ pending: false, notice_status: 'DELIVERED' })),
+  ).toEqual({ label: 'Cliente avisado', tone: 'success' });
+  expect(
+    intimationStage(item({ pending: false, notice_status: 'PENDING' })).tone,
+  ).toBe('info');
+  expect(
+    intimationStage(item({ pending: false, notice_status: 'UNKNOWN' })).tone,
+  ).toBe('warning');
+  for (const status of ['FAILED', 'BLOCKED', 'CANCELED'])
+    expect(
+      intimationStage(item({ pending: false, notice_status: status })),
+    ).toEqual({ label: 'Aviso não entregue', tone: 'danger' });
 });
