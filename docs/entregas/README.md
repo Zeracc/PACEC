@@ -1,0 +1,64 @@
+# Registro de entregas do PACEC
+
+Índice dos documentos de entrega e do que já foi enviado ao repositório.
+Cada entrega tem um documento próprio com pedido, desenho, verificações
+executadas, o que **não** foi testado e como reverter. Antes de mexer em
+qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
+área (tabela 2.4).
+
+## Entregas
+
+| #                                                     | Assunto                                                  | Produto  | Estado                                                           |
+| ----------------------------------------------------- | -------------------------------------------------------- | -------- | ---------------------------------------------------------------- |
+| [001](001-juridico-runtime.md)                        | Runtime jurídico isolado: painel, API, worker e fila     | Jurídico | Em uso local; produção pendente de homologação                   |
+| [002](002-juridico-whatsapp.md)                       | Consulta processual pelo WhatsApp com vínculo autorizado | Jurídico | Em uso local                                                     |
+| [003](003-juridico-separacao-atendimento-whatsapp.md) | Separação Contábil/Jurídico e atendimento pelo painel    | Ambos    | Aplicada                                                         |
+| [004](004-juridico-catalogo-servicos.md)              | Catálogo de serviços e agendamento pelo WhatsApp         | Jurídico | Em uso local                                                     |
+| [005](005-juridico-intimacoes-djen.md)                | Intimações do DJEN por OAB (varredura e tela)            | Jurídico | Em uso local                                                     |
+| [006](006-juridico-intimacao-processo.md)             | Intimação ligada ao processo e aviso revisado ao cliente | Jurídico | Conferida ponta a ponta em 16/09/2026, com envio real autorizado |
+| [007](007-juridico-reprocessamento-painel.md)         | Reprocessar consulta e reenviar mensagem pelo painel     | Jurídico | Verificada por teste; sem uso no navegador com sessão            |
+
+## O que foi enviado em 16/09/2026
+
+Nenhum commit foi para `main`. Duas branches, para revisão separada:
+
+| Branch                             | Commit    | Conteúdo                                                                                   |
+| ---------------------------------- | --------- | ------------------------------------------------------------------------------------------ |
+| `feat/juridico-intimacao-processo` | `e6330ad` | Entregas 006 e 007 (mexem nos mesmos arquivos de fila, mensagens, painel e documentação)   |
+| `feat/juridico-funil-quadro`       | `49f2fca` | Quadro do funil: filtro por escopo, ocultar etapas, visão guardada no navegador e arrastar |
+
+O quadro do funil estava pendente na árvore de trabalho desde 15/09/2026 e
+foi commitado separado por não ter relação com as entregas 006/007.
+
+### Verificação antes do envio
+
+| Comando                         | Resultado                                             |
+| ------------------------------- | ----------------------------------------------------- |
+| `bun run lint`                  | 21/21                                                 |
+| `bun run typecheck`             | 21/21                                                 |
+| `bun run test:juridico`         | 122 testes + 5 da API, 0 falhas                       |
+| `bun run build`                 | 21/21                                                 |
+| `bun run juridico:concorrencia` | 18 verificações em PostgreSQL real, banco descartável |
+
+`bun run format:check` do repositório inteiro continua falhando por causa do
+`core.autocrlf=true` no Windows (registrado desde a entrega 005); os arquivos
+alterados passam pelo Prettier.
+
+## Pendente depois deste envio
+
+1. **Aplicar a migration 010** no banco jurídico (`bun run juridico:migrate`,
+   com backup antes) e **reiniciar `bun run dev:juridico`** — a API não
+   recarrega `packages/*`, então as rotas novas só existem depois do
+   reinício.
+2. **Template `UTILITY` aprovado** na conexão ativa: `metaJudicialTemplateName`
+   está vazio, então aviso fora da janela de 24 horas fica `BLOCKED`. O
+   caminho do template segue sem teste.
+3. **Limpeza do ensaio**: `bun run juridico:ensaio limpar` remove a
+   publicação sintética e os alertas dela. O processo
+   `5003448-38.2023.8.13.0005` continua com o advogado responsável definido
+   no ensaio.
+4. **Reprocessamento no navegador com sessão** e **reenvio com envio real**
+   não foram exercitados.
+5. **CAPTCHA do eproc** e coleta simultânea de vários processos seguem sem
+   homologação; o CAPTCHA será tratado em outro repositório, por decisão do
+   responsável.
