@@ -364,8 +364,12 @@ a cada mudança.
 - Trabalhe em branch a partir de `main`. Conventional Commits
   (`tipo(escopo): descrição`), validados por `commitlint`.
 - Commits pequenos e coesos. Não use `--amend` em commit já enviado.
-- **Commit e push somente quando o responsável pedir**, e somente após a
-  validação da seção 8 passar.
+- **Toda entrega termina com commit, push e merge em `main`** (decisão do
+  responsável, 16/09/2026), somente após a validação da seção 8 passar e a
+  validação do responsável. Sem `gh` na máquina, o merge é local
+  (`git merge --no-ff`) e enviado com `git push`, passando pelo hook
+  `pre-push`. Fora de uma entrega, commit e push somente quando o responsável
+  pedir.
 - A mensagem do commit descreve o que realmente mudou. Não use "fix" para algo
   que não foi comprovado como correção.
 - Nunca versionar `.env`, `.env.*` (exceto exemplos), tokens, dumps ou dados
