@@ -89,7 +89,8 @@ há tabela de alerta nova; `case_alerts` (alertas manuais) não mudou.
 5. Um aviso vivo por intimação e contato (índice único). Novo aviso só depois
    de `FAILED`, `BLOCKED` ou `CANCELED`; `UNKNOWN` nunca é repetido.
    Aviso `BLOCKED` também pode ser reenviado depois de cadastrar o template,
-   em Processos → Respostas pelo WhatsApp, enquanto não houver outro aviso
+   aprovando um aviso novo na própria intimação (a seção Processos → Respostas
+   pelo WhatsApp saiu na entrega 010), enquanto não houver outro aviso
    vivo para a mesma intimação (entrega 007).
 
 **Pendente de conferência:** o template configurado precisa aceitar o aviso

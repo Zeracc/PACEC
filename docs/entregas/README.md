@@ -19,6 +19,7 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [007](007-juridico-reprocessamento-painel.md)         | Reprocessar consulta e reenviar mensagem pelo painel     | Jurídico | Verificada por teste; sem uso no navegador com sessão            |
 | [008](008-juridico-equipe-advogados.md)               | Advogados e OABs na Equipe, processos citados por OAB    | Jurídico | Validada pelo responsável no painel em 16/09/2026                |
 | [009](009-juridico-remover-acompanhamentos.md)        | Remoção de Acompanhamentos (follow-ups) do Jurídico      | Jurídico | Verificada por teste e subida; aguarda validação no painel       |
+| [010](010-juridico-cliente-sem-whatsapp.md)           | Cliente sem WhatsApp (CPF/RG) e tela do processo limpa   | Jurídico | Verificada por teste e subida real; aguarda validação no painel  |
 
 ## O que foi enviado em 16/09/2026
 
@@ -85,3 +86,18 @@ responsável de que toda entrega termina com commit, push e merge (guardrails,
 seção 10). Como a branch saiu de `feat/juridico-intimacao-processo`, o merge
 também levou a `main` as entregas 006 e 007 e o quadro do funil (`fd18c1a`,
 mesmo conteúdo de `feat/juridico-funil-quadro`).
+
+## Entregas 009 e 010 integradas em 17/09/2026
+
+| Branch                                  | Commit    | Conteúdo                                                                      |
+| --------------------------------------- | --------- | ----------------------------------------------------------------------------- |
+| `feat/juridico-remover-acompanhamentos` | `bb6e3b3` | Entrega 009: tela Acompanhamentos e rotas de follow-up saem do Jurídico       |
+| `feat/juridico-cliente-sem-whatsapp`    | `14dfd7d` | Entrega 010: cliente sem WhatsApp por CPF/RG, contatos, consultas e intimação |
+
+Feitas em paralelo por duas sessões, a partir de `main` (`65e95d1`), sem
+arquivo de código em comum. Merge `--no-ff` das duas em `main`, a pedido do
+responsável; o único conflito foi uma linha em cada tabela deste README e da
+tabela 2.4 do `guardrails.md`, resolvido mantendo as duas. A validação
+completa (`bun run check`) rodou sobre o resultado integrado. A migration 011
+da entrega 010 já está aplicada no banco jurídico local. A validação das telas
+no painel pelo responsável segue pendente nas duas entregas.

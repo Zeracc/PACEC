@@ -322,6 +322,13 @@ export class JudicialMessagingStore {
       );
       if (!current.rowCount) return { updated: false };
       const previous: string = current.rows[0].status;
+      if (status === 'FAILED' && previous !== 'FAILED')
+        await this.alertUndelivered(
+          db,
+          organizationId,
+          current.rows[0].id,
+          status,
+        );
       if (
         status !== 'FAILED' &&
         previous in ranks &&
@@ -569,6 +576,79 @@ export class JudicialMessagingStore {
       startsAt: input.startsAt,
       timezone: office.timezone,
     });
+  }
+
+  /**
+   * Mensagem que não chegou ao cliente vira alerta com link para o processo,
+   * onde o advogado decide o contato manual (entrega 010). Vai para quem
+   * aprovou o aviso e para o responsável pelo processo; sem nenhum dos dois,
+   * para a equipe. Template ausente continua avisando todos: é configuração
+   * da conexão. Sem processo ligado (resposta de menu), só o template avisa.
+   */
+  private async alertUndelivered(
+    db: pg.PoolClient,
+    org: string,
+    deliveryId: string,
+    status: string,
+  ) {
+    const found = await db.query<{
+      case_id: string | null;
+      process_number: string | null;
+      approved_by: string | null;
+      assigned_lawyer_id: string | null;
+    }>(
+      `SELECT k.id AS case_id, k.process_number, d.approved_by, k.assigned_lawyer_id
+       FROM judicial.deliveries d
+       LEFT JOIN judicial.grants g ON g.id=d.grant_id AND g.organization_id=d.organization_id
+       LEFT JOIN judicial.cases k ON k.organization_id=d.organization_id
+         AND k.id=COALESCE(d.case_id, g.case_id)
+       WHERE d.organization_id=$1 AND d.id=$2`,
+      [org, deliveryId],
+    );
+    const row = found.rows[0];
+    const caseId = row?.case_id ?? null;
+    const entity = caseId
+      ? { entityType: 'JUDICIAL_CASE', entityId: caseId }
+      : { entityType: 'JUDICIAL_DELIVERY', entityId: deliveryId };
+    if (status === 'BLOCKED') {
+      await this.notifyTeam(db, org, {
+        type: 'JUDICIAL_WHATSAPP_TEMPLATE_REQUIRED',
+        ...entity,
+        title: caseId
+          ? `Mensagem ao cliente do processo ${row!.process_number} bloqueada: o WhatsApp exige template Meta aprovado`
+          : 'Resposta jurídica exige template Meta aprovado',
+      });
+      return;
+    }
+    if (!caseId) return;
+    const title =
+      status === 'FAILED'
+        ? `O WhatsApp não entregou a mensagem ao cliente do processo ${row!.process_number}. Faça o contato manualmente.`
+        : `Envio incerto ao cliente do processo ${row!.process_number}. Confira no WhatsApp e, se preciso, faça o contato manualmente.`;
+    const recipients = await db.query<{ id: string }>(
+      `SELECT id FROM "User"
+       WHERE "organizationId"=$1 AND "isActive"=true AND id=ANY($2::uuid[])`,
+      [
+        org,
+        [row!.approved_by, row!.assigned_lawyer_id].filter((id): id is string =>
+          Boolean(id),
+        ),
+      ],
+    );
+    if (!recipients.rowCount) {
+      await this.notifyTeam(db, org, {
+        type: 'JUDICIAL_DELIVERY_NOT_DELIVERED',
+        ...entity,
+        title,
+      });
+      return;
+    }
+    for (const user of recipients.rows)
+      await db.query(
+        `INSERT INTO "Notification"(id,"organizationId","userId",type,"entityType","entityId",title,"createdAt")
+         VALUES($1,$2,$3,'JUDICIAL_DELIVERY_NOT_DELIVERED',$4,$5,$6,now())`,
+        [randomUUID(), org, user.id, entity.entityType, entity.entityId, title],
+      );
   }
 
   private async notifyTeam(
@@ -962,19 +1042,8 @@ export class JudicialMessagingStore {
         providerMessageId: providerId,
         failureCode: providerId ? null : (failureCode ?? status),
       });
-      if (status === 'BLOCKED') {
-        const users = await db.query(
-          'SELECT id FROM "User" WHERE "organizationId"=$1 AND "isActive"=true',
-          [org],
-        );
-        for (const user of users.rows)
-          await db.query(
-            `INSERT INTO "Notification"(id,"organizationId","userId",type,"entityType","entityId",title,"createdAt")
-             VALUES($1,$2,$3,'JUDICIAL_WHATSAPP_TEMPLATE_REQUIRED','JUDICIAL_DELIVERY',$4,
-                    'Resposta jurídica exige template Meta aprovado',now())`,
-            [randomUUID(), org, user.id, delivery.id],
-          );
-      }
+      if (status !== 'ACCEPTED')
+        await this.alertUndelivered(db, org, delivery.id, status);
       await db.query(
         'INSERT INTO judicial.audit(id,organization_id,actor_id,action,entity_id) VALUES($1,$2,NULL,$3,$4)',
         [randomUUID(), org, `WHATSAPP_${status}`, delivery.id],
