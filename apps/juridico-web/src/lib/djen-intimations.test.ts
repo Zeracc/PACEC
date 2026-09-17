@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import {
+  candidateSummary,
   communicationTags,
   communicationText,
   communicationViews,
@@ -8,7 +9,10 @@ import {
   type DjenCandidate,
   type DjenCommunication,
   type DjenLawyer,
+  type DjenLawyerProcess,
+  formatCnj,
   hasPriorCommunications,
+  processRegistration,
   sweepStatus,
 } from './djen-intimations';
 
@@ -71,6 +75,29 @@ test('djen tela: descoberta só pré-marca o número informado', () => {
     },
   ];
   expect([...defaultSelection(candidates)]).toEqual(['123456/MG']);
+  // Cadastro de advogado: uma linha curta por registro, e nome diferente
+  // aparece como aviso.
+  expect(candidates.map(candidateSummary)).toEqual([
+    {
+      key: '123456/MG',
+      name: 'A',
+      detail: 'Número informado · 10 publicações no último ano',
+      warning: false,
+    },
+    {
+      key: '123456N/MG',
+      name: 'A',
+      detail: 'Mesmo nome, com sufixo N · 3 publicações no último ano',
+      warning: false,
+    },
+    {
+      key: '123456A/MG',
+      name: 'B',
+      detail:
+        'Nome diferente — pode ser outra pessoa · 1 publicação no último ano',
+      warning: true,
+    },
+  ]);
 });
 
 test('djen tela: situação da consulta distingue sem OAB, aguardando, falha e sucesso', () => {
@@ -146,4 +173,38 @@ test('djen tela: visões com rótulo claro e total de novas por advogado', () =>
   });
   expect(hasPriorCommunications([consultada, outro], '')).toBe(true);
   expect(hasPriorCommunications([consultada, outro], 'o')).toBe(false);
+});
+
+test('djen equipe: processo citado vira link, atalho de cadastro só no TJMG', () => {
+  const base: DjenLawyerProcess = {
+    digits: '50034483820238130005',
+    process_number: '50034483820238130005',
+    tribunals: ['TJMG'],
+    communications: 2,
+    pending: 1,
+    last_available_on: '2026-09-12',
+    case_id: null,
+    case_title: null,
+    client_names: null,
+  };
+  expect(formatCnj(base)).toBe('5003448-38.2023.8.13.0005');
+  // Número fora do padrão de 20 dígitos fica como o tribunal mandou.
+  expect(formatCnj({ digits: '123', process_number: '123/2026' })).toBe(
+    '123/2026',
+  );
+  expect(processRegistration({ ...base, case_id: 'caso' })).toEqual({
+    kind: 'registered',
+    href: '/processes/caso',
+  });
+  expect(processRegistration(base)).toEqual({
+    kind: 'available',
+    href: '/processes?numero=5003448-38.2023.8.13.0005',
+  });
+  // TJSP e TRF: a consulta automática não atende, então não há atalho.
+  expect(
+    processRegistration({ ...base, digits: '12345678920258260100' }),
+  ).toEqual({ kind: 'unsupported' });
+  expect(
+    processRegistration({ ...base, digits: '12345678920254010000' }),
+  ).toEqual({ kind: 'unsupported' });
 });

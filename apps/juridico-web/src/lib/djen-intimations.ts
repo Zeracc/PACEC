@@ -63,20 +63,52 @@ export type DjenCommunication = {
   client_names: string | null;
 };
 
+/** Processo citado nas comunicações de um advogado (tela Equipe). */
+export type DjenLawyerProcess = {
+  digits: string;
+  process_number: string;
+  tribunals: string[];
+  communications: number;
+  pending: number;
+  last_available_on: string;
+  case_id: string | null;
+  case_title: string | null;
+  client_names: string | null;
+};
+
+/** Alguns tribunais mandam o número sem máscara; 20 dígitos viram o formato CNJ. */
+export function formatCnj(process: { digits: string; process_number: string }) {
+  const d = process.digits;
+  if (d.length !== 20) return process.process_number;
+  return `${d.slice(0, 7)}-${d.slice(7, 9)}.${d.slice(9, 13)}.${d.slice(13, 14)}.${d.slice(14, 16)}.${d.slice(16)}`;
+}
+
+/**
+ * O que a equipe pode fazer com o processo citado. O cadastro é sempre em
+ * Processos, com cliente e WhatsApp autorizados, e a consulta automática só
+ * atende o TJMG (segmento 8, tribunal 13), a mesma regra da API.
+ */
+export function processRegistration(
+  process: DjenLawyerProcess,
+):
+  | { kind: 'registered'; href: string }
+  | { kind: 'available'; href: string }
+  | { kind: 'unsupported' } {
+  if (process.case_id)
+    return { kind: 'registered', href: `/processes/${process.case_id}` };
+  if (process.digits.length === 20 && process.digits.slice(13, 16) === '813')
+    return {
+      kind: 'available',
+      href: `/processes?numero=${encodeURIComponent(formatCnj(process))}`,
+    };
+  return { kind: 'unsupported' };
+}
+
 export const formatOab = (oab: {
   number: string;
   suffix: string;
   uf: string;
 }) => `${oab.number}${oab.suffix}/${oab.uf}`;
-
-export const confidenceLabels: Record<
-  DjenCandidate['confianca'],
-  { label: string; tone: StatusTone }
-> = {
-  exata: { label: 'Número informado', tone: 'success' },
-  provavel: { label: 'Provável — mesmo nome', tone: 'info' },
-  verificar: { label: 'Conferir — nome diferente', tone: 'warning' },
-};
 
 /**
  * Só o número informado vem marcado. Variante com sufixo pode ser outra
@@ -92,6 +124,29 @@ export const defaultSelection = (candidates: DjenCandidate[]) =>
 
 export const candidateKey = (candidate: DjenCandidate) =>
   `${candidate.oab.numero}${candidate.oab.sufixo}/${candidate.oab.uf}`;
+
+/**
+ * Uma linha por registro encontrado no cadastro de advogado: registro, nome
+ * no DJEN e por que ele apareceu. Nome diferente vira aviso, porque pode ser
+ * outra pessoa e traria as intimações dela.
+ */
+export function candidateSummary(candidate: DjenCandidate) {
+  const publications = `${candidate.comunicacoes} ${candidate.comunicacoes === 1 ? 'publicação' : 'publicações'} no último ano`;
+  const reason =
+    candidate.confianca === 'exata'
+      ? 'Número informado'
+      : candidate.confianca === 'provavel'
+        ? candidate.oab.sufixo
+          ? `Mesmo nome, com sufixo ${candidate.oab.sufixo}`
+          : 'Mesmo nome'
+        : 'Nome diferente — pode ser outra pessoa';
+  return {
+    key: candidateKey(candidate),
+    name: candidate.nomes.join(' / ') || 'Nome não informado no DJEN',
+    detail: `${reason} · ${publications}`,
+    warning: candidate.confianca === 'verificar',
+  };
+}
 
 const errorLabels: Record<string, string> = {
   DJEN_INDISPONIVEL: 'DJEN indisponível',

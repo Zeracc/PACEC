@@ -435,6 +435,46 @@ export class JudicialDjenStore {
   }
 
   /**
+   * Processos citados nas comunicações do advogado (inclusive as anteriores
+   * ao vínculo e as de OAB já desvinculada), agrupados pelos dígitos do número
+   * CNJ, com o processo do escritório quando já cadastrado. Só lê: cadastrar
+   * o processo continua exigindo cliente e vínculo aprovados.
+   */
+  async listLawyerProcesses(org: string, userId: string) {
+    return (
+      await this.store.pool.query(
+        `WITH p AS (
+           SELECT regexp_replace(c.process_number,'\\D','','g') AS digits,
+             (array_agg(c.process_number ORDER BY c.available_on DESC, c.djen_id DESC))[1] AS process_number,
+             array_agg(DISTINCT c.tribunal) AS tribunals,
+             count(*)::int AS communications,
+             (count(*) FILTER (WHERE c.baseline=false AND c.acknowledged_at IS NULL))::int AS pending,
+             max(c.available_on)::text AS last_available_on
+           FROM judicial.djen_communications c
+           WHERE c.organization_id=$1 AND c.user_id=$2
+             AND regexp_replace(c.process_number,'\\D','','g')<>''
+           GROUP BY 1
+         )
+         SELECT p.*, k.id AS case_id, k.title AS case_title, k.client_names
+         FROM p
+         LEFT JOIN LATERAL (
+           SELECT k.id, k.title,
+             (SELECT string_agg(DISTINCT ct.name, ', ' ORDER BY ct.name)
+              FROM judicial.grants g JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id
+              WHERE g.case_id=k.id AND g.organization_id=k.organization_id AND g.revoked_at IS NULL) AS client_names
+           FROM judicial.cases k
+           WHERE k.organization_id=$1
+             AND regexp_replace(k.process_number,'\\D','','g')=p.digits
+           LIMIT 1
+         ) k ON true
+         ORDER BY p.last_available_on DESC, p.digits
+         LIMIT 500`,
+        [org, userId],
+      )
+    ).rows;
+  }
+
+  /**
    * `onlyForUserId` restringe a ciência às comunicações do próprio advogado
    * (usuário sem papel de gestão).
    */
