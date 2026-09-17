@@ -44,6 +44,8 @@
     "juridico:db:status": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run --filter @pacec/database migrate:status",
     "juridico:db:deploy": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run --filter @pacec/database migrate:deploy",
     "juridico:migrate": "bun --env-file=.env.juridico packages/judicial-store/src/migrate.ts",
+    "juridico:ensaio": "bun --env-file=.env.juridico packages/judicial-store/src/ensaio-intimacao.ts",
+    "juridico:concorrencia": "bun --env-file=.env.juridico packages/judicial-store/src/teste-concorrencia.ts",
     "juridico:bootstrap": "bun --env-file=.env.juridico apps/juridico-api/src/bootstrap-office.ts",
     "test:juridico": "bun test packages/judicial/src packages/judicial-store/src packages/judicial-whatsapp/src packages/auth/src/auth.test.ts apps/juridico-worker/src apps/juridico-web/src/lib packages/djen-collector/src && bun run --filter @pacec/juridico-api test"
   },

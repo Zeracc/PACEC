@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./djen": "./src/djen.ts"
+    "./djen": "./src/djen.ts",
+    "./case-updates": "./src/case-updates.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

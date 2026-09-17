@@ -169,6 +169,7 @@ function parseJudicialSelection(id: string) {
     return { kind: 'query', number: undefined } as const;
   if (id === 'judicial:team') return { kind: 'team' } as const;
   if (id === 'judicial:schedule') return { kind: 'schedule' } as const;
+  if (id === 'judicial:update') return { kind: 'update' } as const;
   const service = new RegExp(`^judicial:service:(${uuid})$`).exec(id);
   if (service) return { kind: 'service', serviceId: service[1]! } as const;
   const slot = new RegExp(`^judicial:slot:(${uuid}):(\\d{10,})$`).exec(id);
@@ -208,6 +209,9 @@ export function parseJudicialCommand(
     return { kind: 'team' } as const;
   if (/^AGENDAR( CONSULTORIA)?$/.test(value))
     return { kind: 'schedule' } as const;
+  // Resposta ao aviso de atualização de processo aprovado pelo escritório.
+  if (/^VER( ATUALIZA[CÇ][AÃ]O)?$/.test(value))
+    return { kind: 'update' } as const;
   const match =
     /^(?:CONSULTAR|CONSULTA)(?:\s+(\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}))?$/.exec(
       value,

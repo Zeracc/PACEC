@@ -32,9 +32,11 @@ import {
   configureJudicialDatabase,
   JudicialStore,
 } from '@pacec/judicial-store';
+import { JudicialCaseUpdateStore } from '@pacec/judicial-store/case-updates';
 import { JudicialDjenStore } from '@pacec/judicial-store/djen';
 
 import { JudicialController, StatusController } from './judicial.controller.js';
+import { JudicialCaseIntimationsController } from './judicial-case-intimations.controller.js';
 import { JudicialDjenController } from './judicial-djen.controller.js';
 import { JudicialServicesController } from './judicial-services.controller.js';
 import {
@@ -62,6 +64,7 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
     UsersController,
     JudicialController,
     JudicialDjenController,
+    JudicialCaseIntimationsController,
     JudicialServicesController,
     StatusController,
     JudicialWhatsAppController,
@@ -88,6 +91,11 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
     {
       provide: JudicialDjenStore,
       useFactory: (store: JudicialStore) => new JudicialDjenStore(store),
+      inject: [JudicialStore],
+    },
+    {
+      provide: JudicialCaseUpdateStore,
+      useFactory: (store: JudicialStore) => new JudicialCaseUpdateStore(store),
       inject: [JudicialStore],
     },
     // Um cliente por processo: o limitador de taxa do DJEN (20 requisições por

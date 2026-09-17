@@ -82,6 +82,42 @@ export class JudicialController {
     );
   }
 
+  @Post('deliveries/:id/retry')
+  @ApiOperation({
+    summary:
+      'Devolve à fila uma mensagem bloqueada, com falha ou com envio incerto',
+  })
+  @ApiBody({
+    required: false,
+    schema: {
+      type: 'object',
+      properties: {
+        confirmUncertain: {
+          type: 'boolean',
+          description:
+            'Obrigatório para envio incerto: confirma que o reenvio pode duplicar a mensagem.',
+        },
+      },
+    },
+  })
+  retryDelivery(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    writer(user);
+    const input = parse(
+      z.object({ confirmUncertain: z.boolean().optional() }).strict(),
+      body ?? {},
+    );
+    return new JudicialMessagingStore(this.store).retryDelivery(
+      user.organizationId,
+      user.id,
+      id,
+      input,
+    );
+  }
+
   @Get('contacts')
   @ApiOperation({ summary: 'Lista contatos do escritório para vinculação' })
   contacts(@CurrentUser() user: AuthenticatedUser) {
@@ -366,6 +402,17 @@ export class JudicialController {
       input.grantId,
       input.requestKey,
     );
+  }
+  @Post('queries/:id/retry')
+  @ApiOperation({
+    summary: 'Reprocessa uma consulta que falhou, sem criar outra solicitação',
+  })
+  retryQuery(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    writer(user);
+    return this.store.retryQuery(user.organizationId, user.id, id);
   }
   @Get('cases/:id/queries')
   @ApiOperation({ summary: 'Lista execução e falhas das consultas' })

@@ -5,7 +5,14 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../../src/components/app-shell';
-import { api } from '../../../../src/lib/api';
+import { api, ApiError } from '../../../../src/lib/api';
+import {
+  canNotify,
+  type CaseIntimation,
+  intimationDecision,
+  intimationQueryStatus,
+} from '../../../../src/lib/case-intimations';
+import { communicationText } from '../../../../src/lib/djen-intimations';
 
 type Case = {
   id: string;
@@ -79,7 +86,8 @@ const queryStatusTagClass: Record<string, string> = {
 export default function ProcessDetailPage() {
   const params = useParams<{ id: string }>();
   const caseId = params.id;
-  useCurrentUser();
+  const user = useCurrentUser();
+  const [intimations, setIntimations] = useState<CaseIntimation[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -103,7 +111,7 @@ export default function ProcessDetailPage() {
   const [replacingGrantId, setReplacingGrantId] = useState<string | null>(null);
 
   async function load() {
-    const [cases, people, g, q, l, users, a] = await Promise.all([
+    const [cases, people, g, q, l, users, a, i] = await Promise.all([
       api<Case[]>('/judicial/cases'),
       api<Contact[]>('/judicial/contacts'),
       api<Grant[]>(`/judicial/cases/${caseId}/grants`),
@@ -111,7 +119,9 @@ export default function ProcessDetailPage() {
       api<Latest>(`/judicial/cases/${caseId}/latest`),
       api<Lawyer[]>('/users').catch(() => []),
       api<Alert[]>(`/judicial/cases/${caseId}/alerts`),
+      api<CaseIntimation[]>(`/judicial/cases/${caseId}/intimations`),
     ]);
+    setIntimations(i);
     setCaseInfo(cases.find((c) => c.id === caseId) ?? null);
     setContacts(people);
     setGrants(g);
@@ -189,6 +199,38 @@ export default function ProcessDetailPage() {
         <p role="status" className="section-gap">
           {notice}
         </p>
+      )}
+      {!!intimations.length && (
+        <section className="panel section-gap">
+          <div className="panel-heading">
+            <div>
+              <h2>Intimações do DJEN</h2>
+              <p className="muted">
+                Publicações recebidas pelas OABs do escritório para este
+                processo. O cliente só recebe algo depois da sua aprovação: um
+                aviso curto pedindo que responda VER e, com a resposta, o resumo
+                revisado. O sistema não calcula prazo.
+              </p>
+            </div>
+          </div>
+          {intimations.map((item) => (
+            <IntimationCard
+              activeGrants={activeGrants}
+              caseId={caseId}
+              busy={busy}
+              canDecide={user.role !== 'VIEWER'}
+              item={item}
+              key={item.djen_id}
+              onDecided={(message) =>
+                void action(async () => {
+                  await load();
+                  setNotice(message);
+                })
+              }
+              run={action}
+            />
+          ))}
+        </section>
       )}
       <section className="panel section-gap">
         <div className="panel-heading">
@@ -344,17 +386,25 @@ export default function ProcessDetailPage() {
                         disabled={busy}
                         onClick={() =>
                           void action(async () => {
-                            await api('/judicial/queries', {
-                              method: 'POST',
-                              body: JSON.stringify({
-                                grantId: g.id,
-                                requestKey: crypto.randomUUID(),
-                              }),
-                            });
+                            let message =
+                              'Consulta solicitada. Atualize os resultados após a execução do worker.';
+                            try {
+                              await api('/judicial/queries', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                  grantId: g.id,
+                                  requestKey: crypto.randomUUID(),
+                                }),
+                              });
+                            } catch (e) {
+                              // Pedir de novo enquanto a consulta anterior
+                              // roda não é falha: a fila já tem o pedido.
+                              if (!(e instanceof ApiError && e.status === 409))
+                                throw e;
+                              message = e.message;
+                            }
                             await load();
-                            setNotice(
-                              'Consulta solicitada. Atualize os resultados após a execução do worker.',
-                            );
+                            setNotice(message);
                           })
                         }
                       >
@@ -573,6 +623,27 @@ export default function ProcessDetailPage() {
                       <span className="muted">{q.error_code}</span>
                     )}
                   </div>
+                  {q.status === 'FAILED' && (
+                    <div className="inline-actions">
+                      <button
+                        className="secondary-button"
+                        disabled={busy}
+                        onClick={() =>
+                          void action(async () => {
+                            await api(`/judicial/queries/${q.id}/retry`, {
+                              method: 'POST',
+                            });
+                            await load();
+                            setNotice(
+                              'Consulta devolvida à fila. Atualize os resultados após a execução do worker.',
+                            );
+                          })
+                        }
+                      >
+                        Tentar novamente
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -629,5 +700,191 @@ export default function ProcessDetailPage() {
         </section>
       )}
     </main>
+  );
+}
+
+function IntimationCard({
+  caseId,
+  item,
+  activeGrants,
+  busy,
+  canDecide,
+  run,
+  onDecided,
+}: {
+  caseId: string;
+  item: CaseIntimation;
+  activeGrants: Grant[];
+  busy: boolean;
+  canDecide: boolean;
+  run: (fn: () => Promise<void>) => Promise<void>;
+  onDecided: (message: string) => void;
+}) {
+  const [summary, setSummary] = useState(item.draft);
+  const [grantId, setGrantId] = useState(activeGrants[0]?.id ?? '');
+  const query = intimationQueryStatus(item);
+  const decision = intimationDecision(item);
+  const path = `/judicial/cases/${caseId}/intimations/${item.djen_id}`;
+  return (
+    <div className="judicial-info-card section-gap">
+      <strong>{item.headline}</strong>
+      <p>
+        Processo: {item.process_number}
+        <br />
+        Movimento: {item.movement} · disponibilizada em{' '}
+        {new Date(`${item.available_on}T12:00:00`).toLocaleDateString('pt-BR')}{' '}
+        · {item.tribunal} — {item.court_unit}
+        <br />
+        {item.pending ? `Ação: ${item.action}` : null}
+      </p>
+      <div className="inline-actions">
+        {!item.active && (
+          <span className="status-tag status-danger">
+            <i />
+            Cancelada no tribunal
+          </span>
+        )}
+        {!item.matched && (
+          <span className="status-tag status-warning">
+            <i />
+            OAB do escritório fora da lista de advogados — conferir destinatário
+          </span>
+        )}
+        <span className={`status-tag status-${query.tone}`}>
+          <i />
+          {query.label}
+        </span>
+        {decision && (
+          <span className={`status-tag status-${decision.tone}`}>
+            <i />
+            {decision.label}
+          </span>
+        )}
+      </div>
+      {query.detail && <p className="muted">{query.detail}</p>}
+      {!!item.added_movements?.length && !item.query_baseline && (
+        <ul>
+          {item.added_movements.map((movement, index) => (
+            <li key={index}>
+              {movement.occurredAt}: {movement.description}
+            </li>
+          ))}
+        </ul>
+      )}
+      <details>
+        <summary>
+          Inteiro teor ({item.communication_type}) · recebida por{' '}
+          {item.lawyer_names}
+        </summary>
+        <p style={{ whiteSpace: 'pre-wrap' }}>
+          {communicationText(item.content)}
+        </p>
+        {item.link && (
+          <a
+            className="secondary-button"
+            href={item.link}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Abrir no tribunal
+          </a>
+        )}
+      </details>
+      {item.notice_summary && (
+        <p className="muted">
+          Resumo aprovado por {item.notice_approved_by_name ?? '—'} para{' '}
+          {item.notice_contact_name ?? '—'}: {item.notice_summary}
+        </p>
+      )}
+      {canDecide && canNotify(item) && (
+        <form
+          className="section-gap"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            void run(async () => {
+              await api(`${path}/notice`, {
+                method: 'POST',
+                body: JSON.stringify({
+                  grantId,
+                  summary,
+                  recipientConfirmed: f.get('recipientConfirmed') === 'on',
+                }),
+              });
+              onDecided(
+                'Aviso aprovado. O cliente recebe o aviso curto e, ao responder VER, o resumo revisado.',
+              );
+            });
+          }}
+        >
+          {!activeGrants.length ? (
+            <p className="muted">
+              Sem contato autorizado neste processo — não há a quem comunicar.
+            </p>
+          ) : (
+            <>
+              <label>
+                Contato autorizado
+                <select
+                  onChange={(e) => setGrantId(e.target.value)}
+                  required
+                  value={grantId}
+                >
+                  {activeGrants.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name} · {g.verified_phone}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Resumo para o cliente (revise antes de aprovar)
+                <textarea
+                  maxLength={1000}
+                  onChange={(e) => setSummary(e.target.value)}
+                  required
+                  rows={4}
+                  value={summary}
+                />
+              </label>
+              {!item.matched && (
+                <label className="check">
+                  <input name="recipientConfirmed" required type="checkbox" />{' '}
+                  Conferi que esta comunicação é deste processo e se dirige ao
+                  escritório.
+                </label>
+              )}
+            </>
+          )}
+          <div className="inline-actions">
+            {!!activeGrants.length && (
+              <button className="primary-button" disabled={busy}>
+                Aprovar e enviar aviso
+              </button>
+            )}
+            {item.pending && (
+              <button
+                className="secondary-button"
+                disabled={busy}
+                onClick={() => {
+                  void run(async () => {
+                    await api(`${path}/dismiss`, {
+                      method: 'POST',
+                      body: '{}',
+                    });
+                    onDecided(
+                      'Registrado: esta intimação não será comunicada ao cliente.',
+                    );
+                  });
+                }}
+                type="button"
+              >
+                Não comunicar
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
