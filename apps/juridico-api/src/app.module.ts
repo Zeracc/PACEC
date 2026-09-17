@@ -18,8 +18,6 @@ import {
   CrmSettingsService,
   DashboardController,
   DashboardService,
-  FollowUpsController,
-  FollowUpsService,
   LeadsController,
   LeadsService,
   NotificationsController,
@@ -45,12 +43,13 @@ import {
 } from './whatsapp.controller.js';
 import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controller.js';
 
-// The generic CRM (leads, conversations, agenda, funnel, follow-ups, alerts,
-// team and org settings) is shared with the accounting product via
-// @pacec/crm, the same way authentication is shared via @pacec/auth — see
+// The generic CRM (leads, conversations, agenda, funnel, alerts, team and org
+// settings) is shared with the accounting product via @pacec/crm, the same way
+// authentication is shared via @pacec/auth — see
 // docs/architecture/juridico.md. "Processos" and the service catalog stay
 // product-specific: judicial case tracking here, business-process/service
 // delivery in apps/api. Neither product imports the other's app internals.
+// Follow-ups stay out: the judicial worker never runs them (entrega 009).
 @Module({
   controllers: [
     AuthController,
@@ -58,7 +57,6 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
     ConversationsController,
     CrmSettingsController,
     DashboardController,
-    FollowUpsController,
     LeadsController,
     NotificationsController,
     UsersController,
@@ -80,7 +78,6 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
     ConversationsService,
     CrmSettingsService,
     DashboardService,
-    FollowUpsService,
     LeadsService,
     NotificationsService,
     UsersService,

@@ -12,7 +12,6 @@ type Summary = {
   qualifiedLeads: number;
   awaitingHuman: number;
   awaitingReturn: number;
-  overdueFollowUps: number;
   unansweredConversations: number;
   wonLeads: number;
   lostLeads: number;
@@ -43,10 +42,7 @@ type ResponseTime = {
 type OperationalMetrics = {
   webhooks: Record<string, number>;
   outbox: Record<string, { count: number; attempts: number }>;
-  followUps: Record<string, number>;
   scheduledAppointments: number;
-  failedFollowUps: number;
-  overdueJobs: number;
   waitingHuman: number;
   averageWebhookProcessingMs: number | null;
   collectedAt: string;
@@ -289,12 +285,6 @@ export default function DashboardPage() {
       value: summary.unansweredConversations,
       href: '/conversations',
       tone: 'danger',
-    },
-    {
-      label: 'Follow-ups atrasados',
-      value: summary.overdueFollowUps,
-      href: '/follow-ups',
-      tone: 'warning',
     },
     {
       label: 'Processos sem movimentação',
@@ -550,19 +540,11 @@ export default function DashboardPage() {
               </strong>
             </div>
             <div>
-              <span className="stat-dot stat-dot-orange" />
-              <small>Follow-ups atrasados</small>
-              <strong>{operational?.overdueJobs ?? 0}</strong>
-            </div>
-            <div>
               <span className="stat-dot stat-dot-green" />
               <small>Próximas reuniões</small>
               <strong>{operational?.scheduledAppointments ?? 0}</strong>
             </div>
           </div>
-          <Link className="operational-link" href="/follow-ups">
-            Abrir central de acompanhamentos <span>→</span>
-          </Link>
         </article>
       </section>
     </div>

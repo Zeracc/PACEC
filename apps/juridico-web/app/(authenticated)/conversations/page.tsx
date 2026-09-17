@@ -434,18 +434,6 @@ export default function ConversationsPage() {
                             ? 'Retomar automação'
                             : 'Pausar automação'}
                         </button>
-                        <button
-                          className="secondary-button"
-                          onClick={() =>
-                            void action(
-                              `/conversations/${selected.id}/follow-ups`,
-                              'POST',
-                              {},
-                            )
-                          }
-                        >
-                          Agendar follow-up
-                        </button>
                         {selected.lead?.status !== 'WON' &&
                           selected.lead?.status !== 'LOST' && (
                             <button
