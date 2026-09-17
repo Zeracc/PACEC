@@ -21,6 +21,7 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [009](009-juridico-remover-acompanhamentos.md)        | Remoção de Acompanhamentos (follow-ups) do Jurídico      | Jurídico | Verificada por teste e subida; aguarda validação no painel       |
 | [010](010-juridico-cliente-sem-whatsapp.md)           | Cliente sem WhatsApp (CPF/RG) e tela do processo limpa   | Jurídico | Verificada por teste e subida real; aguarda validação no painel  |
 | [011](011-juridico-intimacao-leads-icones.md)         | Cartão da intimação, lead abrindo a conversa e ícones    | Jurídico | Verificada por teste e build; aguarda validação no painel        |
+| [012](012-juridico-indicador-alertas.md)              | Quantidade de alertas não lidos no sino do menu          | Jurídico | Verificada por teste e build; aguarda validação no painel        |
 
 ## O que foi enviado em 16/09/2026
 
@@ -112,3 +113,13 @@ no painel pelo responsável segue pendente nas duas entregas.
 A branch leva junto o `94c3631` (espaçamento do inteiro teor e tema escuro),
 que mexe no mesmo cartão e ainda não estava em `main`. Commit, push e merge
 em `main` depois da validação do responsável no painel.
+
+## Entrega 012 em 17/09/2026
+
+| Branch                            | Base                                              | Conteúdo                                        |
+| --------------------------------- | ------------------------------------------------- | ----------------------------------------------- |
+| `feat/juridico-alertas-indicador` | `feat/juridico-processo-leads-icones` (`877b56f`) | Quantidade de alertas não lidos no sino do menu |
+
+Saiu da branch da 011, que ainda aguarda validação e roda no painel do
+responsável; o merge em `main` leva as duas. Commit, push e merge depois da
+validação no painel.

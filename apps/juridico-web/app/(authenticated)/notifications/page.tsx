@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
+import { ALERTS_CHANGED_EVENT } from '../../../src/lib/alerts';
 import { api } from '../../../src/lib/api';
 
 type Notification = {
@@ -32,6 +33,7 @@ export default function NotificationsPage() {
   async function markRead(id: string) {
     await api(`/notifications/${id}/read`, { method: 'PATCH' });
     await load();
+    window.dispatchEvent(new Event(ALERTS_CHANGED_EVENT));
   }
 
   return (
