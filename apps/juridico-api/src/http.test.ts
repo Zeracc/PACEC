@@ -39,8 +39,46 @@ test('HTTP: application boots with shared Nest dependencies and blank optional W
     }
     expect(ready).toBe(true);
     expect((await fetch(url + '/judicial/deliveries')).status).toBe(401);
+    // Reprocessamento registrado (404 se não) e protegido por sessão. O
+    // Origin do painel passa pela proteção contra CSRF, então o que sobra é
+    // a sessão ausente.
+    for (const path of [
+      '/judicial/deliveries/4b7a3f1e-0000-4000-8000-000000000000/retry',
+      '/judicial/queries/4b7a3f1e-0000-4000-8000-000000000000/retry',
+    ])
+      expect(
+        (
+          await fetch(url + path, {
+            method: 'POST',
+            headers: {
+              origin: 'http://localhost:3102',
+              'content-type': 'application/json',
+            },
+            body: '{}',
+          })
+        ).status,
+      ).toBe(401);
+    // Sem o Origin do painel, mutação nenhuma passa.
+    expect(
+      (
+        await fetch(
+          url +
+            '/judicial/deliveries/4b7a3f1e-0000-4000-8000-000000000000/retry',
+          { method: 'POST' },
+        )
+      ).status,
+    ).toBe(403);
     // Rotas do DJEN registradas (404 se não) e protegidas por sessão.
     expect((await fetch(url + '/judicial/djen/lawyers')).status).toBe(401);
+    // Intimações do processo registradas e protegidas por sessão.
+    expect(
+      (
+        await fetch(
+          url +
+            '/judicial/cases/4b7a3f1e-0000-4000-8000-000000000000/intimations',
+        )
+      ).status,
+    ).toBe(401);
     expect(
       (
         await fetch(url + '/auth/login', {

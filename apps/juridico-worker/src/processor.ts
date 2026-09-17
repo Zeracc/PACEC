@@ -11,6 +11,16 @@ export type CollectorResolver = (
   tribunal: JudicialCaseTribunal,
 ) => JudicialCollector;
 
+/**
+ * Quem pediu a consulta, pela chave idempotente: intimação do DJEN
+ * (`djen:`), cliente pelo WhatsApp (`whatsapp:`) ou equipe no painel (uuid).
+ */
+export function queryOrigin(requestKey: string | undefined) {
+  if (requestKey?.startsWith('djen:')) return 'DJEN';
+  if (requestKey?.startsWith('whatsapp:')) return 'WHATSAPP';
+  return 'PANEL';
+}
+
 export class JudicialQueryProcessor {
   private current?: Promise<void>;
   private abort?: AbortController;
@@ -101,6 +111,9 @@ export class JudicialQueryProcessor {
       JSON.stringify({
         event: 'judicial.query.failed',
         queryId: job.id,
+        caseId: job.case_id,
+        origin: queryOrigin(job.request_key),
+        attempt: job.attempts,
         code,
         rawMessage: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined,

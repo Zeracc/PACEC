@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import type pg from 'pg';
 
+import {
+  type LinkableCommunication,
+  linkCommunicationsToCases,
+} from './case-updates.js';
 import type { JudicialStore } from './index.js';
 
 // Persistência das comunicações do DJEN (comunica.pje.jus.br) por advogado.
@@ -279,14 +283,18 @@ export class JudicialDjenStore {
 
       let inserted = 0;
       let baselineInserted = 0;
+      const novelties: LinkableCommunication[] = [];
       if (activeKeys.size > 0) {
         const keep = (record: DjenCommunicationRecord) =>
           record.matchedOab === null || activeKeys.has(record.matchedOab);
         const regular = outcome.regular.filter(keep);
         const regularIds = new Set(regular.map((record) => record.djenId));
-        for (const record of regular)
-          if (await this.insertCommunication(db, job, record, false))
-            inserted++;
+        for (const record of regular) {
+          const id = await this.insertCommunication(db, job, record, false);
+          if (!id) continue;
+          inserted++;
+          novelties.push({ ...record, id });
+        }
         // Presente nos dois recortes = também é novidade para uma identidade
         // que já tinha referência; o recorte regular prevalece.
         for (const record of outcome.baseline.filter(
@@ -303,7 +311,20 @@ export class JudicialDjenStore {
           );
       }
 
-      if (inserted > 0) {
+      // Novidade de processo cadastrado vira alerta do processo (e consulta ao
+      // tribunal); o alerta geral abaixo conta só as demais, para a mesma
+      // publicação não avisar duas vezes. Referência nunca é cruzada.
+      const { links, unlinked } = await linkCommunicationsToCases(
+        this.store,
+        db,
+        {
+          organizationId: job.organizationId,
+          userId: job.userId,
+          communications: novelties,
+        },
+      );
+
+      if (unlinked > 0) {
         await db.query(
           `INSERT INTO "Notification"(id,"organizationId","userId",type,"entityType","entityId",title,"createdAt")
            VALUES($1,$2,$3,'JUDICIAL_DJEN_COMMUNICATION','JUDICIAL_DJEN_LAWYER',$4,$5,now())`,
@@ -314,9 +335,9 @@ export class JudicialDjenStore {
             // lugares não tem tipo dedutível no Postgres.
             job.userId,
             job.userId,
-            inserted === 1
+            unlinked === 1
               ? '1 nova comunicação no DJEN'
-              : `${inserted} novas comunicações no DJEN`,
+              : `${unlinked} novas comunicações no DJEN`,
           ],
         );
       }
@@ -346,7 +367,12 @@ export class JudicialDjenStore {
         'DJEN_SWEEP_COMPLETED',
         job.userId,
       );
-      return { inserted, baselineInserted, canceled: activeKeys.size === 0 };
+      return {
+        inserted,
+        baselineInserted,
+        canceled: activeKeys.size === 0,
+        links,
+      };
     });
   }
 
@@ -376,10 +402,23 @@ export class JudicialDjenStore {
            c.court_unit, c.process_number, c.communication_type, c.document_type,
            c.medium, c.available_on::text AS available_on, c.content, c.link,
            c.active, c.cancellation, c.recipients, c.matched_oab, c.baseline,
-           c.first_seen_at, c.acknowledged_at, ack.name AS acknowledged_by_name
+           c.first_seen_at, c.acknowledged_at, ack.name AS acknowledged_by_name,
+           k.id AS case_id, k.title AS case_title, k.client_names
          FROM judicial.djen_communications c
          JOIN "User" u ON u.id=c.user_id AND u."organizationId"=c.organization_id
          LEFT JOIN "User" ack ON ack.id=c.acknowledged_by AND ack."organizationId"=c.organization_id
+         -- Processo do escritório com o mesmo número CNJ: a decisão sobre a
+         -- publicação fica na tela do processo.
+         LEFT JOIN LATERAL (
+           SELECT k.id, k.title,
+             (SELECT string_agg(DISTINCT ct.name, ', ' ORDER BY ct.name)
+              FROM judicial.grants g JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id
+              WHERE g.case_id=k.id AND g.organization_id=k.organization_id AND g.revoked_at IS NULL) AS client_names
+           FROM judicial.cases k
+           WHERE k.organization_id=c.organization_id
+             AND regexp_replace(k.process_number,'\\D','','g')=regexp_replace(c.process_number,'\\D','','g')
+           LIMIT 1
+         ) k ON true
          WHERE c.organization_id=$1
            AND ($2::uuid IS NULL OR c.user_id=$2::uuid)
            AND (NOT $3::boolean OR (c.baseline=false AND c.acknowledged_at IS NULL))
@@ -463,6 +502,6 @@ export class JudicialDjenStore {
         baseline,
       ],
     );
-    return result.rowCount === 1;
+    return result.rowCount === 1 ? String(result.rows[0].id) : null;
   }
 }

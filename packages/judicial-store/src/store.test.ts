@@ -894,3 +894,217 @@ test('Prévia do catálogo mostra o mesmo menu do cliente e não grava nada', as
   );
   expect(after.rows[0]!.total).toBe(before.rows[0]!.total);
 });
+
+// Regressão: a Meta entrega o celular brasileiro sem o nono dígito. O
+// escritório cadastra o cliente com o número completo e aprova o vínculo
+// nesse cadastro — se o recebimento não reconhecer que é a mesma linha, abre
+// um segundo contato e a consulta volta "não autorizada" (ver phone.ts).
+test('WhatsApp SQL: número sem o nono dígito usa o cadastro do escritório e não duplica contato', async () => {
+  const registered = '+5531999995500';
+  const asMetaSends = '+553199995500';
+  const contactId = randomUUID();
+  await db.query(
+    'INSERT INTO "Contact"(id,"organizationId",phone,name,"updatedAt") VALUES($1,$2,$3,$4,now())',
+    [contactId, org, registered, 'Cliente do painel'],
+  );
+  const record = await store.createCase(
+    org,
+    staff,
+    '0000900-00.2026.8.13.0000',
+    'Caso nono dígito',
+  );
+  await store.approve(org, staff, record.id, contactId);
+
+  expect(
+    await messaging.accept({
+      organizationId: org,
+      instanceId: 'legal-instance',
+      externalId: randomUUID(),
+      phone: asMetaSends,
+      text: `CONSULTAR ${record.process_number}`,
+    }),
+  ).toEqual({ accepted: true });
+
+  expect(await store.listQueries(org, record.id)).toHaveLength(1);
+  const contacts = await db.query(
+    'SELECT id FROM "Contact" WHERE "organizationId"=$1 AND phone=ANY($2::text[])',
+    [org, [registered, asMetaSends]],
+  );
+  expect(contacts.rows).toEqual([{ id: contactId }]);
+  // A resposta continua indo para o número que falou, não para o cadastrado.
+  const delivery = await db.query<{ phone: string; query_id: string | null }>(
+    'SELECT phone,query_id FROM judicial.deliveries WHERE organization_id=$1 ORDER BY created_at DESC LIMIT 1',
+    [org],
+  );
+  expect(delivery.rows[0]!.phone).toBe(asMetaSends);
+  expect(delivery.rows[0]!.query_id).not.toBeNull();
+});
+
+// Regressão: número CNJ repetido respondia a mesma frase de "consulta já
+// existente", escondendo que o processo já está cadastrado e que só falta
+// autorizar o contato na tela do processo.
+test('SQL: processo repetido é conflito próprio, distinto de consulta pendente', async () => {
+  const number = '0000901-00.2026.8.13.0000';
+  await store.createCase(org, staff, number, 'Primeiro cadastro');
+  await expect(
+    store.createCase(org, staff, number, 'Tentativa repetida'),
+  ).rejects.toThrow('JUDICIAL_CASE_ALREADY_REGISTERED');
+  await expect(
+    store.createCaseWithGrant(
+      org,
+      staff,
+      number,
+      'Tentativa repetida pelo lead',
+      contact,
+    ),
+  ).rejects.toThrow('JUDICIAL_CASE_ALREADY_REGISTERED');
+});
+
+// Reprocessamento pelo painel: sem isto uma consulta que falhou só voltava
+// com um clique novo em "Consultar", criando outra linha no histórico.
+test('SQL: consulta que falhou volta à fila sem duplicar solicitação', async () => {
+  // claim() é global: limpa o que testes anteriores deixaram na fila para
+  // que o job reivindicado aqui seja o deste cenário.
+  await db.query(
+    "UPDATE judicial.queries SET status='CANCELED' WHERE status IN ('PENDING','PROCESSING')",
+  );
+  const scenario = await messagingScenario();
+  const key = randomUUID();
+  const query = await store.request(org, staff, scenario.grant.id, key);
+  const job = (await store.claim())!;
+  expect(job.case_id).toBe(scenario.record.id);
+  await store.fail(job, 'COLLECTION_FAILED', false);
+  expect((await store.listQueries(org, scenario.record.id))[0]).toMatchObject({
+    status: 'FAILED',
+    error_code: 'COLLECTION_FAILED',
+  });
+  await expect(store.retryQuery(org, staff, randomUUID())).rejects.toThrow(
+    'QUERY_NOT_FOUND',
+  );
+  await expect(store.retryQuery(other, staff, query.id)).rejects.toThrow(
+    'QUERY_NOT_FOUND',
+  );
+  const requeued = await store.retryQuery(org, staff, query.id);
+  expect(requeued).toMatchObject({
+    id: query.id,
+    status: 'PENDING',
+    attempts: 0,
+    error_code: null,
+  });
+  // Mesma linha: o histórico não ganha uma consulta órfã e a chave
+  // idempotente original continua devolvendo esta consulta.
+  expect(await store.listQueries(org, scenario.record.id)).toHaveLength(1);
+  expect((await store.request(org, staff, scenario.grant.id, key)).id).toBe(
+    query.id,
+  );
+  await expect(store.retryQuery(org, staff, query.id)).rejects.toThrow(
+    'QUERY_NOT_RETRYABLE',
+  );
+  await finishQuery(scenario.record);
+  await expect(store.retryQuery(org, staff, query.id)).rejects.toThrow(
+    'QUERY_NOT_RETRYABLE',
+  );
+  expect(
+    (
+      await db.query('SELECT 1 FROM judicial.audit WHERE action=$1', [
+        'QUERY_RETRIED',
+      ])
+    ).rows,
+  ).toHaveLength(1);
+});
+
+test('SQL: reprocessar respeita consulta em andamento e acesso revogado', async () => {
+  // claim() é global: limpa o que testes anteriores deixaram na fila para
+  // que o job reivindicado aqui seja o deste cenário.
+  await db.query(
+    "UPDATE judicial.queries SET status='CANCELED' WHERE status IN ('PENDING','PROCESSING')",
+  );
+  const scenario = await messagingScenario();
+  const failed = await store.request(
+    org,
+    staff,
+    scenario.grant.id,
+    randomUUID(),
+  );
+  const job = (await store.claim())!;
+  expect(job.case_id).toBe(scenario.record.id);
+  await store.fail(job, 'COLLECTION_FAILED', false);
+  await store.request(org, staff, scenario.grant.id, randomUUID());
+  await expect(store.retryQuery(org, staff, failed.id)).rejects.toThrow(
+    'QUERY_ALREADY_PENDING',
+  );
+  await finishQuery(scenario.record);
+  await store.revoke(org, staff, scenario.grant.id);
+  await expect(store.retryQuery(org, staff, failed.id)).rejects.toThrow(
+    'JUDICIAL_ACCESS_DENIED',
+  );
+});
+
+async function dispatchDelivery(
+  id: string,
+  send: Parameters<typeof messaging.dispatchOne>[2],
+) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await messaging.dispatchOne(org, 'legal-instance', send);
+    const row = (await messaging.listDeliveries(org)).find((d) => d.id === id);
+    if (row && row.status !== 'PENDING') return row;
+  }
+  throw new Error('entrega não despachada');
+}
+
+test('SQL: mensagem bloqueada volta à fila; envio incerto exige confirmação', async () => {
+  // claim() é global: limpa o que testes anteriores deixaram na fila para
+  // que o job reivindicado aqui seja o deste cenário.
+  await db.query(
+    "UPDATE judicial.queries SET status='CANCELED' WHERE status IN ('PENDING','PROCESSING')",
+  );
+  const scenario = await messagingScenario();
+  await messaging.accept(scenario.inbound);
+  await finishQuery(scenario.record);
+  const delivery = (await messaging.listDeliveries(org))[0]!;
+  const blocked = await dispatchDelivery(delivery.id, async () => {
+    throw new Error('JUDICIAL_META_TEMPLATE_REQUIRED');
+  });
+  expect(blocked).toMatchObject({
+    status: 'BLOCKED',
+    failure_code: 'JUDICIAL_META_TEMPLATE_REQUIRED',
+  });
+  await expect(
+    messaging.retryDelivery(other, staff, delivery.id),
+  ).rejects.toThrow('DELIVERY_NOT_FOUND');
+  expect(await messaging.retryDelivery(org, staff, delivery.id)).toEqual({
+    requeued: true,
+    kind: 'REPLY',
+  });
+  // Envio incerto não é repetido nem por um segundo clique sem confirmação.
+  const uncertain = await dispatchDelivery(delivery.id, async () => {
+    throw new Error('timeout');
+  });
+  expect(uncertain.status).toBe('UNKNOWN');
+  await expect(
+    messaging.retryDelivery(org, staff, delivery.id),
+  ).rejects.toThrow('DELIVERY_UNCERTAIN_NOT_CONFIRMED');
+  await messaging.retryDelivery(org, staff, delivery.id, {
+    confirmUncertain: true,
+  });
+  let sent = '';
+  const accepted = await dispatchDelivery(delivery.id, async (input) => {
+    sent = input.text;
+    return { providerMessageId: 'resent-1' };
+  });
+  expect(accepted.status).toBe('ACCEPTED');
+  expect(sent).toContain('Primeira consulta');
+  await expect(
+    messaging.retryDelivery(org, staff, delivery.id, {
+      confirmUncertain: true,
+    }),
+  ).rejects.toThrow('DELIVERY_NOT_RETRYABLE');
+  // Uma mensagem só na conversa do painel, com o resultado do reenvio.
+  const messages = await db.query(
+    'SELECT status,"providerMessageId","failureCode" FROM "Message" WHERE "organizationId"=$1 AND "clientMessageId"=$2',
+    [org, delivery.id],
+  );
+  expect(messages.rows).toEqual([
+    { status: 'SENT', providerMessageId: 'resent-1', failureCode: null },
+  ]);
+});

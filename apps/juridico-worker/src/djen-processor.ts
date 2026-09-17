@@ -5,6 +5,7 @@ import {
   type Periodo,
   type ResultadoConsulta,
 } from '@pacec/djen-collector';
+import type { CaseIntimationLink } from '@pacec/judicial-store/case-updates';
 import type {
   DjenCommunicationRecord,
   DjenSweepJob,
@@ -117,6 +118,33 @@ export function toCommunicationRecord(
   };
 }
 
+/**
+ * Uma linha por intimação ligada a processo, só com ids internos. Processo
+ * sem contato autorizado vai como aviso: a intimação foi alertada, mas a
+ * consulta ao tribunal não pôde ser pedida.
+ */
+export function logCaseIntimationLinks(
+  job: Pick<DjenSweepJob, 'organizationId' | 'userId'>,
+  links: CaseIntimationLink[],
+) {
+  for (const link of links) {
+    const line = JSON.stringify({
+      event:
+        link.query === 'NO_ACTIVE_GRANT'
+          ? 'judicial.case_intimation.query_not_requested'
+          : 'judicial.case_intimation.linked',
+      organizationId: job.organizationId,
+      userId: job.userId,
+      caseId: link.caseId,
+      communicationId: link.communicationId,
+      query: link.query,
+      notified: link.notified,
+    });
+    if (link.query === 'NO_ACTIVE_GRANT') console.warn(line);
+    else console.log(line);
+  }
+}
+
 type SweepStore = Pick<
   JudicialDjenStore,
   'claimSweep' | 'renewSweep' | 'completeSweep' | 'failSweep'
@@ -200,7 +228,7 @@ export class DjenSweepProcessor {
           })
         : null;
       controller.signal.throwIfAborted();
-      await this.store.completeSweep(job, {
+      const saved = await this.store.completeSweep(job, {
         coveredUntil: today,
         regular: (regular?.comunicacoes ?? []).map(toCommunicationRecord),
         baseline: (baseline?.comunicacoes ?? []).map(toCommunicationRecord),
@@ -208,6 +236,7 @@ export class DjenSweepProcessor {
         staleTribunals: (regular ?? baseline)?.tribunaisDefasados ?? null,
         nextRunInMinutes: this.options.intervalMinutes,
       });
+      logCaseIntimationLinks(job, saved.links);
     } catch (error) {
       const code =
         error instanceof DjenError
