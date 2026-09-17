@@ -18,6 +18,8 @@ const conflictMessages = new Map<string, string>(
       'Só é possível reenviar mensagem bloqueada, com falha ou com envio incerto.',
     DELIVERY_UNCERTAIN_NOT_CONFIRMED:
       'Envio incerto: confirme o reenvio, porque o cliente pode já ter recebido esta mensagem.',
+    JUDICIAL_CLIENT_ALREADY_AUTHORIZED:
+      'Este cliente já está autorizado neste processo com o mesmo documento.',
     DELIVERY_NOTICE_SUPERSEDED:
       'Já existe um aviso ativo para esta intimação; o anterior não pode ser reenviado.',
   }),
@@ -45,7 +47,13 @@ export class JudicialErrorFilter implements ExceptionFilter {
       });
       return;
     }
-    if (['QUERY_NOT_FOUND', 'DELIVERY_NOT_FOUND'].includes(code)) {
+    if (
+      [
+        'QUERY_NOT_FOUND',
+        'DELIVERY_NOT_FOUND',
+        'JUDICIAL_CASE_NOT_FOUND',
+      ].includes(code)
+    ) {
       response.status(404).json({ message: 'Registro não encontrado.' });
       return;
     }

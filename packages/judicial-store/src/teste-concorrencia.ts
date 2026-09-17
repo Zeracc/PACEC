@@ -12,7 +12,8 @@
  * chave idempotente em paralelo, três workers disputando a fila, retentativa
  * e falha definitiva, worker morto no meio (lease vencida), webhook entregue
  * várias vezes, despacho simultâneo da fila de saída e reprocessamento pelo
- * painel (consulta que falhou e reenvio de envio incerto) em duplicidade.
+ * painel (consulta que falhou e reenvio de envio incerto) em duplicidade e
+ * cliente sem WhatsApp (vínculo por documento em paralelo e consulta dele).
  */
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
@@ -439,6 +440,70 @@ try {
         depois.rows[0]!.status === 'ACCEPTED' &&
         naConversa.rows[0]!.n === 1,
       `${reenviados} envio(s), ${naConversa.rows[0]!.n} mensagem(ns) na conversa`,
+    );
+
+    // 9. Cliente sem WhatsApp (entrega 010): migration reaplicada sem erro,
+    // o mesmo documento aprovado em paralelo vira um vínculo só, e três
+    // workers disputando a consulta desse vínculo processam uma vez.
+    const reapply = await a!.pool.connect();
+    try {
+      await reapply.query(
+        await readFile(
+          new URL('011_client_without_whatsapp.sql', judicial),
+          'utf8',
+        ),
+      );
+    } finally {
+      reapply.release();
+    }
+    const semNumero = await a!.createCaseWithClientDocument(
+      org,
+      staff,
+      '1000200-00.2026.8.13.0001',
+      'Processo sem WhatsApp',
+      {
+        name: 'Cliente sem WhatsApp',
+        documentType: 'RG',
+        document: 'MG1234567',
+      },
+    );
+    await a!.revoke(org, staff, semNumero.grant.id);
+    const documento = await Promise.allSettled(
+      stores.map((s) =>
+        s.approveClientDocument(org, staff, semNumero.case.id, {
+          name: 'Cliente sem WhatsApp',
+          documentType: 'RG',
+          document: 'MG1234567',
+        }),
+      ),
+    );
+    const vinculos = await a!.pool.query<{ id: string }>(
+      'SELECT id FROM judicial.grants WHERE case_id=$1 AND revoked_at IS NULL',
+      [semNumero.case.id],
+    );
+    check(
+      'mesmo CPF/RG aprovado em paralelo gera um vínculo ativo só',
+      vinculos.rows.length === 1 &&
+        documento.filter((p) => p.status === 'fulfilled').length === 1,
+      `${vinculos.rows.length} vínculo(s) ativo(s)`,
+    );
+    // A fila é global: o que outras seções deixaram não entra na medição.
+    await a!.pool.query(
+      "UPDATE judicial.queries SET status='CANCELED' WHERE status IN ('PENDING','PROCESSING')",
+    );
+    await a!.request(org, staff, vinculos.rows[0]!.id, randomUUID());
+    const semNumeroClaimed: string[] = [];
+    await Promise.all(
+      stores.map(async (s) => {
+        const job = await s.claim();
+        if (job) semNumeroClaimed.push(job.case_id);
+      }),
+    );
+    check(
+      'consulta de cliente sem WhatsApp é reivindicada por um worker só',
+      semNumeroClaimed.length === 1 &&
+        semNumeroClaimed[0] === semNumero.case.id,
+      `${semNumeroClaimed.length} reivindicação(ões)`,
     );
   } finally {
     for (const s of stores) await s.close();

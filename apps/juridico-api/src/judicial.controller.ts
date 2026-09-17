@@ -27,13 +27,24 @@ import {
 } from '@pacec/judicial-whatsapp';
 import { z } from 'zod';
 
+import {
+  clientWithoutPhoneApiSchema,
+  invalidClientDocumentMessage,
+  withoutWhatsAppFields,
+} from './judicial-client.js';
 import { parseCasesCsv } from './judicial-import.js';
 
 type UploadedCsv = { buffer: Buffer; mimetype: string; originalname: string };
 
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+function parse<T>(
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  body: unknown,
+): T {
   const result = schema.safeParse(body);
-  if (!result.success) throw new BadRequestException('Dados inválidos.');
+  if (!result.success)
+    throw new BadRequestException(
+      invalidClientDocumentMessage(result.error) ?? 'Dados inválidos.',
+    );
   return result.data;
 }
 function writer(user: AuthenticatedUser) {
@@ -57,6 +68,15 @@ const caseSchema = z
     // /judicial/cases/:id/grants.
     contactId: z.string().uuid(),
     identityVerified: z.literal(true),
+  })
+  .strict();
+// Cliente sem WhatsApp: o processo nasce com o vínculo por CPF ou RG, só
+// para consulta (entrega 010).
+const caseWithoutWhatsAppSchema = z
+  .object({
+    number: z.string().regex(/^\d{7}-\d{2}\.\d{4}\.8\.13\.\d{4}$/),
+    title: z.string().trim().min(1).max(200),
+    ...withoutWhatsAppFields,
   })
   .strict();
 
@@ -169,22 +189,34 @@ export class JudicialController {
   @Post('cases')
   @ApiOperation({
     summary:
-      'Cadastra processo judicial TJMG de primeiro grau e já aprova o acesso do contato vinculado (ex.: a partir de um lead do CRM ou de um contato cadastrado na hora)',
+      'Cadastra processo judicial TJMG de primeiro grau e já aprova o acesso do cliente: pelo contato com WhatsApp (contactId) ou, sem WhatsApp, por CPF ou RG só para consulta (client)',
   })
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['number', 'title', 'contactId', 'identityVerified'],
+      required: ['number', 'title', 'identityVerified'],
       properties: {
         number: { type: 'string' },
         title: { type: 'string' },
         contactId: { type: 'string', format: 'uuid' },
+        client: clientWithoutPhoneApiSchema,
         identityVerified: { type: 'boolean', enum: [true] },
+        withoutWhatsAppAcknowledged: { type: 'boolean', enum: [true] },
       },
     },
   })
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     writer(user);
+    if (body && typeof body === 'object' && 'client' in body) {
+      const input = parse(caseWithoutWhatsAppSchema, body);
+      return this.store.createCaseWithClientDocument(
+        user.organizationId,
+        user.id,
+        input.number,
+        input.title,
+        input.client,
+      );
+    }
     const input = parse(caseSchema, body);
     return this.store.createCaseWithGrant(
       user.organizationId,
@@ -287,15 +319,17 @@ export class JudicialController {
   @Post('cases/:id/grants')
   @ApiOperation({
     summary:
-      'Aprova contato cuja identidade e telefone foram verificados pelo escritório',
+      'Aprova contato cuja identidade e telefone foram verificados pelo escritório, ou cliente sem WhatsApp por CPF ou RG, só para consulta',
   })
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['contactId', 'identityVerified'],
+      required: ['identityVerified'],
       properties: {
         contactId: { type: 'string', format: 'uuid' },
+        client: clientWithoutPhoneApiSchema,
         identityVerified: { type: 'boolean', enum: [true] },
+        withoutWhatsAppAcknowledged: { type: 'boolean', enum: [true] },
       },
     },
   })
@@ -305,6 +339,15 @@ export class JudicialController {
     @Body() body: unknown,
   ) {
     writer(user);
+    if (body && typeof body === 'object' && 'client' in body) {
+      const input = parse(z.object(withoutWhatsAppFields).strict(), body);
+      return this.store.approveClientDocument(
+        user.organizationId,
+        user.id,
+        id,
+        input.client,
+      );
+    }
     const input = parse(
       z
         .object({
@@ -334,7 +377,7 @@ export class JudicialController {
   @Post('grants/:id/replace')
   @ApiOperation({
     summary:
-      'Troca o número autorizado de um processo (ex.: cliente mudou de WhatsApp): revoga o acesso atual e aprova o novo, mesma exigência de verificação do cadastro inicial',
+      'Troca o número autorizado de um processo (ex.: cliente mudou de WhatsApp) ou cadastra o WhatsApp do cliente que não tinha: revoga o acesso atual e aprova o novo, com o mesmo CPF/RG, mesma exigência de verificação do cadastro inicial',
   })
   @ApiBody({
     schema: {

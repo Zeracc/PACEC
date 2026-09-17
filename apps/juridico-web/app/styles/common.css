@@ -911,3 +911,55 @@ tbody tr:hover {
   border-radius: 12px;
   background: var(--canvas);
 }
+
+/* Cliente sem WhatsApp (entrega 010): selo tracejado para distinguir do
+   contato que recebe mensagens, e aviso de que nada é enviado. */
+.judicial-contact-status.no-whatsapp {
+  border: 1px dashed currentColor;
+  color: #8a5918;
+  background: #fff0d8;
+}
+
+.judicial-warning-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: #8a5918;
+  background: #fff0d8;
+  font-size: 13px;
+}
+
+/* Intimação do DJEN na tela do processo: o que chegou em cima, o que vai
+   ou não ao cliente embaixo, separados por uma linha. */
+.judicial-intimation-card {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+}
+
+.judicial-intimation-block {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.judicial-intimation-block + .judicial-intimation-block {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.judicial-intimation-block h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.judicial-intimation-block p {
+  margin: 0;
+}

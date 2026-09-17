@@ -1108,3 +1108,149 @@ test('SQL: mensagem bloqueada volta à fila; envio incerto exige confirmação',
     { status: 'SENT', providerMessageId: 'resent-1', failureCode: null },
   ]);
 });
+
+test('SQL: cliente sem WhatsApp consulta pelo vínculo por CPF/RG e ganha o número depois', async () => {
+  await db.query(
+    "UPDATE judicial.queries SET status='CANCELED' WHERE status IN ('PENDING','PROCESSING')",
+  );
+  const client = {
+    name: 'Cliente Sem WhatsApp',
+    documentType: 'CPF' as const,
+    document: '52998224725',
+  };
+  const { case: record, grant } = await store.createCaseWithClientDocument(
+    org,
+    staff,
+    '7000001-00.2026.8.13.0000',
+    'Processo sem WhatsApp',
+    client,
+  );
+  expect(grant).toMatchObject({
+    contact_id: null,
+    verified_phone: null,
+    client_document_type: 'CPF',
+    client_document: '52998224725',
+  });
+  expect(
+    (await store.listCases(org)).find((c) => c.id === record.id)?.client_names,
+  ).toBe('Cliente Sem WhatsApp');
+  // Mesmo documento duas vezes no processo: conflito próprio.
+  await expect(
+    store.approveClientDocument(org, staff, record.id, client),
+  ).rejects.toThrow('JUDICIAL_CLIENT_ALREADY_AUTHORIZED');
+  await expect(
+    store.approveClientDocument(other, staff, record.id, client),
+  ).rejects.toThrow('JUDICIAL_CASE_NOT_FOUND');
+  // Banco recusa vínculo sem telefone e sem documento, e CPF fora do formato.
+  await expect(
+    db.query(
+      'INSERT INTO judicial.grants(id,organization_id,case_id,approved_by,client_name) VALUES($1,$2,$3,$4,$5)',
+      [randomUUID(), org, record.id, staff, 'Sem nada'],
+    ),
+  ).rejects.toThrow();
+  await expect(
+    db.query(
+      "INSERT INTO judicial.grants(id,organization_id,case_id,approved_by,client_name,client_document_type,client_document) VALUES($1,$2,$3,$4,$5,'CPF','123')",
+      [randomUUID(), org, record.id, staff, 'CPF curto'],
+    ),
+  ).rejects.toThrow();
+
+  // Consulta: pedido, execução e conclusão aceitam o vínculo sem telefone.
+  await store.request(org, staff, grant.id, randomUUID());
+  const job = await store.claim();
+  expect(job).toMatchObject({ case_id: record.id, grant_id: grant.id });
+  await store.fail(job!, 'COLLECTION_FAILED', false);
+  await store.retryQuery(
+    org,
+    staff,
+    (await store.listQueries(org, record.id))[0]!.id,
+  );
+  await finishQuery(record);
+  expect((await store.latest(org, record.id))?.comparison.baseline).toBe(true);
+  // Nenhuma mensagem nasce de consulta do painel.
+  const deliveries = await db.query(
+    'SELECT 1 FROM judicial.deliveries WHERE grant_id=$1',
+    [grant.id],
+  );
+  expect(deliveries.rows).toEqual([]);
+
+  // O cliente passa a ter WhatsApp: o vínculo por documento é revogado e o
+  // novo leva o mesmo CPF. A tela só vê o vínculo em vigor.
+  const phoneContact = randomUUID();
+  await db.query(
+    'INSERT INTO "Contact"(id,"organizationId",phone,name,"updatedAt") VALUES($1,$2,$3,$4,now())',
+    [phoneContact, org, '+5531988887777', 'Cliente Sem WhatsApp'],
+  );
+  const replaced = await store.replaceGrant(org, staff, grant.id, phoneContact);
+  expect(replaced).toMatchObject({
+    contact_id: phoneContact,
+    verified_phone: '+5531988887777',
+    client_document_type: 'CPF',
+    client_document: '52998224725',
+  });
+  expect(await store.listGrants(org, record.id)).toEqual([
+    expect.objectContaining({
+      id: replaced.id,
+      name: 'Cliente Sem WhatsApp',
+      verified_phone: '+5531988887777',
+    }),
+  ]);
+  const history = await db.query<{ revoked_at: string | null }>(
+    'SELECT revoked_at FROM judicial.grants WHERE id=$1',
+    [grant.id],
+  );
+  expect(history.rows[0]!.revoked_at).not.toBeNull();
+  // Revogado some da tela, mas continua no banco e na auditoria.
+  await store.revoke(org, staff, replaced.id);
+  expect(await store.listGrants(org, record.id)).toEqual([]);
+  const audit = await db.query(
+    "SELECT 1 FROM judicial.audit WHERE action='GRANT_REVOKED' AND entity_id=ANY($1::uuid[])",
+    [[grant.id, replaced.id]],
+  );
+  expect(audit.rows).toHaveLength(2);
+});
+
+test('SQL: mensagem não entregue vira alerta com link para o processo', async () => {
+  await db.query(
+    "UPDATE judicial.queries SET status='CANCELED' WHERE status IN ('PENDING','PROCESSING')",
+  );
+  const scenario = await messagingScenario();
+  await store.assignLawyer(org, staff, scenario.record.id, staff);
+  await messaging.accept(scenario.inbound);
+  await finishQuery(scenario.record);
+  const delivery = (await messaging.listDeliveries(org))[0]!;
+  await dispatchDelivery(delivery.id, async () => ({
+    providerMessageId: 'failed-later-1',
+  }));
+  const alerts = async () =>
+    (
+      await db.query<{
+        userId: string;
+        entityType: string;
+        entityId: string;
+        title: string;
+      }>(
+        `SELECT "userId","entityType","entityId",title FROM "Notification"
+         WHERE "organizationId"=$1 AND type='JUDICIAL_DELIVERY_NOT_DELIVERED' AND "entityId"=$2`,
+        [org, scenario.record.id],
+      )
+    ).rows;
+  expect(await alerts()).toEqual([]);
+  for (let i = 0; i < 2; i++)
+    await messaging.updateDeliveryStatus(
+      org,
+      'legal-instance',
+      'failed-later-1',
+      'FAILED',
+    );
+  // Uma vez só, para o responsável, sem telefone nem conteúdo no título.
+  const [alert, ...rest] = await alerts();
+  expect(rest).toEqual([]);
+  expect(alert).toMatchObject({
+    userId: staff,
+    entityType: 'JUDICIAL_CASE',
+    entityId: scenario.record.id,
+  });
+  expect(alert!.title).toContain(scenario.record.process_number);
+  expect(alert!.title).not.toContain(scenario.phone);
+});

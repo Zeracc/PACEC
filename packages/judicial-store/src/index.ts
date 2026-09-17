@@ -20,6 +20,12 @@ export type QueryJob = {
   tribunal: JudicialCaseTribunal;
 };
 type Db = pg.Pool | pg.PoolClient;
+/** Cliente sem WhatsApp: nome e CPF/RG já normalizados. */
+export type ClientWithoutPhone = {
+  name: string;
+  documentType: 'CPF' | 'RG';
+  document: string;
+};
 
 const uniqueViolation = (error: unknown) =>
   (typeof error === 'object' &&
@@ -141,8 +147,8 @@ export class JudicialStore {
         'SELECT c.*, u.name AS lawyer_name, clients.client_names FROM judicial.cases c ' +
           'LEFT JOIN "User" u ON u.id=c.assigned_lawyer_id ' +
           'LEFT JOIN LATERAL (' +
-          "SELECT string_agg(DISTINCT ct.name, ', ' ORDER BY ct.name) AS client_names " +
-          'FROM judicial.grants g JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id ' +
+          "SELECT string_agg(DISTINCT COALESCE(ct.name, g.client_name), ', ' ORDER BY COALESCE(ct.name, g.client_name)) AS client_names " +
+          'FROM judicial.grants g LEFT JOIN "Contact" ct ON ct.id=g.contact_id AND ct."organizationId"=g.organization_id ' +
           'WHERE g.case_id=c.id AND g.organization_id=c.organization_id AND g.revoked_at IS NULL' +
           ') clients ON true ' +
           'WHERE c.organization_id=$1 ORDER BY c.created_at DESC',
@@ -226,6 +232,80 @@ export class JudicialStore {
       await this.audit(db, org, actor, 'GRANT_APPROVED', grantId);
       return { case: created.rows[0], grant: grant.rows[0] };
     });
+  }
+  // Cliente sem WhatsApp (entrega 010): o processo nasce com o vínculo por
+  // CPF ou RG, só para a equipe consultar o tribunal. Sem telefone não há
+  // aviso, resumo nem resposta — todo envio exige o contato com o número
+  // verificado. O documento chega normalizado por quem chamou.
+  async createCaseWithClientDocument(
+    org: string,
+    actor: string,
+    number: string,
+    title: string,
+    client: ClientWithoutPhone,
+  ) {
+    return this.transaction(async (db) => {
+      const caseId = randomUUID();
+      const created = await db
+        .query(
+          'INSERT INTO judicial.cases(id,organization_id,process_number,title) VALUES($1,$2,$3,$4) RETURNING *',
+          [caseId, org, number, title],
+        )
+        .catch(asCaseConflict);
+      await this.audit(db, org, actor, 'CASE_CREATED', caseId);
+      const grant = await this.insertDocumentGrant(
+        db,
+        org,
+        actor,
+        caseId,
+        client,
+      );
+      return { case: created.rows[0], grant };
+    });
+  }
+  async approveClientDocument(
+    org: string,
+    actor: string,
+    caseId: string,
+    client: ClientWithoutPhone,
+  ) {
+    return this.transaction(async (db) => {
+      const record = await db.query(
+        'SELECT id FROM judicial.cases WHERE organization_id=$1 AND id=$2',
+        [org, caseId],
+      );
+      if (!record.rowCount) throw new Error('JUDICIAL_CASE_NOT_FOUND');
+      return this.insertDocumentGrant(db, org, actor, caseId, client);
+    });
+  }
+  private async insertDocumentGrant(
+    db: pg.PoolClient,
+    org: string,
+    actor: string,
+    caseId: string,
+    client: ClientWithoutPhone,
+  ) {
+    const id = randomUUID();
+    const result = await db
+      .query(
+        'INSERT INTO judicial.grants(id,organization_id,case_id,contact_id,verified_phone,approved_by,client_name,client_document_type,client_document) VALUES($1,$2,$3,NULL,NULL,$4,$5,$6,$7) RETURNING *',
+        [
+          id,
+          org,
+          caseId,
+          actor,
+          client.name,
+          client.documentType,
+          client.document,
+        ],
+      )
+      .catch((error: unknown) => {
+        if (uniqueViolation(error))
+          throw new Error('JUDICIAL_CLIENT_ALREADY_AUTHORIZED');
+        throw error;
+      });
+    await this.audit(db, org, actor, 'GRANT_APPROVED', id);
+    return result.rows[0];
   }
   // Cadastro em lote (ex.: importação de CSV/Excel). Cada linha é
   // independente: uma linha com número duplicado ou inválida não derruba
@@ -319,10 +399,12 @@ export class JudicialStore {
       return result.rows[0];
     });
   }
+  // Só os vínculos em vigor: revogados ficam no banco e na auditoria, mas
+  // não têm o que fazer na tela.
   async listGrants(org: string, caseId: string) {
     return (
       await this.pool.query(
-        'SELECT g.*, c.name FROM judicial.grants g JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id WHERE g.organization_id=$1 AND g.case_id=$2 ORDER BY g.approved_at DESC',
+        'SELECT g.id,g.case_id,g.contact_id,g.verified_phone,g.approved_at,g.client_document_type,g.client_document, COALESCE(c.name, g.client_name) AS name FROM judicial.grants g LEFT JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id WHERE g.organization_id=$1 AND g.case_id=$2 AND g.revoked_at IS NULL ORDER BY g.approved_at DESC',
         [org, caseId],
       )
     ).rows;
@@ -353,7 +435,8 @@ export class JudicialStore {
     });
   }
   // Troca do contato autorizado de um processo (ex.: cliente mudou de
-  // WhatsApp) — revoga o grant atual e aprova um novo, no lugar de editar
+  // WhatsApp, ou o cliente sem WhatsApp passou a ter um número) — revoga o
+  // grant atual e aprova um novo, com o CPF/RG que o atual tiver, no lugar de editar
   // o telefone do contato "por baixo": o telefone verificado fica
   // congelado no grant no momento da aprovação (ver activeGrant/request),
   // então editar o Contact em si deixaria o grant existente inerte sem
@@ -368,7 +451,7 @@ export class JudicialStore {
   ) {
     return this.transaction(async (db) => {
       const current = await db.query(
-        'SELECT case_id FROM judicial.grants WHERE organization_id=$1 AND id=$2 AND revoked_at IS NULL FOR UPDATE',
+        'SELECT case_id,client_document_type,client_document FROM judicial.grants WHERE organization_id=$1 AND id=$2 AND revoked_at IS NULL FOR UPDATE',
         [org, grantId],
       );
       if (!current.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
@@ -383,21 +466,37 @@ export class JudicialStore {
       await this.audit(db, org, actor, 'GRANT_REVOKED', grantId);
       const newId = randomUUID();
       const created = await db.query(
-        'INSERT INTO judicial.grants(id,organization_id,case_id,contact_id,verified_phone,approved_by) SELECT $1,$2,$3,c.id,c.phone,$4 FROM "Contact" c WHERE c."organizationId"=$2 AND c.id=$5 AND c."optedOutAt" IS NULL RETURNING *',
-        [newId, org, current.rows[0].case_id, actor, newContactId],
+        'INSERT INTO judicial.grants(id,organization_id,case_id,contact_id,verified_phone,approved_by,client_document_type,client_document) SELECT $1,$2,$3,c.id,c.phone,$4,$6,$7 FROM "Contact" c WHERE c."organizationId"=$2 AND c.id=$5 AND c."optedOutAt" IS NULL RETURNING *',
+        [
+          newId,
+          org,
+          current.rows[0].case_id,
+          actor,
+          newContactId,
+          current.rows[0].client_document_type,
+          current.rows[0].client_document,
+        ],
       );
       if (!created.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
       await this.audit(db, org, actor, 'GRANT_APPROVED', newId);
       return created.rows[0];
     });
   }
+  // Vínculo sem contato (cliente sem WhatsApp) vale para consultar; com
+  // contato, o telefone precisa continuar o verificado e sem opt-out.
   private async activeGrant(db: Db, org: string, grantId: string) {
-    return (
+    const grant = (
       await db.query(
-        'SELECT g.* FROM judicial.grants g JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id WHERE g.organization_id=$1 AND g.id=$2 AND g.revoked_at IS NULL AND c.phone=g.verified_phone AND c."optedOutAt" IS NULL FOR UPDATE OF g,c',
+        'SELECT g.* FROM judicial.grants g WHERE g.organization_id=$1 AND g.id=$2 AND g.revoked_at IS NULL FOR UPDATE',
         [org, grantId],
       )
     ).rows[0];
+    if (!grant?.contact_id) return grant;
+    const contact = await db.query(
+      'SELECT id FROM "Contact" WHERE "organizationId"=$1 AND id=$2 AND phone=$3 AND "optedOutAt" IS NULL FOR UPDATE',
+      [org, grant.contact_id, grant.verified_phone],
+    );
+    return contact.rowCount ? grant : undefined;
   }
   async request(
     org: string,
@@ -454,7 +553,7 @@ export class JudicialStore {
       if (!rows.rowCount) return null;
       const job = rows.rows[0];
       const grant = await db.query(
-        'SELECT g.id FROM judicial.grants g JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id WHERE g.id=$1 AND g.organization_id=$2 AND g.revoked_at IS NULL AND c.phone=g.verified_phone AND c."optedOutAt" IS NULL',
+        'SELECT g.id FROM judicial.grants g LEFT JOIN "Contact" c ON c.id=g.contact_id AND c."organizationId"=g.organization_id WHERE g.id=$1 AND g.organization_id=$2 AND g.revoked_at IS NULL AND (g.contact_id IS NULL OR (c.phone=g.verified_phone AND c."optedOutAt" IS NULL))',
         [job.grant_id, job.organization_id],
       );
       if (!grant.rowCount) {
