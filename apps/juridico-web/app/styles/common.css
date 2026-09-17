@@ -963,3 +963,30 @@ tbody tr:hover {
 .judicial-intimation-block p {
   margin: 0;
 }
+
+/* Inteiro teor: resumo clicável, texto e "Abrir no tribunal" com respiro
+   entre si, em vez de colados um no outro. */
+.judicial-intimation-full-text {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.judicial-intimation-full-text summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.judicial-intimation-full-text[open] summary {
+  margin-bottom: 12px;
+}
+
+.judicial-intimation-block .judicial-intimation-full-text p {
+  margin-bottom: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.judicial-intimation-full-text .secondary-button {
+  display: inline-flex;
+}

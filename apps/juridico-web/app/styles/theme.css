@@ -292,6 +292,19 @@ html[data-theme='dark'] .login-form {
   }
 }
 
+/* Cartão da intimação no processo: o rótulo padrão (#425050) e o cinza
+   --muted ficam apagados sobre o fundo escuro; texto e rótulos claros, o
+   secundário um tom abaixo. */
+html[data-theme='dark'] .judicial-intimation-card,
+html[data-theme='dark'] .judicial-intimation-card label {
+  color: #f2f7f5;
+}
+
+html[data-theme='dark'] .judicial-intimation-card .muted,
+html[data-theme='dark'] .judicial-intimation-block h3 {
+  color: #c9d6d1;
+}
+
 html[data-theme='dark'] .judicial-contact-status.no-whatsapp,
 html[data-theme='dark'] .judicial-warning-note {
   color: #e4b96f;
