@@ -22,7 +22,6 @@ const workspaceNavigation = [
   { href: '/appointments', label: 'Agenda', icon: '▦' },
   { href: '/processes', label: 'Processos', icon: '☷' },
   { href: '/intimations', label: 'Intimações', icon: '§' },
-  { href: '/follow-ups', label: 'Acompanhamentos', icon: '↗' },
 ];
 
 const resourceNavigation = [
