@@ -141,7 +141,27 @@ function fakeStore(job: DjenSweepJob | null) {
     },
     async completeSweep(_job: DjenSweepJob, outcome: DjenSweepOutcome) {
       calls.completed.push(outcome);
-      return { inserted: 0, baselineInserted: 0, canceled: false };
+      return {
+        inserted: 2,
+        baselineInserted: 0,
+        canceled: false,
+        links: [
+          {
+            caseId: 'case-with-client',
+            communicationId: 'communication-1',
+            djenId: 1,
+            query: 'REQUESTED' as const,
+            notified: 2,
+          },
+          {
+            caseId: 'case-without-client',
+            communicationId: 'communication-2',
+            djenId: 2,
+            query: 'NO_ACTIVE_GRANT' as const,
+            notified: 1,
+          },
+        ],
+      };
     },
     async failSweep(_job: DjenSweepJob, code: string) {
       calls.failed.push(code);
@@ -178,7 +198,38 @@ test('djen worker: identidades com e sem referência são consultadas separadas 
     intervalMinutes: 60,
     now: () => new Date('2026-09-16T15:00:00Z'),
   });
-  await processor.tick();
+  const info: string[] = [];
+  const warnings: string[] = [];
+  const [log, warn] = [console.log, console.warn];
+  console.log = (line: string) => info.push(line);
+  console.warn = (line: string) => warnings.push(line);
+  try {
+    await processor.tick();
+  } finally {
+    [console.log, console.warn] = [log, warn];
+  }
+
+  // Cada intimação ligada a processo fica no log só com ids internos; sem
+  // contato autorizado, o aviso diz que a consulta não foi pedida.
+  expect(info.map((line) => JSON.parse(line))).toEqual([
+    {
+      event: 'judicial.case_intimation.linked',
+      organizationId: 'office',
+      userId: 'lawyer',
+      caseId: 'case-with-client',
+      communicationId: 'communication-1',
+      query: 'REQUESTED',
+      notified: 2,
+    },
+  ]);
+  expect(warnings.map((line) => JSON.parse(line))).toMatchObject([
+    {
+      event: 'judicial.case_intimation.query_not_requested',
+      caseId: 'case-without-client',
+      query: 'NO_ACTIVE_GRANT',
+    },
+  ]);
+  expect([...info, ...warnings].join('\n')).not.toContain('123456');
 
   expect(queries.map((q) => q.oabs?.map((o) => o.sufixo))).toEqual([
     [''],

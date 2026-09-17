@@ -57,6 +57,10 @@ export type DjenCommunication = {
   first_seen_at: string;
   acknowledged_at: string | null;
   acknowledged_by_name: string | null;
+  /** Processo do escritório com o mesmo número CNJ, quando cadastrado. */
+  case_id: string | null;
+  case_title: string | null;
+  client_names: string | null;
 };
 
 export const formatOab = (oab: {

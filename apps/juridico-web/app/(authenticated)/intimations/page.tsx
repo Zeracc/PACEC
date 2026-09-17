@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { type FormEvent, useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
@@ -622,7 +623,18 @@ export default function IntimationsPage() {
                         {communication.court_unit}
                       </small>
                     </td>
-                    <td>{communication.process_number}</td>
+                    <td>
+                      {communication.process_number}
+                      {communication.case_id && (
+                        <>
+                          <br />
+                          <Link href={`/processes/${communication.case_id}`}>
+                            {communication.client_names ??
+                              communication.case_title}
+                          </Link>
+                        </>
+                      )}
+                    </td>
                     <td>
                       {communication.lawyer_name}
                       {communication.matched_oab && (
@@ -679,8 +691,22 @@ export default function IntimationsPage() {
                             Abrir no tribunal
                           </a>
                         )}
+                        {/* Publicação de processo cadastrado: a decisão
+                            (comunicar ou não o cliente) fica no processo e
+                            registra a ciência por lá. */}
                         {!communication.baseline &&
                           !communication.acknowledged_at &&
+                          communication.case_id && (
+                            <Link
+                              className="primary-button"
+                              href={`/processes/${communication.case_id}`}
+                            >
+                              Revisar no processo
+                            </Link>
+                          )}
+                        {!communication.baseline &&
+                          !communication.acknowledged_at &&
+                          !communication.case_id &&
                           user.role !== 'VIEWER' && (
                             <button
                               className="secondary-button"

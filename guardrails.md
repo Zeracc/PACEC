@@ -103,6 +103,8 @@ chega", confira onde o callback está apontado (seção 5.2).
 | Jurídico: WhatsApp                   | `docs/entregas/002-juridico-whatsapp.md`, `docs/entregas/003-*`, `docs/meta-cloud.md` |
 | Jurídico: catálogo e agendamento     | `docs/entregas/004-juridico-catalogo-servicos.md`, `docs/juridico-runtime.md`         |
 | Jurídico: intimações do DJEN por OAB | `docs/entregas/005-juridico-intimacoes-djen.md`, `packages/djen-collector/README.md`  |
+| Jurídico: intimação x processo/aviso | `docs/entregas/006-juridico-intimacao-processo.md`, `docs/entregas/005-*`             |
+| Jurídico: reprocessar consulta/envio | `docs/entregas/007-juridico-reprocessamento-painel.md`, `docs/juridico-runtime.md`    |
 | WhatsApp Contábil (Uazapi/Meta)      | `docs/uazapi.md`, `docs/meta-cloud.md`, `docs/mvp-whatsapp-automation.md`             |
 | Proposta, pagamento, OCR, documentos | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                  |
 | Docker, túnel, backup, deploy        | `docs/operations-runbook.md`, `docs/production.md`                                    |
@@ -171,7 +173,9 @@ chega", confira onde o callback está apontado (seção 5.2).
 - Nunca manter transação/bloqueio durante navegação no tribunal.
 - Opt-out (`SAIR`, `PARAR`, `CANCELAR MENSAGENS`) cancela pendências e não é
   reativado automaticamente.
-- Envio incerto (`UNKNOWN`) não é reenviado automaticamente.
+- Envio incerto (`UNKNOWN`) não é reenviado automaticamente. O reenvio pelo
+  painel é manual, exige confirmação explícita de quem clica e fica na
+  auditoria (`WHATSAPP_REQUEUED`).
 
 ### 3.5 Regras de mensagens WhatsApp
 

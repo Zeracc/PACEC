@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
 import { api, apiBaseUrl } from '../../../src/lib/api';
+import { deliveryKindLabels, deliveryRetry } from '../../../src/lib/deliveries';
 
 type Case = {
   id: string;
@@ -17,6 +18,7 @@ type Case = {
 type Delivery = {
   id: string;
   query_id: string | null;
+  kind: string;
   status: string;
   failure_code: string | null;
   created_at: string;
@@ -73,6 +75,9 @@ export default function ProcessesPage() {
   const [showImport, setShowImport] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [filter, setFilter] = useState('');
+  // Reenvio de envio incerto pede um segundo clique: a mensagem pode já ter
+  // chegado ao cliente. No máximo um aviso aberto por vez.
+  const [confirmingResend, setConfirmingResend] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function loadBase() {
@@ -380,17 +385,75 @@ export default function ProcessesPage() {
         {!deliveries.length ? (
           <p>Nenhuma resposta registrada.</p>
         ) : (
-          deliveries.map((d) => (
-            <p key={d.id}>
-              {new Date(d.created_at).toLocaleString('pt-BR')} ·{' '}
-              {deliveryLabels[d.status] ?? d.status}
-              {d.query_id ? ` · Consulta ${d.query_id}` : ''}
-            </p>
-          ))
+          deliveries.map((d) => {
+            const retry = deliveryRetry(d.status);
+            const confirming = confirmingResend === d.id;
+            return (
+              <div className="judicial-info-card section-gap" key={d.id}>
+                <strong>
+                  {new Date(d.created_at).toLocaleString('pt-BR')} ·{' '}
+                  {deliveryKindLabels[d.kind] ?? d.kind}
+                </strong>
+                <div className="judicial-info-card-meta">
+                  <span>{deliveryLabels[d.status] ?? d.status}</span>
+                  {d.failure_code && (
+                    <span className="muted">{d.failure_code}</span>
+                  )}
+                  {d.query_id && (
+                    <span className="muted">Consulta {d.query_id}</span>
+                  )}
+                </div>
+                {retry.allowed && (
+                  <>
+                    {(confirming || !retry.confirm) && retry.warning && (
+                      <p className="muted">{retry.warning}</p>
+                    )}
+                    <div className="inline-actions">
+                      <button
+                        className="secondary-button"
+                        disabled={busy}
+                        onClick={() => {
+                          if (retry.confirm && !confirming) {
+                            setConfirmingResend(d.id);
+                            return;
+                          }
+                          void action(async () => {
+                            await api(`/judicial/deliveries/${d.id}/retry`, {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                confirmUncertain: retry.confirm,
+                              }),
+                            });
+                            setConfirmingResend(null);
+                            await loadBase();
+                            setNotice(
+                              'Mensagem devolvida à fila. O worker revalida a autorização do cliente antes de enviar.',
+                            );
+                          });
+                        }}
+                      >
+                        {confirming ? 'Confirmar reenvio' : 'Reenviar'}
+                      </button>
+                      {confirming && (
+                        <button
+                          className="secondary-button"
+                          disabled={busy}
+                          onClick={() => setConfirmingResend(null)}
+                        >
+                          Cancelar
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })
         )}
         <p className="muted">
           Aceitação pelo provedor não confirma leitura. Envios incertos precisam
-          de conferência antes de qualquer reenvio.
+          de conferência no WhatsApp antes de qualquer reenvio: eles não são
+          repetidos sozinhos.
         </p>
       </section>
     </main>

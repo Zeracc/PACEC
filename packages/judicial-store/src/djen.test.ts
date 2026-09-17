@@ -202,6 +202,7 @@ test('DJEN SQL: varredura inicial cria referência sem alertar; a seguinte alert
     inserted: 0,
     baselineInserted: 2,
     canceled: false,
+    links: [],
   });
   expect(await notifications(lawyer)).toHaveLength(0);
   expect(
@@ -265,7 +266,12 @@ test('DJEN SQL: identidade nova ganha referência própria, e o recorte regular 
     staleTribunals: [],
     nextRunInMinutes: 60,
   });
-  expect(result).toEqual({ inserted: 1, baselineInserted: 1, canceled: false });
+  expect(result).toEqual({
+    inserted: 1,
+    baselineInserted: 1,
+    canceled: false,
+    links: [],
+  });
   const rows = await djen.listCommunications(org, { userId: lawyer });
   const byId = new Map(rows.map((r) => [Number(r.djen_id), r]));
   expect(byId.get(10)?.baseline).toBe(false);
@@ -292,7 +298,12 @@ test('DJEN SQL: revogação durante a coleta impede gravar comunicações daquel
     staleTribunals: [],
     nextRunInMinutes: 60,
   });
-  expect(result).toEqual({ inserted: 0, baselineInserted: 0, canceled: true });
+  expect(result).toEqual({
+    inserted: 0,
+    baselineInserted: 0,
+    canceled: true,
+    links: [],
+  });
   expect(
     await djen.listCommunications(org, { userId: secondLawyer }),
   ).toHaveLength(0);

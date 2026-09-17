@@ -114,6 +114,9 @@ test('djen tela: referência inicial nunca aparece como nova', () => {
     first_seen_at: '2026-09-16T10:00:00Z',
     acknowledged_at: null,
     acknowledged_by_name: null,
+    case_id: null,
+    case_title: null,
+    client_names: null,
   };
   expect(communicationTags(base).map((t) => t.label)).toEqual([
     'Anterior ao vínculo da OAB',
