@@ -139,6 +139,30 @@ export function intimationDecision(item: CaseIntimation): Tagged | null {
   return null;
 }
 
+/**
+ * Situação da intimação no topo do cartão, para o advogado saber de relance
+ * se ainda precisa decidir. O detalhe fica no bloco "Comunicação ao cliente".
+ */
+export function intimationStage(item: CaseIntimation): Tagged {
+  switch (item.notice_status) {
+    case null:
+      return item.pending
+        ? { label: 'Aguardando sua decisão', tone: 'warning' }
+        : { label: 'Não comunicada ao cliente', tone: 'neutral' };
+    case 'PENDING':
+    case 'SENDING':
+      return { label: 'Aviso na fila de envio', tone: 'info' };
+    case 'UNKNOWN':
+      return { label: 'Envio do aviso incerto', tone: 'warning' };
+    case 'FAILED':
+    case 'BLOCKED':
+    case 'CANCELED':
+      return { label: 'Aviso não entregue', tone: 'danger' };
+    default:
+      return { label: 'Cliente avisado', tone: 'success' };
+  }
+}
+
 /** Aviso novo só quando não há outro em andamento para a mesma intimação. */
 export const canNotify = (item: CaseIntimation) =>
   !item.notice_status ||

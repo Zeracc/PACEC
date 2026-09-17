@@ -73,13 +73,13 @@
 }
 
 .search-field > span {
+  display: flex;
   position: absolute;
   z-index: 1;
   top: 50%;
   left: 11px;
   color: var(--muted);
-  font-size: 19px;
-  transform: translateY(-54%);
+  transform: translateY(-50%);
 }
 
 .search-field input {
@@ -246,6 +246,10 @@
 }
 
 .composer .primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   min-width: 88px;
   border-radius: 11px;
   box-shadow: 0 7px 15px rgba(23, 107, 107, 0.22);

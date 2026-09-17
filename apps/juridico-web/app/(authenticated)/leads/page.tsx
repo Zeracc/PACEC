@@ -5,6 +5,7 @@ import { Fragment, useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../src/components/app-shell';
 import { api, jsonBody } from '../../../src/lib/api';
+import { leadConversationHref } from '../../../src/lib/lead-links';
 import type { Lead, Pipeline, User } from '../../../src/lib/types';
 
 type LeadResult = {
@@ -250,7 +251,10 @@ export default function LeadsPage() {
               <Fragment key={lead.id}>
                 <tr>
                   <td>
-                    <Link className="table-link" href={`/leads/${lead.id}`}>
+                    <Link
+                      className="table-link"
+                      href={leadConversationHref(lead.id)}
+                    >
                       <strong>{lead.contact.name ?? 'Sem nome'}</strong>
                       <small>{lead.contact.phone}</small>
                     </Link>

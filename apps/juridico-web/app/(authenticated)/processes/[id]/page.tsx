@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { useCurrentUser } from '../../../../src/components/app-shell';
+import { Icon } from '../../../../src/components/icons';
 import { api, ApiError } from '../../../../src/lib/api';
 import {
   type CaseGrant,
@@ -18,6 +19,7 @@ import {
   type CaseIntimation,
   intimationDecision,
   intimationQueryStatus,
+  intimationStage,
 } from '../../../../src/lib/case-intimations';
 import { deliveryRetry } from '../../../../src/lib/deliveries';
 import { communicationText } from '../../../../src/lib/djen-intimations';
@@ -154,7 +156,7 @@ export default function ProcessDetailPage() {
   return (
     <main>
       <Link className="back-link" href="/processes">
-        ← Voltar para Processos
+        <Icon name="arrowLeft" size={15} /> Voltar para Processos
       </Link>
       <header className="page-header">
         <div>
@@ -845,58 +847,97 @@ function IntimationCard({
   const [confirmingResend, setConfirmingResend] = useState(false);
   const query = intimationQueryStatus(item);
   const decision = intimationDecision(item);
+  const stage = intimationStage(item);
   const resend = deliveryRetry(item.notice_status ?? '');
   const path = `/judicial/cases/${caseId}/intimations/${item.djen_id}`;
   return (
-    <div className="judicial-intimation-card section-gap">
-      <div className="judicial-intimation-block">
-        <h3>1. Intimação recebida</h3>
-        <strong>{item.headline}</strong>
-        <p>
-          Processo: {item.process_number}
-          <br />
-          Movimento: {item.movement} · disponibilizada em{' '}
-          {new Date(`${item.available_on}T12:00:00`).toLocaleDateString(
-            'pt-BR',
-          )}{' '}
-          · {item.tribunal} — {item.court_unit}
-          <br />
-          {item.pending ? `Ação: ${item.action}` : null}
+    <article className="judicial-intimation-card section-gap">
+      <header className="judicial-intimation-header">
+        <div>
+          <strong>{item.headline}</strong>
+          <small>
+            Disponibilizada em{' '}
+            {new Date(`${item.available_on}T12:00:00`).toLocaleDateString(
+              'pt-BR',
+            )}{' '}
+            · {item.tribunal} — {item.court_unit}
+          </small>
+        </div>
+        <span className={`status-tag status-${stage.tone}`}>
+          <i />
+          {stage.label}
+        </span>
+      </header>
+      <section className="judicial-intimation-block">
+        <h3>
+          <span className="judicial-intimation-step">1</span>
+          Intimação recebida
+        </h3>
+        <p className="muted">
+          O que foi publicado no DJEN, para a sua análise. Nada deste bloco é
+          enviado ao cliente.
         </p>
-        <div className="inline-actions">
-          {!item.active && (
-            <span className="status-tag status-danger">
-              <i />
-              Cancelada no tribunal
-            </span>
-          )}
-          {!item.matched && (
-            <span className="status-tag status-warning">
-              <i />
-              OAB do escritório fora da lista de advogados — conferir
-              destinatário
-            </span>
-          )}
+        <dl className="judicial-intimation-facts">
+          <div>
+            <dt>Processo</dt>
+            <dd>{item.process_number}</dd>
+          </div>
+          <div>
+            <dt>Movimento</dt>
+            <dd>{item.movement}</dd>
+          </div>
+          <div>
+            <dt>Tipo</dt>
+            <dd>{item.communication_type}</dd>
+          </div>
+          <div>
+            <dt>Recebida por</dt>
+            <dd>{item.lawyer_names}</dd>
+          </div>
+        </dl>
+        {item.pending && (
+          <p className="judicial-intimation-action">
+            <strong>O que fazer:</strong> {item.action}
+          </p>
+        )}
+        {(!item.active || !item.matched) && (
+          <div className="inline-actions">
+            {!item.active && (
+              <span className="status-tag status-danger">
+                <i />
+                Cancelada no tribunal
+              </span>
+            )}
+            {!item.matched && (
+              <span className="status-tag status-warning">
+                <i />
+                OAB do escritório fora da lista de advogados — conferir
+                destinatário
+              </span>
+            )}
+          </div>
+        )}
+        <div className="judicial-intimation-query">
+          <span className="judicial-intimation-label">
+            Consulta ao tribunal
+          </span>
           <span className={`status-tag status-${query.tone}`}>
             <i />
             {query.label}
           </span>
+          {query.detail && <p className="muted">{query.detail}</p>}
+          {!!item.added_movements?.length && !item.query_baseline && (
+            <ul>
+              {item.added_movements.map((movement, index) => (
+                <li key={index}>
+                  {movement.occurredAt}: {movement.description}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        {query.detail && <p className="muted">{query.detail}</p>}
-        {!!item.added_movements?.length && !item.query_baseline && (
-          <ul>
-            {item.added_movements.map((movement, index) => (
-              <li key={index}>
-                {movement.occurredAt}: {movement.description}
-              </li>
-            ))}
-          </ul>
-        )}
         <details className="judicial-intimation-full-text">
-          <summary>
-            Inteiro teor ({item.communication_type}) · recebida por{' '}
-            {item.lawyer_names}
-          </summary>
+          <summary>Ler o inteiro teor da publicação</summary>
           <p>{communicationText(item.content)}</p>
           {item.link && (
             <a
@@ -909,14 +950,23 @@ function IntimationCard({
             </a>
           )}
         </details>
-      </div>
-      <div className="judicial-intimation-block">
-        <h3>2. Comunicação ao cliente</h3>
-        <p className="muted">
-          Nada vai ao cliente sem a sua aprovação. Aprovando, ele recebe um
-          aviso curto pedindo que responda VER; só com a resposta recebe o
-          resumo abaixo. Se não for comunicar, registre em Não comunicar.
-        </p>
+      </section>
+      <section className="judicial-intimation-block judicial-intimation-client">
+        <h3>
+          <span className="judicial-intimation-step">2</span>
+          Comunicação ao cliente
+        </h3>
+        <ol className="judicial-intimation-flow">
+          <li>
+            Você revisa o resumo abaixo e aprova, ou registra que não vai
+            comunicar.
+          </li>
+          <li>
+            O cliente recebe no WhatsApp um aviso curto, sem o conteúdo, pedindo
+            que responda VER.
+          </li>
+          <li>Só quando ele responde VER recebe o resumo que você aprovou.</li>
+        </ol>
         {decision && (
           <div className="inline-actions">
             <span className={`status-tag status-${decision.tone}`}>
@@ -926,10 +976,13 @@ function IntimationCard({
           </div>
         )}
         {item.notice_summary && (
-          <p className="muted">
-            Resumo aprovado por {item.notice_approved_by_name ?? '—'} para{' '}
-            {item.notice_contact_name ?? '—'}: {item.notice_summary}
-          </p>
+          <div className="judicial-intimation-summary">
+            <span className="judicial-intimation-label">
+              Resumo aprovado por {item.notice_approved_by_name ?? '—'} para{' '}
+              {item.notice_contact_name ?? '—'}
+            </span>
+            <p>{item.notice_summary}</p>
+          </div>
         )}
         {canDecide && item.notice_id && item.notice_status === 'UNKNOWN' && (
           <>
@@ -1018,7 +1071,11 @@ function IntimationCard({
                   </select>
                 </label>
                 <label>
-                  Resumo para o cliente (revise antes de aprovar)
+                  Resumo que o cliente recebe ao responder VER
+                  <small className="muted">
+                    Montado só com o cabeçalho da publicação, sem o inteiro
+                    teor. Revise e ajuste antes de aprovar.
+                  </small>
                   <textarea
                     maxLength={1000}
                     onChange={(e) => setSummary(e.target.value)}
@@ -1065,7 +1122,7 @@ function IntimationCard({
             </div>
           </form>
         )}
-      </div>
-    </div>
+      </section>
+    </article>
   );
 }
