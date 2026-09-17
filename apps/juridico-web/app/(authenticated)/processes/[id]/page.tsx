@@ -892,14 +892,12 @@ function IntimationCard({
             ))}
           </ul>
         )}
-        <details>
+        <details className="judicial-intimation-full-text">
           <summary>
             Inteiro teor ({item.communication_type}) · recebida por{' '}
             {item.lawyer_names}
           </summary>
-          <p style={{ whiteSpace: 'pre-wrap' }}>
-            {communicationText(item.content)}
-          </p>
+          <p>{communicationText(item.content)}</p>
           {item.link && (
             <a
               className="secondary-button"
