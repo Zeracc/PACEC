@@ -186,3 +186,39 @@ sem enviar nada. Se o serviço não está lá, o problema é de configuração.
 3. O nome tem **no máximo 24 caracteres** — é o limite de título de lista da
    Meta. Nomes maiores são cortados no envio.
 4. A API foi reiniciada depois da última alteração em `packages/*` (item 3).
+
+## 10. Toda branch nova entra em conflito com a `main`
+
+**Sintoma:** o PR acusa "This branch has conflicts that must be resolved" e os
+arquivos em conflito são sempre os mesmos que a entrega anterior mexeu, mesmo
+sem ninguém ter alterado nada na `main` depois.
+
+**Como confirmar:** compare o patch do commit da branch com o da `main`:
+
+```powershell
+git log --oneline origin/main..HEAD   # o que só a branch tem
+git log --oneline HEAD..origin/main   # o que só a main tem
+diff (git show <commit-da-branch>) (git show <commit-da-main>)
+```
+
+Se os dois patches forem idênticos e só os hashes diferirem, é este caso.
+Exemplo real: `94c3631` na branch e `9520965` na `main` (PR #13), mesma
+alteração, hashes diferentes.
+
+**Causa:** o merge do PR pelo GitHub com **"Squash and merge"** (ou "Rebase and
+merge") cria um commit **novo** para a mesma alteração. O commit original
+continua vivo nas branches locais que saíram dele. O Git não reconhece os dois
+como a mesma coisa e reaplica a alteração por cima da alteração, o que conflita
+linha a linha. Quanto mais entregas em cadeia (cada branch saindo da anterior),
+mais isso se repete.
+
+**Como resolver quando já aconteceu:** `git merge origin/main` na branch e, nos
+arquivos em conflito, ficar com a versão da branch **depois de conferir** que
+ela contém o que a `main` tem — em geral contém, porque a branch é a mesma
+alteração com refinamentos posteriores. Confira linha a linha antes; não
+resolva no escuro.
+
+**Como evitar:** seguir o guardrails, seção 10 — merge local com
+`git merge --no-ff` e `git push`, que preserva os hashes. Se o merge for feito
+pelo GitHub, use **"Create a merge commit"**; nunca "Squash and merge" enquanto
+houver branches locais saídas daquela.
