@@ -22,6 +22,7 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [010](010-juridico-cliente-sem-whatsapp.md)           | Cliente sem WhatsApp (CPF/RG) e tela do processo limpa   | Jurídico | Verificada por teste e subida real; aguarda validação no painel  |
 | [011](011-juridico-intimacao-leads-icones.md)         | Cartão da intimação, lead abrindo a conversa e ícones    | Jurídico | Verificada por teste e build; aguarda validação no painel        |
 | [012](012-juridico-indicador-alertas.md)              | Quantidade de alertas não lidos no sino do menu          | Jurídico | Verificada por teste e build; aguarda validação no painel        |
+| [013](013-juridico-ensaio-conteudo.md)                | Ensaio para gravação de conteúdo e título do Painel      | Jurídico | Typecheck e Prettier; script ainda não executado                 |
 
 ## O que foi enviado em 16/09/2026
 
@@ -123,3 +124,14 @@ em `main` depois da validação do responsável no painel.
 Saiu da branch da 011, que ainda aguarda validação e roda no painel do
 responsável; o merge em `main` leva as duas. Commit, push e merge depois da
 validação no painel.
+
+## Entrega 013 em 18/09/2026
+
+| Branch                            | Base                            | Conteúdo                                                  |
+| --------------------------------- | ------------------------------- | --------------------------------------------------------- |
+| `feat/juridico-alertas-indicador` | commit `63b7ea0` da própria 012 | Ensaio para gravação de conteúdo e título do Painel menor |
+
+Continua na mesma branch das entregas 011 e 012, que ainda aguardam validação;
+o merge em `main` leva as três. O script do ensaio de conteúdo **ainda não foi
+executado** (Docker desligado durante o trabalho). Commit, push e merge depois
+da execução e da validação do responsável.

@@ -85,7 +85,10 @@ automaticamente.
   permite ao advogado aprovar um aviso ao cliente (responda VER → resumo
   revisado). `bun run juridico:ensaio` grava uma publicação sintética para
   conferir esse fluxo sem esperar uma intimação real, e `... limpar` remove.
-  Ver [entrega 006](entregas/006-juridico-intimacao-processo.md).
+  Ver [entrega 006](entregas/006-juridico-intimacao-processo.md). Para gravar
+  vídeo do fluxo, com processo e textos apresentáveis,
+  `bun run juridico:ensaio-conteudo`
+  ([entrega 013](entregas/013-juridico-ensaio-conteudo.md)).
 
 Cada produto tem banco, domínio, instância WhatsApp e segredos próprios
 (`docs/deployment-separation.md` e `guardrails.md`, seção 3.1). O schema public
