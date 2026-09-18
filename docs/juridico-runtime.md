@@ -85,7 +85,10 @@ automaticamente.
   permite ao advogado aprovar um aviso ao cliente (responda VER → resumo
   revisado). `bun run juridico:ensaio` grava uma publicação sintética para
   conferir esse fluxo sem esperar uma intimação real, e `... limpar` remove.
-  Ver [entrega 006](entregas/006-juridico-intimacao-processo.md).
+  Ver [entrega 006](entregas/006-juridico-intimacao-processo.md). Para gravar
+  vídeo do fluxo, com processo e textos apresentáveis,
+  `bun run juridico:ensaio-conteudo`
+  ([entrega 013](entregas/013-juridico-ensaio-conteudo.md)).
 
 Cada produto tem banco, domínio, instância WhatsApp e segredos próprios
 (`docs/deployment-separation.md` e `guardrails.md`, seção 3.1). O schema public
@@ -165,11 +168,14 @@ sem criar outra linha no histórico. Pedir consulta enquanto já existe uma em
 andamento para o processo não cria fila duplicada: o painel avisa que o
 resultado aparecerá em Consultas quando o worker terminar.
 
-Mensagem parada também volta pelo painel, em Processos → Respostas pelo
-WhatsApp: **Reenviar** aparece para entrega `BLOCKED` (faltou template
-aprovado), `FAILED` (o provedor recusou) e `UNKNOWN` (envio incerto). O envio
-incerto exige um segundo clique de confirmação, porque pode já ter chegado ao
-cliente — nunca é repetido sozinho (guardrails 3.4). O reenvio só muda o
+Mensagem que não chega ao cliente vira alerta em **Alertas**, com **Ver
+processo**, para o advogado abrir o processo e tentar o contato manual
+(entrega 010). A seção Processos → Respostas pelo WhatsApp não existe mais.
+No cartão da intimação, aviso `FAILED`, `BLOCKED` (faltou template aprovado)
+ou `CANCELED` pode ser aprovado de novo, e aviso `UNKNOWN` (envio incerto) tem
+**Reenviar aviso**, com um segundo clique de confirmação, porque pode já ter
+chegado ao cliente — nunca é repetido sozinho (guardrails 3.4). A rota
+`POST /judicial/deliveries/:id/retry` continua na API. O reenvio só muda o
 estado: quem revalida concessão, opt-out e janela de 24 horas continua sendo o
 worker, imediatamente antes de enviar. Cada reenvio fica em
 `judicial.audit` (`QUERY_RETRIED`, `WHATSAPP_REQUEUED`) com o autor, e a

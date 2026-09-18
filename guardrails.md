@@ -108,6 +108,9 @@ chega", confira onde o callback está apontado (seção 5.2).
 | Jurídico: advogados e OABs (Equipe)  | `docs/entregas/008-juridico-equipe-advogados.md`, `docs/entregas/005-*`               |
 | Jurídico: follow-ups/Acompanhamentos | `docs/entregas/009-juridico-remover-acompanhamentos.md`                               |
 | Jurídico: cliente sem WhatsApp       | `docs/entregas/010-juridico-cliente-sem-whatsapp.md`, `docs/entregas/002-*`           |
+| Jurídico: clique no lead / ícones    | `docs/entregas/011-juridico-intimacao-leads-icones.md`                                |
+| Jurídico: indicador de alertas       | `docs/entregas/012-juridico-indicador-alertas.md`                                     |
+| Ensaio para gravação de conteúdo     | `docs/entregas/013-juridico-ensaio-conteudo.md`, `docs/entregas/006-*`                |
 | WhatsApp Contábil (Uazapi/Meta)      | `docs/uazapi.md`, `docs/meta-cloud.md`, `docs/mvp-whatsapp-automation.md`             |
 | Proposta, pagamento, OCR, documentos | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                  |
 | Docker, túnel, backup, deploy        | `docs/operations-runbook.md`, `docs/production.md`                                    |

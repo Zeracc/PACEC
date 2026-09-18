@@ -20,6 +20,9 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [008](008-juridico-equipe-advogados.md)               | Advogados e OABs na Equipe, processos citados por OAB    | Jurídico | Validada pelo responsável no painel em 16/09/2026                |
 | [009](009-juridico-remover-acompanhamentos.md)        | Remoção de Acompanhamentos (follow-ups) do Jurídico      | Jurídico | Verificada por teste e subida; aguarda validação no painel       |
 | [010](010-juridico-cliente-sem-whatsapp.md)           | Cliente sem WhatsApp (CPF/RG) e tela do processo limpa   | Jurídico | Verificada por teste e subida real; aguarda validação no painel  |
+| [011](011-juridico-intimacao-leads-icones.md)         | Cartão da intimação, lead abrindo a conversa e ícones    | Jurídico | Verificada por teste e build; aguarda validação no painel        |
+| [012](012-juridico-indicador-alertas.md)              | Quantidade de alertas não lidos no sino do menu          | Jurídico | Verificada por teste e build; aguarda validação no painel        |
+| [013](013-juridico-ensaio-conteudo.md)                | Ensaio para gravação de conteúdo e título do Painel      | Jurídico | Typecheck e Prettier; script ainda não executado                 |
 
 ## O que foi enviado em 16/09/2026
 
@@ -101,3 +104,34 @@ tabela 2.4 do `guardrails.md`, resolvido mantendo as duas. A validação
 completa (`bun run check`) rodou sobre o resultado integrado. A migration 011
 da entrega 010 já está aplicada no banco jurídico local. A validação das telas
 no painel pelo responsável segue pendente nas duas entregas.
+
+## Entrega 011 em 17/09/2026
+
+| Branch                                | Base                                             | Conteúdo                                                                                   |
+| ------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `feat/juridico-processo-leads-icones` | `fix/juridico-intimacao-espacamento` (`94c3631`) | Cartão da intimação em blocos, lead abrindo a conversa (404), Conversas sem H1, ícones SVG |
+
+A branch leva junto o `94c3631` (espaçamento do inteiro teor e tema escuro),
+que mexe no mesmo cartão e ainda não estava em `main`. Commit, push e merge
+em `main` depois da validação do responsável no painel.
+
+## Entrega 012 em 17/09/2026
+
+| Branch                            | Base                                              | Conteúdo                                        |
+| --------------------------------- | ------------------------------------------------- | ----------------------------------------------- |
+| `feat/juridico-alertas-indicador` | `feat/juridico-processo-leads-icones` (`877b56f`) | Quantidade de alertas não lidos no sino do menu |
+
+Saiu da branch da 011, que ainda aguarda validação e roda no painel do
+responsável; o merge em `main` leva as duas. Commit, push e merge depois da
+validação no painel.
+
+## Entrega 013 em 18/09/2026
+
+| Branch                            | Base                            | Conteúdo                                                  |
+| --------------------------------- | ------------------------------- | --------------------------------------------------------- |
+| `feat/juridico-alertas-indicador` | commit `63b7ea0` da própria 012 | Ensaio para gravação de conteúdo e título do Painel menor |
+
+Continua na mesma branch das entregas 011 e 012, que ainda aguardam validação;
+o merge em `main` leva as três. O script do ensaio de conteúdo **ainda não foi
+executado** (Docker desligado durante o trabalho). Commit, push e merge depois
+da execução e da validação do responsável.

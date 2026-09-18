@@ -171,6 +171,10 @@ html[data-theme='dark'] tbody tr:hover {
   background: #1a2828;
 }
 
+html[data-theme='dark'] tbody tr.djen-text-row:hover {
+  background: transparent;
+}
+
 html[data-theme='dark'] .stage-tag,
 html[data-theme='dark'] .status-tag.status-success {
   color: #83cfc6;
@@ -301,7 +305,10 @@ html[data-theme='dark'] .judicial-intimation-card label {
 }
 
 html[data-theme='dark'] .judicial-intimation-card .muted,
-html[data-theme='dark'] .judicial-intimation-block h3 {
+html[data-theme='dark'] .judicial-intimation-header small,
+html[data-theme='dark'] .judicial-intimation-facts dt,
+html[data-theme='dark'] .judicial-intimation-label,
+html[data-theme='dark'] .judicial-intimation-flow {
   color: #c9d6d1;
 }
 

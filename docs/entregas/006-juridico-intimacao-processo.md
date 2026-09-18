@@ -211,6 +211,11 @@ bun run juridico:ensaio limpar        # remove e confere que não sobrou nada
 O script recusa `NODE_ENV=production` e exibe o banco de destino antes de
 gravar.
 
+Para **gravar vídeo** desse mesmo fluxo, com processo e textos apresentáveis
+em vez das etiquetas "ENSAIO", use `bun run juridico:ensaio-conteudo`
+([entrega 013](013-juridico-ensaio-conteudo.md)). Ele usa a mesma mecânica e
+as mesmas proteções, em outra faixa de `djen_id`.
+
 ## Reversão
 
 Reverter os commits remove tela, rotas e cruzamento; o alerta geral volta a
