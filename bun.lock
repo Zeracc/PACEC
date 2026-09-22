@@ -63,14 +63,14 @@
         "@nestjs/core": "12.0.3",
         "@nestjs/platform-express": "12.0.3",
         "@nestjs/swagger": "12.0.1",
-        "@pacec/auth": "workspace:*",
         "@pacec/config": "workspace:*",
         "@pacec/crm": "workspace:*",
-        "@pacec/database": "workspace:*",
         "@pacec/djen-collector": "workspace:*",
         "@pacec/judicial": "workspace:*",
         "@pacec/judicial-store": "workspace:*",
         "@pacec/judicial-whatsapp": "workspace:*",
+        "@pacec/juridico-auth": "workspace:*",
+        "@pacec/juridico-database": "workspace:*",
         "@pacec/scheduling": "workspace:*",
         "@pacec/whatsapp": "workspace:*",
         "@types/cookie-parser": "^1.4.9",
@@ -176,10 +176,10 @@
       "name": "@pacec/crm",
       "version": "0.0.0",
       "dependencies": {
-        "@pacec/auth": "workspace:*",
         "@pacec/config": "workspace:*",
         "@pacec/contracts": "workspace:*",
-        "@pacec/database": "workspace:*",
+        "@pacec/juridico-auth": "workspace:*",
+        "@pacec/juridico-database": "workspace:*",
         "@pacec/logger": "workspace:*",
         "@pacec/scheduling": "workspace:*",
       },
@@ -226,8 +226,8 @@
       "name": "@pacec/judicial-store",
       "version": "0.0.0",
       "dependencies": {
-        "@pacec/database": "workspace:*",
         "@pacec/judicial": "workspace:*",
+        "@pacec/juridico-database": "workspace:*",
         "@pacec/scheduling": "workspace:*",
         "@types/pg": "^8.15.4",
         "pg": "^8.16.3",
@@ -244,6 +244,23 @@
         "@pacec/judicial-store": "workspace:*",
         "@pacec/whatsapp": "workspace:*",
         "zod": "^3.24.2",
+      },
+    },
+    "packages/juridico-auth": {
+      "name": "@pacec/juridico-auth",
+      "version": "0.0.0",
+      "dependencies": {
+        "@pacec/config": "workspace:*",
+        "@pacec/juridico-database": "workspace:*",
+        "@pacec/logger": "workspace:*",
+        "@types/express": "^5.0.5",
+        "express": "^5.2.1",
+        "jose": "^6.1.3",
+      },
+      "peerDependencies": {
+        "@nestjs/common": "12.0.3",
+        "@nestjs/core": "12.0.3",
+        "@nestjs/swagger": "12.0.1",
       },
     },
     "packages/juridico-database": {
@@ -594,6 +611,8 @@
     "@pacec/judicial-whatsapp": ["@pacec/judicial-whatsapp@workspace:packages/judicial-whatsapp"],
 
     "@pacec/juridico-api": ["@pacec/juridico-api@workspace:apps/juridico-api"],
+
+    "@pacec/juridico-auth": ["@pacec/juridico-auth@workspace:packages/juridico-auth"],
 
     "@pacec/juridico-database": ["@pacec/juridico-database@workspace:packages/juridico-database"],
 
