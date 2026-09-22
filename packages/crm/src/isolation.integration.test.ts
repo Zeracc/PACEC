@@ -209,15 +209,13 @@ async function cleanup() {
   });
   const organizationId = { in: organizations.map((row) => row.id) };
   // Ordem das dependências: Appointment→Contact/Service e Lead→Contact/Stage
-  // são RESTRICT. LeadHistory, AuditLog e FollowUp entram porque os próprios
-  // serviços gravam neles durante os testes.
+  // são RESTRICT. LeadHistory e AuditLog entram porque os próprios serviços
+  // gravam neles durante os testes.
   for (const tabela of ['deliveries', 'queries', 'grants', 'inbound', 'cases'])
     await prisma.$executeRawUnsafe(
       `DELETE FROM judicial.${tabela} WHERE organization_id = ANY($1::uuid[])`,
       organizations.map((row) => row.id),
     );
-  await prisma.followUp.deleteMany({ where: { organizationId } });
-  await prisma.outboxMessage.deleteMany({ where: { organizationId } });
   await prisma.appointment.deleteMany({ where: { organizationId } });
   await prisma.notification.deleteMany({ where: { organizationId } });
   await prisma.leadHistory.deleteMany({ where: { organizationId } });
@@ -488,37 +486,11 @@ describe('CRM: separação de dados entre escritórios', () => {
   });
 });
 
-// A outbox é a fila do worker do Contábil, que não roda no Jurídico
-// (guardrails 3.3). Evento gravado ali nunca é lido e só acumula: eram 56
-// parados no banco jurídico em 22/09/2026 (entrega 018).
-describe('CRM: nada vai para a outbox do Contábil', () => {
-  test('mover, atribuir, encerrar e desqualificar não gravam evento', async () => {
-    const prisma = getPrismaClient();
-    const antes = await prisma.outboxMessage.count({
-      where: { organizationId: officeA.organizationId },
-    });
-
-    await leads.move(officeA.session, officeA.leadId, officeA.secondStageId);
-    await leads.assign(officeA.session, officeA.leadId, officeA.colleagueId);
-    await leads.outcome(officeA.session, officeA.leadId, 'LOST', 'sem retorno');
-    await conversations.disqualify(
-      officeA.session,
-      officeA.conversationId,
-      'fora do escopo do escritório',
-    );
-
-    const depois = await prisma.outboxMessage.count({
-      where: { organizationId: officeA.organizationId },
-    });
-    expect(depois - antes).toBe(0);
-  });
-});
-
 // Resposta digitada na tela Conversas. Antes ia para a OutboxMessage, a fila
 // do worker do Contábil, que não roda no Jurídico: ficava "na fila" para
 // sempre (problemas-recorrentes, item 14; entrega 019).
 describe('CRM: resposta pelo painel entra na fila do Jurídico', () => {
-  test('cria entrega PANEL_REPLY ligada à mensagem, e nada na outbox', async () => {
+  test('cria entrega PANEL_REPLY ligada à mensagem do painel', async () => {
     const prisma = getPrismaClient();
     const externalInstanceId = `instancia-${randomUUID().slice(0, 8)}`;
     const instance = await prisma.whatsAppInstance.create({
@@ -576,14 +548,91 @@ describe('CRM: resposta pelo painel entra na fila do Jurídico', () => {
       status: 'PENDING',
       approved_by: officeA.userId,
     });
-
-    expect(
-      await prisma.outboxMessage.count({
-        where: { organizationId: officeA.organizationId },
-      }),
-    ).toBe(0);
   });
 
+  // A confirmação de reunião saía pela outbox do Contábil, como a resposta do
+  // painel: também não chegava ao cliente (entrega 021).
+  test('remarcar reunião põe a confirmação na fila do Jurídico', async () => {
+    const prisma = getPrismaClient();
+    // A conversa precisa de conexão ativa para a confirmação sair; o teste
+    // não depende do que outro teste deixou.
+    const conversa = await prisma.conversation.findUniqueOrThrow({
+      where: { id: officeA.conversationId },
+      select: { whatsappInstanceId: true },
+    });
+    if (!conversa.whatsappInstanceId) {
+      const instancia = await prisma.whatsAppInstance.create({
+        data: {
+          organizationId: officeA.organizationId,
+          provider: 'UAZAPI',
+          externalInstanceId: `agenda-${randomUUID().slice(0, 8)}`,
+          displayName: 'Conexão do escritório',
+          isActive: true,
+        },
+      });
+      await prisma.conversation.update({
+        where: { id: officeA.conversationId },
+        data: { whatsappInstanceId: instancia.id },
+      });
+    }
+    // O motor de agenda exige horário de atendimento configurado.
+    await prisma.organization.update({
+      where: { id: officeA.organizationId },
+      data: {
+        timezone: 'America/Sao_Paulo',
+        businessHours: {
+          monday: ['00:00', '23:59'],
+          tuesday: ['00:00', '23:59'],
+          wednesday: ['00:00', '23:59'],
+          thursday: ['00:00', '23:59'],
+          friday: ['00:00', '23:59'],
+          saturday: ['00:00', '23:59'],
+          sunday: ['00:00', '23:59'],
+        },
+      },
+    });
+    // Reunião própria: os testes anteriores concluem e cancelam a do cenário.
+    const inicio = new Date(Date.now() + 2 * 24 * 60 * 60_000);
+    inicio.setHours(9, 0, 0, 0);
+    const reuniao = await prisma.appointment.create({
+      data: {
+        organizationId: officeA.organizationId,
+        leadId: officeA.leadId,
+        conversationId: officeA.conversationId,
+        contactId: officeA.contactId,
+        serviceId: officeA.serviceId,
+        startsAt: inicio,
+        endsAt: new Date(inicio.getTime() + 60 * 60_000),
+        timezone: 'America/Sao_Paulo',
+        status: 'SCHEDULED',
+        source: 'PANEL',
+      },
+    });
+    const novoHorario = new Date(Date.now() + 3 * 24 * 60 * 60_000);
+    novoHorario.setHours(10, 0, 0, 0);
+    await appointments.reschedule(
+      officeA.session,
+      reuniao.id,
+      novoHorario.toISOString(),
+    );
+
+    const mensagem = await prisma.message.findFirstOrThrow({
+      where: {
+        organizationId: officeA.organizationId,
+        direction: 'OUTBOUND',
+        content: { contains: 'reagendada' },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    const entregas = await prisma.$queryRawUnsafe<{ kind: string }[]>(
+      `SELECT kind FROM judicial.deliveries
+        WHERE organization_id = $1::uuid AND crm_message_id = $2::uuid`,
+      officeA.organizationId,
+      mensagem.id,
+    );
+    expect(entregas).toHaveLength(1);
+    expect(entregas[0]!.kind).toBe('PANEL_REPLY');
+  });
   test('tentar de novo devolve a falha à fila, mas nunca o envio incerto', async () => {
     const prisma = getPrismaClient();
     const mensagem = await prisma.message.findFirstOrThrow({
