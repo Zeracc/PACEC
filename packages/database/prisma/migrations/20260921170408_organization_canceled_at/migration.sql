@@ -1,0 +1,11 @@
+-- Marca o encerramento do contrato do escritório. A retenção conta os prazos a
+-- partir desta data (docs/juridico-runtime.md, "Retenção de dados").
+-- Aditiva e anulável: escritório ativo continua com NULL, e o Contábil não usa
+-- a coluna.
+--
+-- O `prisma migrate dev` gerou junto um drift pré-existente do repositório
+-- (DROP DEFAULT no `id` de 14 tabelas e dois índices renomeados), sem relação
+-- com esta mudança. Removido daqui de propósito: migration é aditiva e de
+-- escopo mínimo (guardrails 6 e 6.1). O drift continua registrado para ser
+-- resolvido por decisão própria.
+ALTER TABLE "Organization" ADD COLUMN "canceledAt" TIMESTAMPTZ(3);

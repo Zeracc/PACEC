@@ -225,6 +225,10 @@ model Organization {
   businessHours               Json?
   postClosingFollowUpsEnabled Boolean                       @default(true)
   postClosingFollowUpSettings Json?
+  /// Marca o encerramento do contrato do escritório. É a partir dela que a
+  /// retenção conta os prazos (docs/juridico-runtime.md). Nula = ativo.
+  /// Coluna do schema compartilhado, mas hoje só o Jurídico a usa.
+  canceledAt                  DateTime?                     @db.Timestamptz(3)
   users                       User[]
   sessions                    Session[]
   whatsappInstances           WhatsAppInstance[]

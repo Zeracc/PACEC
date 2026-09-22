@@ -46,6 +46,7 @@
     "juridico:db:status": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run --filter @pacec/database migrate:status",
     "juridico:db:deploy": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run --filter @pacec/database migrate:deploy",
     "juridico:migrate": "bun --env-file=.env.juridico packages/judicial-store/src/migrate.ts",
+    "juridico:retencao": "bun --env-file=.env.juridico packages/judicial-store/src/retencao.ts",
     "juridico:ensaio": "bun --env-file=.env.juridico packages/judicial-store/src/ensaio-intimacao.ts",
     "juridico:ensaio-conteudo": "bun --env-file=.env.juridico packages/judicial-store/src/ensaio-conteudo.ts",
     "juridico:concorrencia": "bun --env-file=.env.juridico packages/judicial-store/src/teste-concorrencia.ts",
