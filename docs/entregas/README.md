@@ -24,6 +24,7 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [012](012-juridico-indicador-alertas.md)              | Quantidade de alertas não lidos no sino do menu                  | Jurídico | Verificada por teste e build; aguarda validação no painel            |
 | [013](013-juridico-ensaio-conteudo.md)                | Ensaio para gravação de conteúdo e título do Painel              | Jurídico | Typecheck e Prettier; script ainda não executado                     |
 | [014](014-juridico-implantacao-container.md)          | Implantação em container, backup verificado e separação de dados | Jurídico | Verificada com a pilha em execução; aguarda validação do responsável |
+| [015](015-juridico-separacao-trava.md)                | Separação do Jurídico, etapa 1: teste que trava dependências     | Jurídico | Verificada por teste e mutação; aguarda validação do responsável     |
 
 ## O que foi enviado em 16/09/2026
 

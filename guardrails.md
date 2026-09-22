@@ -95,30 +95,31 @@ chega", confira onde o callback está apontado (seção 5.2).
 
 ### 2.4 Documentos por área
 
-| Área alterada                           | Leia antes                                                                            |
-| --------------------------------------- | ------------------------------------------------------------------------------------- |
-| Qualquer investigação de sintoma        | `docs/problemas-recorrentes.md`                                                       |
-| Separação Contábil/Jurídico             | `docs/deployment-separation.md`, `docs/entregas/001-*`                                |
-| Jurídico: runtime, banco, consultas     | `docs/juridico-runtime.md`, `docs/architecture/juridico.md`                           |
-| Jurídico: WhatsApp                      | `docs/entregas/002-juridico-whatsapp.md`, `docs/entregas/003-*`, `docs/meta-cloud.md` |
-| Jurídico: catálogo e agendamento        | `docs/entregas/004-juridico-catalogo-servicos.md`, `docs/juridico-runtime.md`         |
-| Jurídico: intimações do DJEN por OAB    | `docs/entregas/005-juridico-intimacoes-djen.md`, `packages/djen-collector/README.md`  |
-| Jurídico: intimação x processo/aviso    | `docs/entregas/006-juridico-intimacao-processo.md`, `docs/entregas/005-*`             |
-| Jurídico: reprocessar consulta/envio    | `docs/entregas/007-juridico-reprocessamento-painel.md`, `docs/juridico-runtime.md`    |
-| Jurídico: advogados e OABs (Equipe)     | `docs/entregas/008-juridico-equipe-advogados.md`, `docs/entregas/005-*`               |
-| Jurídico: follow-ups/Acompanhamentos    | `docs/entregas/009-juridico-remover-acompanhamentos.md`                               |
-| Jurídico: cliente sem WhatsApp          | `docs/entregas/010-juridico-cliente-sem-whatsapp.md`, `docs/entregas/002-*`           |
-| Jurídico: clique no lead / ícones       | `docs/entregas/011-juridico-intimacao-leads-icones.md`                                |
-| Jurídico: indicador de alertas          | `docs/entregas/012-juridico-indicador-alertas.md`                                     |
-| Jurídico: implantação, backup, retenção | `docs/entregas/014-juridico-implantacao-container.md`                                 |
-| Ensaio para gravação de conteúdo        | `docs/entregas/013-juridico-ensaio-conteudo.md`, `docs/entregas/006-*`                |
-| WhatsApp Contábil (Uazapi/Meta)         | `docs/uazapi.md`, `docs/meta-cloud.md`, `docs/mvp-whatsapp-automation.md`             |
-| Proposta, pagamento, OCR, documentos    | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                  |
-| Docker, túnel, backup, deploy           | `docs/operations-runbook.md`, `docs/production.md`                                    |
-| Jurídico: implantação em container      | `docs/operations-runbook.md` (seção "PACEC Jurídico: pilha própria")                  |
-| Homologação                             | `docs/pilot-homologation.md`                                                          |
-| Estilos do painel                       | `apps/*/app/styles/README.md`                                                         |
-| O que já foi entregue e enviado         | `docs/entregas/README.md`                                                             |
+| Área alterada                           | Leia antes                                                                              |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| Qualquer investigação de sintoma        | `docs/problemas-recorrentes.md`                                                         |
+| Separação Contábil/Jurídico             | `docs/deployment-separation.md`, `docs/entregas/001-*`                                  |
+| Jurídico: runtime, banco, consultas     | `docs/juridico-runtime.md`, `docs/architecture/juridico.md`                             |
+| Jurídico: WhatsApp                      | `docs/entregas/002-juridico-whatsapp.md`, `docs/entregas/003-*`, `docs/meta-cloud.md`   |
+| Jurídico: catálogo e agendamento        | `docs/entregas/004-juridico-catalogo-servicos.md`, `docs/juridico-runtime.md`           |
+| Jurídico: intimações do DJEN por OAB    | `docs/entregas/005-juridico-intimacoes-djen.md`, `packages/djen-collector/README.md`    |
+| Jurídico: intimação x processo/aviso    | `docs/entregas/006-juridico-intimacao-processo.md`, `docs/entregas/005-*`               |
+| Jurídico: reprocessar consulta/envio    | `docs/entregas/007-juridico-reprocessamento-painel.md`, `docs/juridico-runtime.md`      |
+| Jurídico: advogados e OABs (Equipe)     | `docs/entregas/008-juridico-equipe-advogados.md`, `docs/entregas/005-*`                 |
+| Jurídico: follow-ups/Acompanhamentos    | `docs/entregas/009-juridico-remover-acompanhamentos.md`                                 |
+| Jurídico: cliente sem WhatsApp          | `docs/entregas/010-juridico-cliente-sem-whatsapp.md`, `docs/entregas/002-*`             |
+| Jurídico: clique no lead / ícones       | `docs/entregas/011-juridico-intimacao-leads-icones.md`                                  |
+| Jurídico: indicador de alertas          | `docs/entregas/012-juridico-indicador-alertas.md`                                       |
+| Jurídico: implantação, backup, retenção | `docs/entregas/014-juridico-implantacao-container.md`                                   |
+| Jurídico: separação e repositório único | `docs/entregas/015-juridico-separacao-trava.md`, `scripts/juridico-repo/manifesto.json` |
+| Ensaio para gravação de conteúdo        | `docs/entregas/013-juridico-ensaio-conteudo.md`, `docs/entregas/006-*`                  |
+| WhatsApp Contábil (Uazapi/Meta)         | `docs/uazapi.md`, `docs/meta-cloud.md`, `docs/mvp-whatsapp-automation.md`               |
+| Proposta, pagamento, OCR, documentos    | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                    |
+| Docker, túnel, backup, deploy           | `docs/operations-runbook.md`, `docs/production.md`                                      |
+| Jurídico: implantação em container      | `docs/operations-runbook.md` (seção "PACEC Jurídico: pilha própria")                    |
+| Homologação                             | `docs/pilot-homologation.md`                                                            |
+| Estilos do painel                       | `apps/*/app/styles/README.md`                                                           |
+| O que já foi entregue e enviado         | `docs/entregas/README.md`                                                               |
 
 ---
 
@@ -181,6 +182,12 @@ chega", confira onde o callback está apontado (seção 5.2).
 - Não introduzir microsserviço, Redis ou nova infraestrutura sem decisão
   registrada.
 - `NODE_ENV=production` continua bloqueado no Jurídico até a homologação.
+- O Jurídico será um repositório próprio (decisão do responsável,
+  22/09/2026). Ele só pode alcançar o que está em
+  `scripts/juridico-repo/manifesto.json`; o que ainda liga os dois produtos
+  está listado ali como pendência, com a etapa que a resolve.
+  `separacao.test.ts` falha se o Jurídico passar a depender de algo novo do
+  Contábil. Não acrescente pendência para fazer o teste passar.
 
 ### 3.4 Regras de negócio jurídicas
 
