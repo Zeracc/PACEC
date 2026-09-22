@@ -119,7 +119,8 @@ chega", confira onde o callback está apontado (seção 5.2).
 | Proposta, pagamento, OCR, documentos    | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                                                                         |
 | Docker, túnel, backup, deploy           | `docs/operations-runbook.md`, `docs/production.md`                                                                                           |
 | Jurídico: implantação em container      | `docs/operations-runbook.md` (seção "PACEC Jurídico: pilha própria")                                                                         |
-| Homologação                             | `docs/pilot-homologation.md`                                                                                                                 |
+| Homologação do Jurídico                 | `docs/juridico-homologation.md`                                                                                                              |
+| Homologação do Contábil (piloto)        | `docs/pilot-homologation.md`                                                                                                                 |
 | Estilos do painel                       | `apps/*/app/styles/README.md`                                                                                                                |
 | O que já foi entregue e enviado         | `docs/entregas/README.md`                                                                                                                    |
 
@@ -410,7 +411,10 @@ a cada mudança.
   painel (8080). Não registrar URL de webhook com segredo em logs.
 - Deploy externo, DNS, webhooks, túnel público e envio de mensagens reais
   somente após autorização e homologação.
-- Não use dados reais de clientes antes de concluir `docs/pilot-homologation.md`.
+- Não use dados reais de clientes antes de concluir a homologação do produto:
+  `docs/juridico-homologation.md` (Jurídico) ou `docs/pilot-homologation.md`
+  (Contábil). O roteiro do Jurídico tem 27 cenários e exige confirmação por
+  escrito do responsável antes de destravar produção.
 - Segredos de produção são gerados na própria VM; nunca reutilize os locais.
 
 ---

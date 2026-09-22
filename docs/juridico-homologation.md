@@ -1,0 +1,132 @@
+# Homologação do PACEC Jurídico
+
+> `docs/pilot-homologation.md` é o roteiro do **Contábil** (abertura de
+> empresa, `ALLOW_PILOT_CONFIGURATION`, projeto Compose `pacec-pilot`). Este é
+> o do Jurídico. A sequência executável de Docker, migração, backup e túnel
+> está no [runbook operacional](operations-runbook.md).
+
+Enquanto este roteiro não estiver concluído e assinado, valem as travas do
+guardrails 9: **não use dados reais de clientes**, `NODE_ENV=production`
+continua bloqueado e nenhum envio real acontece sem autorização por escrito.
+
+## Antes de começar
+
+| Item                                                                                   | Como confirmar                                                             |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Banco do Jurídico exclusivo da homologação, com backup verificado                      | `scripts/backup-juridico-postgres.ps1` termina com "Verified"              |
+| Migrations aplicadas                                                                   | `bun run juridico:db:status` diz "up to date"                              |
+| `dev:juridico` (ou a pilha do Compose) rodando o código atual                          | hora de início do processo na porta 3101 posterior ao último `bun install` |
+| Conexão do escritório cadastrada e ativa                                               | Configurações → Conectar WhatsApp mostra a conexão                         |
+| Túnel ativo apontando para a porta do Jurídico                                         | guardrails 5.2, item 1                                                     |
+| Callback do aplicativo Meta apontando para a rota do Jurídico                          | guardrails 2.3 e 5.2, item 2                                               |
+| Catálogo com pelo menos um serviço ativo e horário de atendimento configurado          | tela Catálogo → "Prévia do WhatsApp" mostra o menu                         |
+| Pelo menos um processo cadastrado e uma OAB na Equipe                                  | telas Processos e Equipe → Advogados                                       |
+| Participante de teste que **consentiu** receber mensagens, com número próprio de teste | combinado por escrito com a pessoa                                         |
+
+Uma pessoa faz o papel de cliente pelo WhatsApp e outra opera o painel. Os dois
+papéis podem ser da mesma pessoa, em dois aparelhos.
+
+## Como registrar a evidência
+
+Em cada cenário, anote **data, quem executou, o resultado e onde ele aparece**.
+Evidência boa é a linha do banco, o log ou a tela — não a lembrança:
+
+- entrada do cliente: `SELECT created_at, phone FROM judicial.inbound ORDER BY created_at DESC LIMIT 5;`
+- envio: `SELECT kind, status, failure_code, created_at FROM judicial.deliveries ORDER BY created_at DESC LIMIT 5;`
+- mensagem no painel: `SELECT direction, status, "failureCode" FROM "Message" ORDER BY "createdAt" DESC LIMIT 5;`
+- decisão da equipe: `SELECT action, "createdAt" FROM "AuditLog" ORDER BY "createdAt" DESC LIMIT 10;`
+- log da aplicação: eventos `judicial.*` no terminal do `dev:juridico`.
+
+Nunca cole telefone, CPF, conteúdo de mensagem de cliente ou segredo nas
+anotações (guardrails 5.1).
+
+## Roteiro
+
+Classifique cada falha como **bloqueante, alta, média ou baixa**.
+
+### Entrada e atendimento
+
+|   # | Cenário                                   | Resultado esperado                                                                        | Status   |
+| --: | ----------------------------------------- | ----------------------------------------------------------------------------------------- | -------- |
+|   1 | Cliente novo manda a primeira mensagem    | Contato, lead na primeira etapa e conversa criados uma vez; opt-in de atendimento gravado | Pendente |
+|   2 | Cliente recebe o menu                     | Botões "Consultar processo" e "Falar com a equipe"; só serviços ativos na lista           | Pendente |
+|   3 | Cliente pede para falar com a equipe      | Conversa fica aguardando atendimento, equipe é notificada uma vez, menu não se repete     | Pendente |
+|   4 | Cliente manda a mesma mensagem duas vezes | Nada é duplicado (recebimento idempotente)                                                | Pendente |
+
+### Consulta processual
+
+|   # | Cenário                                           | Resultado esperado                                                                     | Status   |
+| --: | ------------------------------------------------- | -------------------------------------------------------------------------------------- | -------- |
+|   5 | Cliente pede consulta de processo **sem** vínculo | Recusa educada; nenhuma informação do processo é revelada                              | Pendente |
+|   6 | Equipe aprova o vínculo no painel                 | Aprovação fica na auditoria com quem aprovou                                           | Pendente |
+|   7 | Cliente pede a consulta de novo                   | Consulta entra na fila e o worker executa                                              | Pendente |
+|   8 | Consulta conclui                                  | Resumo chega ao cliente; a primeira consulta **não** apresenta o passado como novidade | Pendente |
+|   9 | Consulta falha (tribunal fora do ar, captcha)     | Mensagem diz que não foi possível consultar e **não** afirma ausência de novidades     | Pendente |
+|  10 | Vínculo revogado antes do envio                   | Nada é enviado                                                                         | Pendente |
+
+### Intimações do DJEN
+
+|   # | Cenário                                        | Resultado esperado                                               | Status   |
+| --: | ---------------------------------------------- | ---------------------------------------------------------------- | -------- |
+|  11 | Varredura por OAB traz intimação               | Intimação aparece na tela com o inteiro teor                     | Pendente |
+|  12 | Intimação é ligada a um processo do escritório | Vínculo visível na tela do processo                              | Pendente |
+|  13 | Advogado aprova o aviso ao cliente             | Aviso curto é enviado; o resumo só sai quando o cliente responde | Pendente |
+|  14 | Cliente responde pedindo o resumo              | Resumo aprovado chega; nada é enviado sem aprovação              | Pendente |
+
+### Painel e atendimento humano
+
+|   # | Cenário                                           | Resultado esperado                                                                   | Status   |
+| --: | ------------------------------------------------- | ------------------------------------------------------------------------------------ | -------- |
+|  15 | Atendente responde pelo painel                    | Cliente recebe; a mensagem sai de "Na fila" para "Enviada" na tela (entrega 019)     | Pendente |
+|  16 | Envio falha                                       | Painel mostra a falha com o código; "tentar de novo" devolve à fila                  | Pendente |
+|  17 | Envio incerto                                     | Não é repetido sozinho; o reenvio exige confirmação e fica na auditoria              | Pendente |
+|  18 | Fora da janela de 24 horas, sem template aprovado | Envio fica bloqueado e aparece no painel; nada sai escondido                         | Pendente |
+|  19 | Cliente manda `SAIR`                              | Pendências canceladas, consentimento revogado; mensagem comum depois **não** reativa | Pendente |
+
+### Agenda
+
+|   # | Cenário                             | Resultado esperado                                            | Status   |
+| --: | ----------------------------------- | ------------------------------------------------------------- | -------- |
+|  20 | Cliente agenda pelo WhatsApp        | Horários respeitam expediente e fuso; a reserva é única       | Pendente |
+|  21 | Reunião aparece no painel           | Agenda e detalhe do lead mostram o mesmo registro             | Pendente |
+|  22 | Equipe marca ou remarca pelo painel | Cliente recebe a confirmação (entrega 021)                    | Pendente |
+|  23 | Equipe conclui ou cancela a reunião | Histórico e auditoria registram; nada é enviado indevidamente | Pendente |
+
+### Administração e isolamento
+
+|   # | Cenário                                          | Resultado esperado                                                                               | Status   |
+| --: | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ | -------- |
+|  24 | Painel reflete o que aconteceu                   | Processos sem consulta, envios por situação e recebidas em 24h batem com o cenário (entrega 020) | Pendente |
+|  25 | Segundo escritório de teste                      | Não enxerga nenhum dado do primeiro em nenhuma tela                                              | Pendente |
+|  26 | Encerrar um escritório pela tela **Escritórios** | Exige o nome digitado, fica na auditoria e começa a contagem da retenção                         | Pendente |
+|  27 | Reiniciar a aplicação com dados do cenário       | Nada se perde; filas retomam de onde pararam                                                     | Pendente |
+
+## O que já está coberto por teste automático
+
+Estes pontos não precisam ser provados de novo à mão; se falharem aqui, é
+regressão e o teste correspondente deve ser corrigido junto:
+
+| Assunto                                                    | Teste                                             |
+| ---------------------------------------------------------- | ------------------------------------------------- |
+| Isolamento entre escritórios no CRM                        | `packages/crm/src/isolation.integration.test.ts`  |
+| Tela Escritórios não vaza dado de cliente                  | `apps/juridico-api/src/judicial-offices.test.ts`  |
+| Fila, idempotência, opt-out, janela de 24h                 | `packages/judicial-store/src/store.test.ts`       |
+| Resposta do painel e confirmação de reunião entram na fila | `store.test.ts` e `isolation.integration.test.ts` |
+| Prazos de retenção                                         | `packages/judicial-store/src/retencao.test.ts`    |
+| Números do Painel                                          | `isolation.integration.test.ts`                   |
+
+O que a homologação prova e o teste não prova: **a mensagem chegando no
+celular de uma pessoa**, o tribunal respondendo de verdade, o captcha, o texto
+sendo compreensível e o tempo de resposta sendo aceitável.
+
+## Encerramento
+
+A homologação só está concluída quando:
+
+1. os 27 cenários têm evidência registrada;
+2. não há falha bloqueante nem alta em aberto;
+3. o responsável confirma **por escrito** que o fluxo é utilizável.
+
+Só então caem as travas: `NODE_ENV=production`, túnel e domínio definitivos e
+o repontamento do callback Meta — cada um com autorização própria
+(guardrails 3.3 e 9).
