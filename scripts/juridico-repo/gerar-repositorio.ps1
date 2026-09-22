@@ -128,6 +128,12 @@ try {
   @(
     '# Banco de testes do Jurídico: descartável, em memória (tmpfs).',
     '# `bun run juridico:db:test:deploy` sobe este container e aplica o schema.',
+    '#',
+    '# O nome do projeto é o mesmo do repositório de origem de propósito: se a',
+    '# máquina já tiver o container de testes, este Compose o adota em vez de',
+    '# tentar criar outro com o mesmo nome e falhar.',
+    'name: pacec',
+    '',
     'services:'
   ) + $servico | Set-Content docker-compose.yml -Encoding utf8NoBOM
 
@@ -156,6 +162,11 @@ Gerado por scripts/juridico-repo/gerar-repositorio.ps1.
     Passo 'bun install no repositório gerado'
     bun install
     if ($LASTEXITCODE -ne 0) { throw 'bun install falhou no repositório gerado' }
+    # O build do painel exige a URL pública da API, que vem do .env.juridico
+    # e não viaja junto (segredo nenhum viaja). Na verificação, um valor local.
+    if (-not $env:NEXT_PUBLIC_JURIDICO_API_URL) {
+      $env:NEXT_PUBLIC_JURIDICO_API_URL = 'http://localhost:3101'
+    }
     Passo 'bun run check no repositório gerado'
     bun run check
     if ($LASTEXITCODE -ne 0) { throw 'check falhou no repositório gerado' }
