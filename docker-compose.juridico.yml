@@ -1,0 +1,109 @@
+# PACEC Jurídico — pilha própria e completa.
+#
+# Não é overlay do docker-compose.yml do Contábil, e não deve ser combinado com
+# ele: os dois produtos têm banco, domínio, instância WhatsApp e segredos
+# próprios (guardrails 3.1). Use sempre com o nome de projeto `pacec-juridico`:
+#
+#   docker compose -p pacec-juridico -f docker-compose.juridico.yml up -d
+#
+# O ambiente vem do .env.juridico e só dele. Nenhuma porta é publicada em
+# interface pública: tudo fica em 127.0.0.1 e quem expõe é o Cloudflare Tunnel.
+name: pacec-juridico
+
+services:
+  juridico-db:
+    image: postgres:17-alpine
+    container_name: pacec-juridico-compose-db
+    environment:
+      POSTGRES_DB: pacec_juridico
+      POSTGRES_USER: juridico
+      POSTGRES_PASSWORD: ${JURIDICO_POSTGRES_PASSWORD:?Defina JURIDICO_POSTGRES_PASSWORD}
+    ports:
+      # Só loopback, e porta diferente da 5544 do container local avulso, para
+      # os dois poderem coexistir sem disputa enquanto a migração não é feita.
+      - '127.0.0.1:${JURIDICO_POSTGRES_PORT:-5545}:5432'
+    volumes:
+      - juridico_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U juridico -d pacec_juridico']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  juridico-api:
+    build:
+      context: .
+      dockerfile: apps/juridico-api/Dockerfile
+    container_name: pacec-juridico-api
+    env_file:
+      - .env.juridico
+    environment:
+      # A guarda de produção de apps/juridico-api/src/main.ts continua ativa
+      # até a homologação terminar. Este valor é explícito para que um
+      # NODE_ENV=production esquecido no .env.juridico não passe por engano.
+      # "staging" é o mesmo valor do piloto contábil e um dos três aceitos
+      # pelo schema de ambiente (development, staging, production).
+      NODE_ENV: staging
+      JURIDICO_API_HOST: 0.0.0.0
+      JURIDICO_API_PORT: '3101'
+      JURIDICO_DATABASE_URL: postgresql://juridico:${JURIDICO_POSTGRES_PASSWORD}@juridico-db:5432/pacec_juridico?schema=public
+      DATABASE_URL: postgresql://juridico:${JURIDICO_POSTGRES_PASSWORD}@juridico-db:5432/pacec_juridico?schema=public
+      # O painel é servido pelo nginx na mesma origem, então a origem aceita
+      # pela API é o hostname público do painel.
+      JURIDICO_WEB_ORIGIN: ${JURIDICO_PUBLIC_URL:?Defina JURIDICO_PUBLIC_URL}
+      COOKIE_SECURE: 'true'
+    depends_on:
+      juridico-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  juridico-web:
+    build:
+      context: .
+      dockerfile: apps/juridico-web/Dockerfile
+      args:
+        # Embutido no build: é o navegador do usuário que chama a API, então
+        # precisa ser a URL pública. Mudou a URL, reconstrói a imagem.
+        NEXT_PUBLIC_JURIDICO_API_URL: ${JURIDICO_PUBLIC_URL:?Defina JURIDICO_PUBLIC_URL}/api
+    container_name: pacec-juridico-web
+    environment:
+      PORT: '3102'
+    depends_on:
+      - juridico-api
+    restart: unless-stopped
+
+  juridico-worker:
+    build:
+      context: .
+      dockerfile: apps/juridico-worker/Dockerfile
+    container_name: pacec-juridico-worker
+    env_file:
+      - .env.juridico
+    environment:
+      NODE_ENV: staging
+      JURIDICO_DATABASE_URL: postgresql://juridico:${JURIDICO_POSTGRES_PASSWORD}@juridico-db:5432/pacec_juridico?schema=public
+      DATABASE_URL: postgresql://juridico:${JURIDICO_POSTGRES_PASSWORD}@juridico-db:5432/pacec_juridico?schema=public
+    depends_on:
+      juridico-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  juridico-nginx:
+    image: nginx:1.27-alpine
+    container_name: pacec-juridico-nginx
+    volumes:
+      - ./deploy/nginx.juridico.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      # 8090 = painel e API; 8091 = somente webhook. Nunca aponte o hostname
+      # público de webhook para a 8090: desligar o Access nele publicaria a
+      # tela de login junto.
+      - '127.0.0.1:${JURIDICO_PANEL_PORT:-8090}:8090'
+      - '127.0.0.1:${JURIDICO_HOOKS_PORT:-8091}:8091'
+    depends_on:
+      - juridico-api
+      - juridico-web
+    restart: unless-stopped
+
+volumes:
+  juridico_postgres_data:

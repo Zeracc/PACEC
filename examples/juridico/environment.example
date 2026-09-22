@@ -13,6 +13,10 @@ JURIDICO_WEB_ORIGIN=http://localhost:3102
 PORT=3102
 NEXT_PUBLIC_JURIDICO_API_URL=http://localhost:3101
 JURIDICO_API_PORT=3101
+# Interface onde a API escuta. O padrão é o loopback; em container precisa ser
+# 0.0.0.0, senão nada alcança a API de fora dele. Só exponha atrás de proxy.
+JURIDICO_API_HOST=127.0.0.1
+# true assim que o painel for servido por HTTPS (túnel ou proxy).
 COOKIE_SECURE=false
 # Ativação explícita da consulta real para homologação:
 JURIDICO_ENABLE_TJMG=true

@@ -1,0 +1,38 @@
+# Exclusões das imagens do Jurídico. Substitui o .dockerignore da raiz, que é
+# do Contábil (apps/api, apps/web e apps/worker também têm Dockerfile).
+# Mantenha os três arquivos iguais: apps/juridico-{api,web,worker}.
+
+# Segredos, dados e artefatos — as mesmas regras do .dockerignore da raiz.
+.git
+.github
+.next
+**/.next
+.turbo
+**/.turbo
+**/dist
+node_modules
+**/node_modules
+.env
+.env.*
+coverage
+*.log
+.runtime
+.secrets
+backups
+*.dump
+*.dump.enc
+sites/
+.agents/
+skills-lock.json
+
+# Nada do Contábil sobe com o Jurídico. Fica só o package.json de cada app,
+# porque `bun install --frozen-lockfile` confere o lockfile do monorepo inteiro.
+apps/api/**
+!apps/api/package.json
+apps/web/**
+!apps/web/package.json
+apps/worker/**
+!apps/worker/package.json
+apps/ocr/**
+docs/
+.env.backup.example
