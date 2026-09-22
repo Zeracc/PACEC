@@ -1,0 +1,15 @@
+# Final de linha LF em qualquer máquina, inclusive no Windows com
+# core.autocrlf=true. O Prettier exige LF (format:check) e scripts com CRLF
+# quebram no Linux da implantação (docs/problemas-recorrentes.md, item 13).
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.dump binary
