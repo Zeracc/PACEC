@@ -73,6 +73,9 @@ try {
     'scripts/validate-production.sh'
   )
 
+  # O compose de origem some do histórico na reescrita: lê antes.
+  $composeOriginal = Get-Content (Join-Path $raiz 'docker-compose.yml')
+
   Passo "Clonando $Origem para $Destino"
   git clone --no-hardlinks --branch $Origem . $Destino | Out-Null
 } finally {
@@ -114,8 +117,6 @@ try {
   ($pacote | ConvertTo-Json -Depth 10) | Set-Content package.json -Encoding utf8NoBOM
 
   # O container de teste é o único que o Jurídico precisa subir.
-  $composeOriginal = git show "${Origem}:docker-compose.yml" 2>$null
-  if (-not $composeOriginal) { $composeOriginal = @() }
   $servico = @()
   $dentro = $false
   foreach ($linha in $composeOriginal) {
