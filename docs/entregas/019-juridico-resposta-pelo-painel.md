@@ -124,3 +124,29 @@ Testes: opt-in gravado uma única vez, revogação no `SAIR`, mensagem posterior
 sem reativação. Mutação: sem o registro no recebimento, o teste falha.
 
 **`INICIAR` não foi implementado no Jurídico**: a reativação é pela tela.
+
+## A tela não acompanhava o envio
+
+Relatado pelo responsável depois do teste com o número real: a resposta é
+enviada, mas a conversa só mostra a novidade ao trocar de conversa e voltar.
+
+Reproduzido no navegador (Playwright, painel em execução, conversa e contato
+fictícios, nada enviado), com medição:
+
+| Evento                                    | Antes | Depois |
+| ----------------------------------------- | ----- | ------ |
+| Mensagem recebida aparecer sozinha        | 10 s  | 5 s    |
+| Texto enviado aparecer na conversa        | 0 s   | 0 s    |
+| Status do enviado ("Na fila" → "Enviada") | 10 s  | 2 s    |
+
+Nada estava quebrado: a tela se atualizava a cada 10 segundos, e trocar de
+conversa força uma busca imediata — daí a impressão de que só assim
+funcionava.
+
+`apps/juridico-web/src/lib/conversation-refresh.ts` decide o ritmo: 2 segundos
+enquanto houver mensagem "Na fila", 5 segundos no resto do tempo. A tela
+também se atualiza ao voltar para a aba, em vez de esperar o próximo ciclo.
+Dois testes cobrem a regra do ritmo.
+
+O Playwright não sobe sob o Bun nesta máquina; o ensaio rodou com
+`node --import tsx`, como o worker.
