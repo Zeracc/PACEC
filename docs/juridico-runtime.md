@@ -127,6 +127,12 @@ bun run dev:juridico
 migrar. Faça backup antes de migrar um banco com dados. Nunca use
 `bun run db:deploy` para o Jurídico: esse comando migra o banco contábil.
 
+O `juridico:db:deploy` aplica as migrations de `packages/juridico-database`, o
+schema próprio do Jurídico (28 tabelas, entrega 017). Um banco criado antes
+disso, pelo schema único, é recusado: faça o backup verificado e rode
+`bun run juridico:db:migrar-separacao` (simula, mostra as tabelas do Contábil
+que saem e quantas linhas têm) e depois `bun run juridico:db:migrar-separacao -- --executar`.
+
 O bootstrap cria um escritório e um administrador; use uma única vez.
 Não use o seed contábil para configurar este produto.
 Acesse http://localhost:3102. O Swagger está em http://localhost:3101/docs.
@@ -278,7 +284,7 @@ real; nunca para o backup que antecede uma migration.
 bun run --filter @pacec/judicial test
 bun run --filter @pacec/juridico-worker test
 bun run --filter @pacec/judicial-store test
-bun run --filter @pacec/auth test
+bun run --filter @pacec/juridico-auth test
 bun run --filter @pacec/djen-collector test
 bun run check
 ```

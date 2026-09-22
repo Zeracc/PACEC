@@ -45,12 +45,12 @@ Ordem de prioridade das fontes:
 
 ### 2.1 Produtos
 
-| Produto        | Apps                                                             | Portas locais                         | Banco                                                                | Arquivo de ambiente                 |
-| -------------- | ---------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------- | ----------------------------------- |
-| PACEC Contábil | `apps/api`, `apps/web`, `apps/worker`                            | API 3001, web 3000                    | container `pacec-postgres`, `localhost:5432`, db `pacec`             | `.env`                              |
-| Testes         | —                                                                | —                                     | container `pacec-postgres-test`, `localhost:5433`                    | `TEST_DATABASE_URL` no `.env`       |
-| Piloto Uazapi  | stack Docker `pacec-pilot`                                       | 8080 (app), 8081 (webhook), 5442 (db) | banco do projeto Compose `pacec-pilot`                               | `.env` + `docker-compose.pilot.yml` |
-| PACEC Jurídico | `apps/juridico-api`, `apps/juridico-web`, `apps/juridico-worker` | API 3101 (loopback), web 3102         | container `pacec-juridico-db`, `127.0.0.1:5544`, db `pacec_juridico` | **somente** `.env.juridico`         |
+| Produto        | Apps                                                             | Portas locais                         | Banco                                                                                                         | Arquivo de ambiente                                                             |
+| -------------- | ---------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| PACEC Contábil | `apps/api`, `apps/web`, `apps/worker`                            | API 3001, web 3000                    | container `pacec-postgres`, `localhost:5432`, db `pacec`                                                      | `.env`                                                                          |
+| Testes         | —                                                                | —                                     | container `pacec-postgres-test`, `localhost:5433`: `pacec_test` (Contábil) e `pacec_juridico_test` (Jurídico) | `TEST_DATABASE_URL` no `.env`; Jurídico: `JURIDICO_TEST_DATABASE_URL` ou padrão |
+| Piloto Uazapi  | stack Docker `pacec-pilot`                                       | 8080 (app), 8081 (webhook), 5442 (db) | banco do projeto Compose `pacec-pilot`                                                                        | `.env` + `docker-compose.pilot.yml`                                             |
+| PACEC Jurídico | `apps/juridico-api`, `apps/juridico-web`, `apps/juridico-worker` | API 3101 (loopback), web 3102         | container `pacec-juridico-db`, `127.0.0.1:5544`, db `pacec_juridico`                                          | **somente** `.env.juridico`                                                     |
 
 O container `pacec-juridico-db` (volume `pacec_juridico_data`) foi criado fora
 do `docker-compose.yml` e **não sobe com `bun run db:up`**. Inicie com
@@ -62,24 +62,25 @@ compartilhamento é proibido (seção 3.1).
 
 ### 2.2 Pacotes (`packages/*`)
 
-| Pacote                                            | Responsabilidade                                                  | Usado por                      |
-| ------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------ |
-| `@pacec/config`                                   | validação de ambiente, `*_FILE`, criptografia de segredos         | ambos                          |
-| `@pacec/contracts`                                | contratos e políticas (WhatsApp safety, providers)                | ambos                          |
-| `@pacec/database`                                 | Prisma schema, migrations, repositórios                           | ambos (bancos separados)       |
-| `@pacec/juridico-database`                        | schema, migrations e repositórios só do Jurídico (entrega 016)    | Jurídico (a partir da etapa 3) |
-| `@pacec/logger`                                   | logs estruturados com mascaramento                                | ambos                          |
-| `@pacec/auth`                                     | autenticação/permissões NestJS compartilhadas                     | ambos                          |
-| `@pacec/crm`                                      | módulos CRM (leads, conversas, dashboard...) usados pelo Jurídico | Jurídico                       |
-| `@pacec/whatsapp`                                 | adaptadores Uazapi e Meta Cloud                                   | ambos                          |
-| `@pacec/scheduling`                               | agenda                                                            | ambos                          |
-| `@pacec/judicial`                                 | contratos, parser de comandos, comparação de snapshots            | Jurídico                       |
-| `@pacec/judicial-store`                           | schema `judicial`, fila de consultas, inbox/outbox WhatsApp       | Jurídico                       |
-| `@pacec/judicial-whatsapp`                        | resolução da conexão por escritório, webhook e envio jurídico     | Jurídico                       |
-| `@pacec/tjmg-collector`                           | coleta PJe (Playwright)                                           | Jurídico                       |
-| `@pacec/eproc-collector`                          | coleta eproc com captcha via PaddleOCR                            | Jurídico                       |
-| `@pacec/djen-collector`                           | consulta de intimações do DJEN por OAB (API pública do CNJ)       | Jurídico                       |
-| `@pacec/ui`, `eslint-config`, `typescript-config` | UI e configuração                                                 | ambos                          |
+| Pacote                                            | Responsabilidade                                                  | Usado por |
+| ------------------------------------------------- | ----------------------------------------------------------------- | --------- |
+| `@pacec/config`                                   | validação de ambiente, `*_FILE`, criptografia de segredos         | ambos     |
+| `@pacec/contracts`                                | contratos e políticas (WhatsApp safety, providers)                | ambos     |
+| `@pacec/database`                                 | Prisma schema, migrations, repositórios                           | Contábil  |
+| `@pacec/juridico-database`                        | schema, migrations e repositórios só do Jurídico (entrega 016)    | Jurídico  |
+| `@pacec/logger`                                   | logs estruturados com mascaramento                                | ambos     |
+| `@pacec/auth`                                     | autenticação/permissões NestJS do Contábil                        | Contábil  |
+| `@pacec/juridico-auth`                            | cópia do `auth` sobre o banco do Jurídico (entrega 017)           | Jurídico  |
+| `@pacec/crm`                                      | módulos CRM (leads, conversas, dashboard...) usados pelo Jurídico | Jurídico  |
+| `@pacec/whatsapp`                                 | adaptadores Uazapi e Meta Cloud                                   | ambos     |
+| `@pacec/scheduling`                               | agenda                                                            | ambos     |
+| `@pacec/judicial`                                 | contratos, parser de comandos, comparação de snapshots            | Jurídico  |
+| `@pacec/judicial-store`                           | schema `judicial`, fila de consultas, inbox/outbox WhatsApp       | Jurídico  |
+| `@pacec/judicial-whatsapp`                        | resolução da conexão por escritório, webhook e envio jurídico     | Jurídico  |
+| `@pacec/tjmg-collector`                           | coleta PJe (Playwright)                                           | Jurídico  |
+| `@pacec/eproc-collector`                          | coleta eproc com captcha via PaddleOCR                            | Jurídico  |
+| `@pacec/djen-collector`                           | consulta de intimações do DJEN por OAB (API pública do CNJ)       | Jurídico  |
+| `@pacec/ui`, `eslint-config`, `typescript-config` | UI e configuração                                                 | ambos     |
 
 ### 2.3 Webhooks
 
@@ -300,9 +301,17 @@ Verifique nesta ordem:
 
 ### 6.1 Banco de dados e migrations
 
-- Migrations versionadas em `packages/database/prisma/migrations` (Prisma) e
-  `packages/judicial-store/migrations` (schema `judicial`). Aditivas, sem
-  `DROP` de dados sem decisão registrada.
+- Migrations versionadas: Contábil em `packages/database/prisma/migrations`;
+  Jurídico em `packages/juridico-database/prisma/migrations` (Prisma, desde a
+  entrega 017) e `packages/judicial-store/migrations` (schema `judicial`).
+  Aditivas, sem `DROP` de dados sem decisão registrada. Mudança no schema de
+  um produto não vai mais para o outro.
+- Banco jurídico criado antes da entrega 017 (schema único, 44 tabelas):
+  `bun run juridico:db:deploy` recusa e manda rodar
+  `bun run juridico:db:migrar-separacao` (simula; `-- --executar` aplica), com
+  backup verificado antes. O banco demo (`pacec-juridico-demo-db`) ainda está
+  no schema antigo, de propósito: migre-o assim antes de gravar com o código
+  novo.
 - Nunca `prisma db push` em ambiente compartilhado.
 - **Antes de aplicar migration, confirme o alvo** (host, porta e nome do banco,
   sem imprimir senha) e faça backup do banco de destino.
@@ -345,15 +354,16 @@ Verifique nesta ordem:
 Toda alteração passa por testes. É inviável o responsável retestar manualmente
 a cada mudança.
 
-| Alteração                                    | Comandos mínimos                                                    |
-| -------------------------------------------- | ------------------------------------------------------------------- |
-| Qualquer                                     | `bun run format:check` e `bun run check`                            |
-| Jurídico (apps/pacotes jurídicos, auth, crm) | `bun run test:juridico` + inicialização real `bun run dev:juridico` |
-| WhatsApp Contábil                            | `bun run test:whatsapp`, `bun run test:whatsapp-safety`             |
-| Fluxo comercial / processos / worker         | `bun run test:commercial`, `test:processes`, `test:worker`          |
-| Banco/repositórios                           | `bun run test:database`                                             |
-| CRM compartilhado (`packages/crm`)           | `bun run test:crm` (PostgreSQL real; já incluído no `check`)        |
-| Dependências                                 | `bun install` limpo + `dependency-topology.test.ts` + subida real   |
+| Alteração                                    | Comandos mínimos                                                                        |
+| -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Qualquer                                     | `bun run format:check` e `bun run check`                                                |
+| Jurídico (apps/pacotes jurídicos, auth, crm) | `bun run test:juridico` + inicialização real `bun run dev:juridico`                     |
+| Banco do Jurídico (`juridico-database`)      | `bun run test:juridico` (inclui `migrate:check`) + migração de banco existente em cópia |
+| WhatsApp Contábil                            | `bun run test:whatsapp`, `bun run test:whatsapp-safety`                                 |
+| Fluxo comercial / processos / worker         | `bun run test:commercial`, `test:processes`, `test:worker`                              |
+| Banco/repositórios                           | `bun run test:database`                                                                 |
+| CRM compartilhado (`packages/crm`)           | `bun run test:crm` (PostgreSQL real; já incluído no `check`)                            |
+| Dependências                                 | `bun install` limpo + `dependency-topology.test.ts` + subida real                       |
 
 - O hook `pre-push` executa `bun run check`. **Nunca** use `--no-verify`.
 - O `check` **exige Docker ligado**: `test:crm` sobe o container descartável
