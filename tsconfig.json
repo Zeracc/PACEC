@@ -1,6 +1,14 @@
 {
   "extends": "@pacec/typescript-config/base.json",
   "compilerOptions": {
+    // Os apps e pacotes NestJS já pedem decoradores legados nos próprios
+    // tsconfig. Sem repeti-los aqui, o comportamento passa a depender do
+    // diretório de trabalho: rodando da raiz, o Bun usa este arquivo, compila
+    // decorador no padrão TC39 e o @nestjs/swagger quebra ao carregar um
+    // controller ("Object.getOwnPropertyNames(target.prototype)").
+    // Ver docs/problemas-recorrentes.md, item 11.
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
     "baseUrl": ".",
     "paths": {
       "@pacec/contracts": ["packages/contracts/src/index.ts"],
