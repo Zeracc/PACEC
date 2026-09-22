@@ -141,11 +141,6 @@ export class LeadsService {
         lostReason: outcome === 'LOST' ? lostReason?.trim() : null,
         nextActionAt: null,
       });
-      await repositories.followUps.cancelPendingForLead(
-        scope,
-        id,
-        `LEAD_${outcome}`,
-      );
       await repositories.leads.recordHistory(scope, id, {
         userId: user.id,
         action: `LEAD_${outcome}`,

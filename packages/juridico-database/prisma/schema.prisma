@@ -81,59 +81,11 @@ enum MessageStatus {
   FAILED
 }
 
-enum FollowUpStatus {
-  PENDING
-  PROCESSING
-  QUEUED
-  SENT
-  CANCELED
-  FAILED
-}
-
-enum OutboxStatus {
-  PENDING
-  PROCESSING
-  SENT
-  FAILED
-  CANCELED
-  DEAD_LETTER
-}
-
-enum WebhookProcessingStatus {
-  RECEIVED
-  PROCESSING
-  PROCESSED
-  FAILED
-}
-
 enum AppointmentStatus {
   SCHEDULED
   COMPLETED
   CANCELED
   NO_SHOW
-}
-
-enum BusinessProcessStatus {
-  AWAITING_DOCUMENTS
-  DOCUMENTS_UNDER_REVIEW
-  DOCUMENTS_PENDING
-  READY_FOR_OPENING
-  IN_OPENING
-  IN_PROGRESS
-  WAITING_CLIENT
-  WAITING_GOVERNMENT
-  COMPLETED
-  CANCELED
-}
-
-enum ProcessChecklistItemStatus {
-  PENDING
-  REQUESTED
-  RECEIVED
-  UNDER_REVIEW
-  APPROVED
-  REJECTED
-  NOT_APPLICABLE
 }
 
 model Organization {
@@ -161,20 +113,13 @@ model Organization {
   qualifications              LeadQualification[]
   conversations               Conversation[]
   messages                    Message[]
-  followUps                   FollowUp[]
-  outboxMessages              OutboxMessage[]
-  webhookEvents               ProcessedWebhookEvent[]
   auditLogs                   AuditLog[]
-  messageTemplates            MessageTemplate[]
   conversationTransitions     ConversationStateTransition[]
   leadHistory                 LeadHistory[]
   internalNotes               InternalNote[]
-  followUpSequences           FollowUpSequence[]
   notifications               Notification[]
   noteRevisions               InternalNoteRevision[]
   appointments                Appointment[]
-  businessProcesses           BusinessProcess[]
-  processChecklistItems       ProcessChecklistItem[]
   whatsappConsents            WhatsAppConsent[]
 }
 
@@ -199,7 +144,6 @@ model User {
   ownedLeads                    Lead[]                        @relation("LeadOwner")
   assignedConversations         Conversation[]                @relation("ConversationAssignee")
   automationPausedConversations Conversation[]                @relation("ConversationAutomationPauser")
-  followUps                     FollowUp[]                    @relation("FollowUpAssignee")
   auditLogs                     AuditLog[]
   authoredMessages              Message[]                     @relation("MessageAuthor")
   conversationTransitions       ConversationStateTransition[]
@@ -208,8 +152,6 @@ model User {
   notifications                 Notification[]
   noteRevisions                 InternalNoteRevision[]
   assignedAppointments          Appointment[]                 @relation("AppointmentAssignee")
-  assignedProcesses             BusinessProcess[]             @relation("BusinessProcessAssignee")
-  checklistResponsibilities     ProcessChecklistItem[]        @relation("ChecklistItemResponsible")
   recordedWhatsappConsents      WhatsAppConsent[]             @relation("WhatsAppConsentRecorder")
 
   @@unique([organizationId, email])
@@ -326,7 +268,6 @@ model Service {
   organization           Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   leads                  Lead[]
   appointments           Appointment[]
-  businessProcesses      BusinessProcess[]
 
   @@unique([organizationId, name])
   @@index([organizationId, isActive])
@@ -388,77 +329,14 @@ model Lead {
   owner             User?              @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   qualification     LeadQualification?
   conversations     Conversation[]
-  followUps         FollowUp[]
   history           LeadHistory[]
   internalNotes     InternalNote[]
   appointments      Appointment[]
-  businessProcesses BusinessProcess[]
 
   @@index([organizationId, pipelineStageId])
   @@index([organizationId, ownerId])
   @@index([organizationId, status])
   @@index([nextActionAt])
-}
-
-model BusinessProcess {
-  id             String                   @id @default(uuid()) @db.Uuid
-  organizationId String                   @db.Uuid
-  leadId         String                   @db.Uuid
-  saleId         String?                  @unique @db.Uuid
-  serviceId      String                   @db.Uuid
-  responsibleId  String?                  @db.Uuid
-  type           String                   @default("GENERAL")
-  status         BusinessProcessStatus    @default(AWAITING_DOCUMENTS)
-  deadlineAt     DateTime?                @db.Timestamptz(3)
-  notes          String?
-  corporateData  Json?
-  lastActivityAt DateTime                 @default(now()) @db.Timestamptz(3)
-  completedAt    DateTime?                @db.Timestamptz(3)
-  createdAt      DateTime                 @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime                 @updatedAt @db.Timestamptz(3)
-  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  lead           Lead                     @relation(fields: [leadId], references: [id], onDelete: Restrict)
-  service        Service                  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  responsible    User?                    @relation("BusinessProcessAssignee", fields: [responsibleId], references: [id], onDelete: SetNull)
-  checklist      ProcessChecklistItem[]
-
-  @@index([organizationId, status, lastActivityAt])
-  @@index([organizationId, responsibleId, status])
-  @@index([leadId, createdAt])
-}
-
-model ProcessChecklistItem {
-  id                String                      @id @default(uuid()) @db.Uuid
-  organizationId    String                      @db.Uuid
-  processId         String                      @db.Uuid
-  requirementId     String?                     @db.Uuid
-  responsibleId     String?                     @db.Uuid
-  code              String
-  name              String
-  description       String?
-  isRequired        Boolean                     @default(true)
-  ocrEnabled        Boolean                     @default(false)
-  acceptedMimeTypes Json?
-  position          Int                         @default(0)
-  status            ProcessChecklistItemStatus  @default(PENDING)
-  requestedAt       DateTime?                   @db.Timestamptz(3)
-  receivedAt        DateTime?                   @db.Timestamptz(3)
-  reviewStartedAt   DateTime?                   @db.Timestamptz(3)
-  approvedAt        DateTime?                   @db.Timestamptz(3)
-  rejectedAt        DateTime?                   @db.Timestamptz(3)
-  completedAt       DateTime?                   @db.Timestamptz(3)
-  dueAt             DateTime?                   @db.Timestamptz(3)
-  notes             String?
-  rejectionReason   String?
-  createdAt         DateTime                    @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime                    @updatedAt @db.Timestamptz(3)
-  organization      Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  process           BusinessProcess             @relation(fields: [processId], references: [id], onDelete: Cascade)
-  responsible       User?                       @relation("ChecklistItemResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
-
-  @@unique([processId, code])
-  @@index([organizationId, status, dueAt])
-  @@index([processId, position])
 }
 
 model LeadQualification {
@@ -504,8 +382,6 @@ model Conversation {
   assignedUser           User?                         @relation("ConversationAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
   automationPausedBy     User?                         @relation("ConversationAutomationPauser", fields: [automationPausedById], references: [id], onDelete: SetNull)
   messages               Message[]
-  followUps              FollowUp[]
-  outboxMessages         OutboxMessage[]
   stateTransitions       ConversationStateTransition[]
   internalNotes          InternalNote[]
   appointments           Appointment[]
@@ -540,8 +416,6 @@ model Message {
   conversation       Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   whatsappInstance   WhatsAppInstance? @relation(fields: [whatsappInstanceId], references: [id], onDelete: SetNull)
   createdByUser      User?             @relation("MessageAuthor", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  outboxMessage      OutboxMessage?
-  followUp           FollowUp?
 
   @@unique([organizationId, providerMessageId])
   @@unique([organizationId, clientMessageId])
@@ -576,70 +450,12 @@ model Appointment {
   contact                 Contact           @relation(fields: [contactId], references: [id], onDelete: Restrict)
   service                 Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   assignedUser            User?             @relation("AppointmentAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
-  followUps               FollowUp[]
 
   @@index([organizationId, startsAt])
   @@index([organizationId, status, startsAt])
   @@index([leadId, startsAt])
   @@index([conversationId, startsAt])
   @@index([assignedUserId, startsAt])
-}
-
-model FollowUp {
-  id                 String            @id @default(uuid()) @db.Uuid
-  organizationId     String            @db.Uuid
-  leadId             String?           @db.Uuid
-  conversationId     String?           @db.Uuid
-  assignedUserId     String?           @db.Uuid
-  appointmentId      String?           @db.Uuid
-  messageId          String?           @unique @db.Uuid
-  purpose            String            @default("LEAD_NURTURE")
-  deduplicationKey   String?           @unique
-  status             FollowUpStatus    @default(PENDING)
-  scheduledAt        DateTime          @db.Timestamptz(3)
-  completedAt        DateTime?         @db.Timestamptz(3)
-  cancellationReason String?
-  sequenceId         String?           @db.Uuid
-  stepPosition       Int?
-  attempts           Int               @default(0)
-  maxAttempts        Int               @default(5)
-  lockedAt           DateTime?         @db.Timestamptz(3)
-  lockedBy           String?
-  lastError          String?
-  content            String?
-  createdAt          DateTime          @default(now()) @db.Timestamptz(3)
-  updatedAt          DateTime          @updatedAt @db.Timestamptz(3)
-  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  lead               Lead?             @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  conversation       Conversation?     @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-  assignedUser       User?             @relation("FollowUpAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
-  appointment        Appointment?      @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-  message            Message?          @relation(fields: [messageId], references: [id], onDelete: SetNull)
-  sequence           FollowUpSequence? @relation(fields: [sequenceId], references: [id], onDelete: SetNull)
-
-  @@unique([conversationId, sequenceId, stepPosition])
-  @@index([status, scheduledAt])
-  @@index([organizationId, status])
-  @@index([appointmentId, status, scheduledAt])
-}
-
-model MessageTemplate {
-  id             String       @id @default(uuid()) @db.Uuid
-  organizationId String       @db.Uuid
-  code           String
-  version        Int          @default(1)
-  content        String
-  variables      Json?
-  metaTemplateName String?
-  metaTemplateLanguage String?
-  metaTemplateComponents Json?
-  isDefault      Boolean      @default(false)
-  isActive       Boolean      @default(true)
-  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  @@unique([organizationId, code, version])
-  @@index([organizationId, code, isActive])
 }
 
 model ConversationStateTransition {
@@ -721,89 +537,6 @@ model Notification {
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, userId, readAt, createdAt])
-}
-
-model FollowUpSequence {
-  id             String         @id @default(uuid()) @db.Uuid
-  organizationId String         @db.Uuid
-  name           String
-  isActive       Boolean        @default(true)
-  eligibleStages Json?
-  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
-  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  steps          FollowUpStep[]
-  followUps      FollowUp[]
-
-  @@unique([organizationId, name])
-  @@index([organizationId, isActive])
-}
-
-model FollowUpStep {
-  id           String           @id @default(uuid()) @db.Uuid
-  sequenceId   String           @db.Uuid
-  position     Int
-  delayMinutes Int
-  templateCode String
-  sequence     FollowUpSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
-
-  @@unique([sequenceId, position])
-}
-
-model OutboxMessage {
-  id             String        @id @default(uuid()) @db.Uuid
-  organizationId String        @db.Uuid
-  conversationId String?       @db.Uuid
-  messageId      String?       @unique @db.Uuid
-  type           String
-  payload        Json
-  status         OutboxStatus  @default(PENDING)
-  availableAt    DateTime      @default(now()) @db.Timestamptz(3)
-  processedAt    DateTime?     @db.Timestamptz(3)
-  attempts       Int           @default(0)
-  maxAttempts    Int           @default(5)
-  lockedAt       DateTime?     @db.Timestamptz(3)
-  lockedBy       String?
-  lastError      String?
-  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
-  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-  message        Message?      @relation(fields: [messageId], references: [id], onDelete: Cascade)
-
-  @@index([status, availableAt])
-  @@index([organizationId, status])
-}
-
-model ProcessedWebhookEvent {
-  id                    String                  @id @default(uuid()) @db.Uuid
-  organizationId        String                  @db.Uuid
-  provider              String
-  externalEventId       String
-  eventType             String                  @default("unknown")
-  streamKey             String?
-  normalizedEvent       Json?
-  payload               Json?
-  status                WebhookProcessingStatus @default(RECEIVED)
-  attempts              Int                     @default(0)
-  maxAttempts           Int                     @default(5)
-  availableAt           DateTime                @default(now()) @db.Timestamptz(3)
-  lockedAt              DateTime?               @db.Timestamptz(3)
-  lockedBy              String?
-  lastError             String?
-  processingStartedAt   DateTime?               @db.Timestamptz(3)
-  processingCompletedAt DateTime?               @db.Timestamptz(3)
-  duplicateCount        Int                     @default(0)
-  processedAt           DateTime                @default(now()) @db.Timestamptz(3)
-  lastReceivedAt        DateTime                @default(now()) @db.Timestamptz(3)
-  updatedAt             DateTime                @updatedAt @db.Timestamptz(3)
-  organization          Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-
-  @@unique([provider, externalEventId])
-  @@index([organizationId, processedAt])
-  @@index([organizationId, eventType])
-  @@index([status, availableAt])
-  @@index([streamKey, processedAt])
 }
 
 model AuditLog {

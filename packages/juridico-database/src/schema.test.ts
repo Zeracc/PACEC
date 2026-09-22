@@ -16,19 +16,31 @@ const modelos = [...schema.matchAll(/^model (\w+) \{/gm)].map(
   ([, nome]) => nome,
 );
 
-/** Tabelas do fluxo comercial, de pagamento e de abertura de empresa. */
+/**
+ * Tabelas que ficaram só no Contábil: fluxo comercial, pagamento, abertura
+ * de empresa, follow-ups, modelos de mensagem, a outbox daquele worker e o
+ * registro de webhooks de lá (entregas 016 e 021).
+ */
 const doContabil = [
+  'BusinessProcess',
   'BusinessProcessHistory',
   'CompanyOnboarding',
+  'FollowUp',
+  'FollowUpSequence',
+  'FollowUpStep',
   'LeadAlert',
   'LeadDocument',
   'MessageMedia',
+  'MessageTemplate',
+  'OutboxMessage',
   'OnboardingDocument',
   'OnboardingHistory',
   'OnboardingIssue',
   'OnboardingPartner',
   'Payment',
   'PaymentWebhookEvent',
+  'ProcessChecklistItem',
+  'ProcessedWebhookEvent',
   'Proposal',
   'ProposalEvent',
   'Sale',

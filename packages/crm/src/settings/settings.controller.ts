@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Patch } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUser } from '@pacec/juridico-auth';
 import { CurrentUser, RequirePermissions } from '@pacec/juridico-auth';
@@ -36,27 +36,6 @@ export class CrmSettingsController {
     },
   ): unknown {
     return this.settings.updateOrganizationSettings(user, input);
-  }
-
-  @Get('message-templates')
-  @RequirePermissions('settings:read')
-  templates(@CurrentUser() user: AuthenticatedUser): unknown {
-    return this.settings.listTemplates(user);
-  }
-
-  @Post('message-templates')
-  @RequirePermissions('settings:manage')
-  createTemplate(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body()
-    input: {
-      code?: string;
-      content?: string;
-      variables?: string[];
-      isDefault?: boolean;
-    },
-  ): unknown {
-    return this.settings.createTemplate(user, input);
   }
 
   @Get('pipelines')

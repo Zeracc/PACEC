@@ -187,24 +187,6 @@ export class ConversationsService {
     });
   }
 
-  async retryDeadLetter(
-    currentUser: AuthenticatedUser,
-    outboxMessageId: string,
-  ) {
-    return withTransaction(async (repositories) => {
-      const scope = { organizationId: currentUser.organizationId };
-      const result = await repositories.outbox.requeue(scope, outboxMessageId);
-      if (!result.count) throw new NotFoundException('Dead letter not found.');
-      await repositories.auditLogs.record(scope, {
-        userId: currentUser.id,
-        entityType: 'OutboxMessage',
-        entityId: outboxMessageId,
-        action: 'OUTBOX_REQUEUED',
-      });
-      return { requeued: true };
-    });
-  }
-
   async retryFailedMessage(currentUser: AuthenticatedUser, messageId: string) {
     return withTransaction(async (repositories, transaction) => {
       const scope = { organizationId: currentUser.organizationId };
@@ -364,16 +346,6 @@ export class ConversationsService {
         });
       }
 
-      await repositories.followUps.cancelPendingForConversation(
-        scope,
-        conversationId,
-        'LEAD_LOST',
-      );
-      await repositories.followUps.cancelPendingForLead(
-        scope,
-        lead.id,
-        'LEAD_LOST',
-      );
       await repositories.conversations.transitionAutomation(
         scope,
         conversationId,
@@ -407,12 +379,6 @@ export class ConversationsService {
         id,
         'ASSUMED_BY_AGENT',
         currentUser.id,
-      );
-      await repositories.followUps.cancelPendingForConversation(
-        scope,
-        id,
-        'ASSUMED_BY_AGENT',
-        'LEAD_NURTURE',
       );
       if (conversation.leadId) {
         await repositories.leads.update(scope, conversation.leadId, {
@@ -455,11 +421,6 @@ export class ConversationsService {
           userId: currentUser.id,
           reason,
         });
-        await repositories.followUps.cancelPendingForConversation(
-          scope,
-          id,
-          'AUTOMATION_PAUSED',
-        );
         if (conversation.leadId) {
           await repositories.leads.update(scope, conversation.leadId, {
             nextActionAt: null,

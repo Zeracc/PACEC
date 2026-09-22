@@ -68,17 +68,6 @@ export class ConversationsController {
     return this.conversations.sendMessage(user, conversationId, input);
   }
 
-  @Post('outbox/:id/retry')
-  @HttpCode(202)
-  @RequirePermissions('conversations:write')
-  @ApiOperation({ summary: 'Reenvia manualmente uma mensagem em dead letter' })
-  retry(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') outboxMessageId: string,
-  ) {
-    return this.conversations.retryDeadLetter(user, outboxMessageId);
-  }
-
   @Post('messages/:id/retry')
   @HttpCode(202)
   @RequirePermissions('conversations:write')
