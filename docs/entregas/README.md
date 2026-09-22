@@ -27,6 +27,7 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [015](015-juridico-separacao-trava.md)                | Separação do Jurídico, etapa 1: teste que trava dependências      | Jurídico | Verificada por teste e mutação; aguarda validação do responsável     |
 | [016](016-juridico-separacao-banco.md)                | Separação do Jurídico, etapa 2: schema, migrations e repositórios | Jurídico | Verificada por teste; runtime ainda não usa (etapa 3)                |
 | [017](017-juridico-separacao-religar.md)              | Separação do Jurídico, etapa 3: religar ao banco próprio          | Jurídico | Banco local migrado e subida real; aguarda validação do responsável  |
+| [018](018-juridico-separacao-limpeza.md)              | Separação do Jurídico, etapa 4: fim dos eventos na outbox         | Jurídico | Verificada por teste; achou defeito na resposta pelo painel          |
 
 ## O que foi enviado em 16/09/2026
 

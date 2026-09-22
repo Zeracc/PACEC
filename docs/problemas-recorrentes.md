@@ -308,3 +308,27 @@ cujo `git diff` sai vazio: é o cache do índice, não uma alteração. Confira 
 
 O `apps/juridico-web/next-env.d.ts` entrou no `.prettierignore`, como o do
 `apps/web`: o Next.js o reescreve com aspas duplas a cada build.
+
+## 14. Resposta digitada no painel do Jurídico fica "na fila" e não chega
+
+**Sintoma:** a pessoa responde o cliente pela tela de Conversas, a mensagem
+aparece no painel como enviada/na fila e o cliente não recebe nada. As
+respostas automáticas (menu, consulta de processo, avisos) chegam normalmente.
+
+**Causa:** `POST /conversations/:id/messages` (`@pacec/crm`) grava a mensagem
+como `QUEUED` e põe um `WHATSAPP_SEND` na `OutboxMessage`, a fila do worker do
+**Contábil**. O worker do Jurídico não consome essa fila (guardrails 3.3), e
+nada mais no Jurídico transforma a mensagem em envio. Não é configuração nem
+túnel: acontece mesmo com tudo certo. Detalhes e evidências na entrega 018.
+
+**Como confirmar:**
+`SELECT status, count(*) FROM "Message" WHERE direction='OUTBOUND' AND "createdByUserId" IS NOT NULL GROUP BY 1;`
+com mensagens `QUEUED` que não mudam, e
+`SELECT count(*) FROM "OutboxMessage" WHERE type='WHATSAPP_SEND';` crescendo.
+
+**O que não fazer:** ligar o worker do Contábil ao banco do Jurídico para
+"consumir a fila" — é exatamente o incidente do commit `23133f6` (guardrails
+3.1).
+
+**Pendente:** correção com entrega própria, mandando a resposta do painel por
+`judicial.deliveries`, como o robô.
