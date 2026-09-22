@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Patch } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import type { AuthenticatedUser } from '@pacec/auth';
-import { CurrentUser } from '@pacec/auth';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
+import { CurrentUser } from '@pacec/juridico-auth';
 
 import { NotificationsService } from './notifications.service.js';
 

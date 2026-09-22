@@ -16,8 +16,8 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import type { AuthenticatedUser } from '@pacec/auth';
-import { CurrentUser, RequirePermissions } from '@pacec/auth';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
+import { CurrentUser, RequirePermissions } from '@pacec/juridico-auth';
 
 import { ConversationsService } from './conversations.service.js';
 

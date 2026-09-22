@@ -5,16 +5,16 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
 import {
   evaluateWhatsAppOutboundPolicy,
   WHATSAPP_QUALITY_POLICY,
 } from '@pacec/contracts';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
 import {
   createRepositories,
   getPrismaClient,
   withTransaction,
-} from '@pacec/database';
+} from '@pacec/juridico-database';
 
 @Injectable()
 export class ConversationsService {

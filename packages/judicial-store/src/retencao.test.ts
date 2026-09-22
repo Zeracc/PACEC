@@ -1,28 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 
+import { testDatabaseUrl } from '@pacec/juridico-database/test-database';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { Pool } from 'pg';
 
 // Prazos e datas: PGlite não reproduz `now() - interval` do PostgreSQL real
 // com a mesma fidelidade, e esta regra é inteiramente sobre isso
-// (guardrails 6.1). Roda contra pacec-postgres-test, preparado por
-// `bun run db:test:deploy`.
-function testDatabaseUrl() {
-  if (process.env.TEST_DATABASE_URL) return process.env.TEST_DATABASE_URL;
-  const match = /^\s*TEST_DATABASE_URL\s*=\s*(.*)$/m.exec(
-    readFileSync(resolve(import.meta.dirname, '../../../.env'), 'utf8'),
-  );
-  const value = match?.[1].trim().replace(/^(["'])(.*)\1$/, '$2');
-  if (!value)
-    throw new Error(
-      'TEST_DATABASE_URL ausente: defina no .env e rode `bun run db:test:deploy`.',
-    );
-  return value;
-}
-
+// (guardrails 6.1). Roda contra pacec_juridico_test, preparado por
+// `bun run juridico:db:test:deploy`.
 const pool = new Pool({ connectionString: testDatabaseUrl() });
 const marca = `retencao-${randomUUID().slice(0, 8)}`;
 
@@ -89,7 +75,7 @@ async function limpar() {
 }
 
 /**
- * O banco de teste recebe as migrations Prisma pelo `db:test:deploy`, mas o
+ * O banco de teste recebe as migrations Prisma pelo `juridico:db:test:deploy`, mas o
  * schema `judicial` tem migrations próprias e três delas não são idempotentes.
  * Aplica só quando o schema ainda não existe.
  */

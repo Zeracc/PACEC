@@ -7,6 +7,8 @@
     "packages/judicial",
     "packages/judicial-store",
     "packages/judicial-whatsapp",
+    "packages/juridico-auth",
+    "packages/juridico-database",
     "packages/pacec-eproc-collector",
     "packages/tjmg-collector"
   ],
@@ -22,9 +24,5 @@
   "infraCompartilhada": {
     "apps/ocr": "Container PaddleOCR (porta 8088) que resolve o captcha do eproc. Não guarda dados; vai junto."
   },
-  "pendentes": {
-    "packages/database": "Schema Prisma único com as 44 tabelas dos dois produtos. Etapa 2: o Jurídico ganha schema, migrations e repositórios próprios.",
-    "packages/auth": "Depende de packages/database e é usado pela API contábil. Etapa 3: o Jurídico ganha cópia própria.",
-    "apps/api": "apps/juridico-api/src/dependency-topology.test.ts compara a versão do NestJS com a API contábil. Etapa 3."
-  }
+  "pendentes": {}
 }

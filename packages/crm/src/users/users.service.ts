@@ -3,9 +3,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AuthenticatedUser, UserRole } from '@pacec/auth';
-import { PasswordService } from '@pacec/auth';
-import { createRepositories, getPrismaClient } from '@pacec/database';
+import type { AuthenticatedUser, UserRole } from '@pacec/juridico-auth';
+import { PasswordService } from '@pacec/juridico-auth';
+import { createRepositories, getPrismaClient } from '@pacec/juridico-database';
 
 const roles: readonly UserRole[] = [
   'OWNER',

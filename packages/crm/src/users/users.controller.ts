@@ -9,8 +9,8 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import type { AuthenticatedUser, UserRole } from '@pacec/auth';
-import { CurrentUser, RequirePermissions } from '@pacec/auth';
+import type { AuthenticatedUser, UserRole } from '@pacec/juridico-auth';
+import { CurrentUser, RequirePermissions } from '@pacec/juridico-auth';
 
 import { UsersService } from './users.service.js';
 

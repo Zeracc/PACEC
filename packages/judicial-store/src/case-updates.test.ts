@@ -76,7 +76,10 @@ async function contact(organization: string, phone: string, name: string) {
 }
 
 beforeAll(async () => {
-  const prisma = new URL('../../database/prisma/migrations/', import.meta.url);
+  const prisma = new URL(
+    '../../juridico-database/prisma/migrations/',
+    import.meta.url,
+  );
   for (const name of (await readdir(prisma)).sort()) {
     if (name === 'migration_lock.toml') continue;
     await db.exec(

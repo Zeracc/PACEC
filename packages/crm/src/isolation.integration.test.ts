@@ -1,35 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
-import type { PasswordService } from '@pacec/auth';
+import type { PasswordService } from '@pacec/juridico-auth';
+import { testDatabaseUrl } from '@pacec/juridico-database/test-database';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 // O CRM é Prisma, não SQL cru: PGlite não reproduz o planner nem as
 // constraints reais (guardrails 6.1). Estes testes rodam contra o
-// PostgreSQL de teste (pacec-postgres-test), preparado por
-// `bun run db:test:deploy`.
-//
-// O Bun carrega o .env da raiz sozinho quando o teste roda de lá; a leitura
-// abaixo cobre o caso de outro diretório de trabalho, sem acrescentar
-// dependência ao pacote só por causa do teste.
-function testDatabaseUrl() {
-  if (process.env.TEST_DATABASE_URL) return process.env.TEST_DATABASE_URL;
-  const file = resolve(import.meta.dirname, '../../../.env');
-  const match = /^\s*TEST_DATABASE_URL\s*=\s*(.*)$/m.exec(
-    readFileSync(file, 'utf8'),
-  );
-  const value = match?.[1].trim().replace(/^(["'])(.*)\1$/, '$2');
-  if (!value)
-    throw new Error(
-      'TEST_DATABASE_URL ausente: defina no .env e rode `bun run db:test:deploy`.',
-    );
-  return value;
-}
-
+// banco de testes do Jurídico (pacec_juridico_test, no container
+// pacec-postgres-test), preparado por `bun run juridico:db:test:deploy`.
 process.env.DATABASE_URL = testDatabaseUrl();
 
-const { disconnectPrisma, getPrismaClient } = await import('@pacec/database');
+const { disconnectPrisma, getPrismaClient } =
+  await import('@pacec/juridico-database');
 const { LeadsService } = await import('./leads/leads.service.js');
 const { ConversationsService } =
   await import('./conversations/conversations.service.js');

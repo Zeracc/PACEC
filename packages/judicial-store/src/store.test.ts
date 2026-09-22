@@ -34,7 +34,7 @@ const org = randomUUID(),
   legalInstance = randomUUID();
 beforeAll(async () => {
   const directory = new URL(
-    '../../database/prisma/migrations/',
+    '../../juridico-database/prisma/migrations/',
     import.meta.url,
   );
   for (const name of (await readdir(directory)).sort()) {

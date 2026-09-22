@@ -3,13 +3,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
 import {
   createRepositories,
   getPrismaClient,
   type Prisma,
   withTransaction,
-} from '@pacec/database';
+} from '@pacec/juridico-database';
 
 // Minimal settings surface shared by both products: organization settings,
 // message templates and pipeline stages. Service-catalog management

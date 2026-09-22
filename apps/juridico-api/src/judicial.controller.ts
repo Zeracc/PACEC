@@ -18,13 +18,17 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { type AuthenticatedUser, CurrentUser, Public } from '@pacec/auth';
-import { createRepositories, getPrismaClient } from '@pacec/database';
 import { JudicialMessagingStore, JudicialStore } from '@pacec/judicial-store';
 import {
   loadJudicialWhatsAppEnvironment,
   resolveJudicialWhatsApp,
 } from '@pacec/judicial-whatsapp';
+import {
+  type AuthenticatedUser,
+  CurrentUser,
+  Public,
+} from '@pacec/juridico-auth';
+import { createRepositories, getPrismaClient } from '@pacec/juridico-database';
 import { z } from 'zod';
 
 import {

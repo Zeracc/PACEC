@@ -2,11 +2,11 @@ import 'reflect-metadata';
 
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { disconnectPrisma } from '@pacec/database';
 import {
   configureJudicialDatabase,
   JudicialStore,
 } from '@pacec/judicial-store';
+import { disconnectPrisma } from '@pacec/juridico-database';
 import cookieParser from 'cookie-parser';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';

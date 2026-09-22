@@ -1,26 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
+import { testDatabaseUrl } from '@pacec/juridico-database/test-database';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 // Encerrar um escritório agenda a exclusão dos dados dos clientes dele
 // (docs/juridico-runtime.md, "Retenção de dados"). A regra vive em
 // PostgreSQL real, não em PGlite: a coluna `canceledAt` e a auditoria
 // precisam ser as verdadeiras (guardrails 6.1).
-function testDatabaseUrl() {
-  if (process.env.TEST_DATABASE_URL) return process.env.TEST_DATABASE_URL;
-  const match = /^\s*TEST_DATABASE_URL\s*=\s*(.*)$/m.exec(
-    readFileSync(resolve(import.meta.dirname, '../../../.env'), 'utf8'),
-  );
-  const value = match?.[1].trim().replace(/^(["'])(.*)\1$/, '$2');
-  if (!value) throw new Error('TEST_DATABASE_URL ausente.');
-  return value;
-}
-
 process.env.DATABASE_URL = testDatabaseUrl();
 
-const { getPrismaClient, disconnectPrisma } = await import('@pacec/database');
+const { getPrismaClient, disconnectPrisma } =
+  await import('@pacec/juridico-database');
 const { JudicialOfficesController } =
   await import('./judicial-offices.controller.js');
 

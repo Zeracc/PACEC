@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import type { AuthenticatedUser } from '@pacec/auth';
-import { CurrentUser, RequirePermissions } from '@pacec/auth';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
+import { CurrentUser, RequirePermissions } from '@pacec/juridico-auth';
 
 import { DashboardService } from './dashboard.service.js';
 

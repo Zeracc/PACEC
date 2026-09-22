@@ -46,7 +46,10 @@ await root.query('CREATE DATABASE pacec_juridico_conc');
 try {
   const setup = new pg.Client({ connectionString: target.toString() });
   await setup.connect();
-  const prisma = new URL('../../database/prisma/migrations/', import.meta.url);
+  const prisma = new URL(
+    '../../juridico-database/prisma/migrations/',
+    import.meta.url,
+  );
   for (const name of (await readdir(prisma)).sort()) {
     if (name === 'migration_lock.toml') continue;
     await setup.query(

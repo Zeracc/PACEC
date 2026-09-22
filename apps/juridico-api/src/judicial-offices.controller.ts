@@ -14,9 +14,9 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import type { AuthenticatedUser } from '@pacec/auth';
-import { CurrentUser } from '@pacec/auth';
-import { getPrismaClient } from '@pacec/database';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
+import { CurrentUser } from '@pacec/juridico-auth';
+import { getPrismaClient } from '@pacec/juridico-database';
 import { z } from 'zod';
 
 import { requireSystemAdmin } from './system-admin.js';

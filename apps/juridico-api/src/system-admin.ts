@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
 
 /**
  * The service catalogue belongs to whoever runs the system, not to the

@@ -2,7 +2,7 @@ import type { User } from './types';
 
 // Quem vê e altera o quê na tela Equipe. Espelha as permissões da API:
 // `users:read` (OWNER, ADMIN, MANAGER) e `users:manage` (OWNER, ADMIN) em
-// @pacec/auth; OABs com os papéis de gestão de
+// @pacec/juridico-auth; OABs com os papéis de gestão de
 // apps/juridico-api/src/judicial-djen.controller.ts. Ver
 // docs/entregas/008-juridico-equipe-advogados.md.
 

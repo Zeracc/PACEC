@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
-import { createRepositories, getPrismaClient } from '@pacec/database';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
+import { createRepositories, getPrismaClient } from '@pacec/juridico-database';
 
 @Injectable()
 export class DashboardService {

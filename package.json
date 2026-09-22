@@ -29,7 +29,7 @@
     "db:test:deploy": "bun run --filter @pacec/database test:deploy",
     "test:database": "bun run db:test:deploy && bun run --filter @pacec/database test:integration",
     "db:test:up": "docker compose up -d --wait postgres-test",
-    "test:crm": "bun run db:test:up && bun run db:test:deploy && bun test packages/crm/src",
+    "test:crm": "bun run juridico:db:test:deploy && bun test packages/crm/src",
     "test:auth": "bun run db:test:deploy && bun run --filter @pacec/api test:auth",
     "test:platform": "bun run --filter @pacec/api test:platform",
     "test:whatsapp": "bun run db:test:deploy && bun run --filter @pacec/api test:whatsapp",
@@ -43,15 +43,17 @@
     "postinstall": "bun run db:generate",
     "dev:juridico": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run dev:juridico:apps",
     "dev:juridico:apps": "turbo dev --filter=@pacec/juridico-api --filter=@pacec/juridico-web --filter=@pacec/juridico-worker",
-    "juridico:db:status": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run --filter @pacec/database migrate:status",
-    "juridico:db:deploy": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run --filter @pacec/database migrate:deploy",
+    "juridico:db:status": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run --filter @pacec/juridico-database migrate:status",
+    "juridico:db:deploy": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico packages/juridico-database/scripts/conferir-antes-do-deploy.ts && bun --env-file=.env.juridico run --filter @pacec/juridico-database migrate:deploy",
+    "juridico:db:migrar-separacao": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico packages/juridico-database/scripts/migrar-banco-existente.ts",
+    "juridico:db:test:deploy": "bun run db:test:up && bun run --filter @pacec/juridico-database test:deploy",
     "juridico:migrate": "bun --env-file=.env.juridico packages/judicial-store/src/migrate.ts",
     "juridico:retencao": "bun --env-file=.env.juridico packages/judicial-store/src/retencao.ts",
     "juridico:ensaio": "bun --env-file=.env.juridico packages/judicial-store/src/ensaio-intimacao.ts",
     "juridico:ensaio-conteudo": "bun --env-file=.env.juridico packages/judicial-store/src/ensaio-conteudo.ts",
     "juridico:concorrencia": "bun --env-file=.env.juridico packages/judicial-store/src/teste-concorrencia.ts",
     "juridico:bootstrap": "bun --env-file=.env.juridico apps/juridico-api/src/bootstrap-office.ts",
-    "test:juridico": "bun run db:test:up && bun run db:test:deploy && bun run --filter @pacec/juridico-database migrate:check && bun test packages/juridico-database/src packages/judicial/src packages/judicial-store/src packages/judicial-whatsapp/src packages/auth/src/auth.test.ts apps/juridico-worker/src apps/juridico-web/src/lib packages/djen-collector/src scripts/juridico-repo && bun run --filter @pacec/juridico-api test"
+    "test:juridico": "bun run juridico:db:test:deploy && bun run --filter @pacec/juridico-database migrate:check && bun test packages/juridico-database/src packages/judicial/src packages/judicial-store/src packages/judicial-whatsapp/src packages/juridico-auth/src/auth.test.ts apps/juridico-worker/src apps/juridico-web/src/lib packages/djen-collector/src scripts/juridico-repo && bun run --filter @pacec/juridico-api test"
   },
   "lint-staged": {
     "*.{js,mjs,cjs,ts,tsx}": [

@@ -3,14 +3,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
 import {
   type AppointmentStatus,
   createRepositories,
   getPrismaClient,
   type Repositories,
   withTransaction,
-} from '@pacec/database';
+} from '@pacec/juridico-database';
 
 import { followUpRules, scheduleAfter } from '../followups/rules.js';
 import { AppointmentSchedulingService } from './appointment-scheduling.service.js';
