@@ -46,7 +46,7 @@
     "juridico:db:status": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico run --filter @pacec/juridico-database migrate:status",
     "juridico:db:deploy": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico packages/juridico-database/scripts/conferir-antes-do-deploy.ts && bun --env-file=.env.juridico run --filter @pacec/juridico-database migrate:deploy",
     "juridico:db:migrar-separacao": "bun --env-file=.env.juridico packages/judicial-store/src/check-environment.ts && bun --env-file=.env.juridico packages/juridico-database/scripts/migrar-banco-existente.ts",
-    "juridico:db:test:deploy": "bun run db:test:up && bun run --filter @pacec/juridico-database test:deploy",
+    "juridico:db:test:deploy": "bun run db:test:up && bun run --filter @pacec/juridico-database test:deploy && bun packages/judicial-store/scripts/aplicar-no-banco-de-testes.ts",
     "juridico:migrate": "bun --env-file=.env.juridico packages/judicial-store/src/migrate.ts",
     "juridico:retencao": "bun --env-file=.env.juridico packages/judicial-store/src/retencao.ts",
     "juridico:ensaio": "bun --env-file=.env.juridico packages/judicial-store/src/ensaio-intimacao.ts",
