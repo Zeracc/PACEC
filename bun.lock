@@ -178,6 +178,7 @@
       "dependencies": {
         "@pacec/config": "workspace:*",
         "@pacec/contracts": "workspace:*",
+        "@pacec/judicial-store": "workspace:*",
         "@pacec/juridico-auth": "workspace:*",
         "@pacec/juridico-database": "workspace:*",
         "@pacec/logger": "workspace:*",

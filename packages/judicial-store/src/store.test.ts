@@ -5,7 +5,11 @@ import { PGlite } from '@electric-sql/pglite';
 import type { JudicialSnapshot } from '@pacec/judicial';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
-import { JudicialMessagingStore, JudicialStore } from './index.js';
+import {
+  JudicialMessagingStore,
+  JudicialStore,
+  panelReplyDelivery,
+} from './index.js';
 
 // Real SQL engine (Postgres WASM); not a multi-process locking test.
 const db = new PGlite();
@@ -1262,4 +1266,136 @@ test('SQL: mensagem não entregue vira alerta com link para o processo', async (
   });
   expect(alert!.title).toContain(scenario.record.process_number);
   expect(alert!.title).not.toContain(scenario.phone);
+});
+
+// Resposta digitada por uma pessoa na tela Conversas. Antes ia para a outbox
+// do Contábil e nunca era enviada (problemas-recorrentes, item 14).
+test('WhatsApp SQL: painel reply is delivered and the panel message leaves the queue', async () => {
+  const scenario = await messagingScenario();
+  // Uma mensagem recebida ontem: é dela que sai a janela de 24 horas.
+  await messaging.accept({ ...scenario.inbound, text: 'Oi' });
+  await db.query(
+    "UPDATE judicial.inbound SET created_at=now()-interval '3 hours' WHERE organization_id=$1 AND phone=$2",
+    [org, scenario.phone],
+  );
+  const conversationId = (
+    await db.query<{ id: string }>(
+      'SELECT id FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2',
+      [org, scenario.contact],
+    )
+  ).rows[0]!.id;
+
+  // O menu automático já está na fila: esvazia antes, para medir só a
+  // resposta do painel.
+  while (
+    await messaging.dispatchOne(org, 'legal-instance', async () => ({
+      providerMessageId: randomUUID(),
+    }))
+  );
+  const messageId = randomUUID();
+  await db.query(
+    `INSERT INTO "Message"(id,"organizationId","conversationId","whatsappInstanceId",
+       "clientMessageId",direction,type,status,content,"createdAt")
+     VALUES($1,$2,$3,$4,$5,'OUTBOUND','TEXT','QUEUED',$6,now())`,
+    [messageId, org, conversationId, legalInstance, randomUUID(), 'Bom dia!'],
+  );
+  const entrega = panelReplyDelivery({
+    organizationId: org,
+    instanceExternalId: 'legal-instance',
+    phone: scenario.phone,
+    text: 'Bom dia!',
+    crmMessageId: messageId,
+    approvedByUserId: staff,
+  });
+  await db.query(entrega.sql, entrega.values as never[]);
+
+  const enviados: { text: string; receivedAt: Date }[] = [];
+  expect(
+    await messaging.dispatchOne(org, 'legal-instance', async (input) => {
+      enviados.push({ text: input.text, receivedAt: input.receivedAt });
+      return { providerMessageId: 'wamid.painel' };
+    }),
+  ).toBe(true);
+
+  expect(enviados).toHaveLength(1);
+  expect(enviados[0]!.text).toBe('Bom dia!');
+  // A janela conta da última mensagem do cliente, não da hora do clique.
+  expect(Date.now() - enviados[0]!.receivedAt.getTime()).toBeGreaterThan(
+    2 * 60 * 60_000,
+  );
+
+  // A mensagem que já estava na conversa sai da fila; nenhuma outra aparece.
+  const mensagens = (
+    await db.query<{ id: string; status: string; providerMessageId: string }>(
+      `SELECT id, status, "providerMessageId" FROM "Message"
+       WHERE "conversationId"=$1 AND direction='OUTBOUND' AND "createdByUserId" IS NULL
+         AND content='Bom dia!'`,
+      [conversationId],
+    )
+  ).rows;
+  expect(mensagens).toHaveLength(1);
+  expect(mensagens[0]!.id).toBe(messageId);
+  expect(mensagens[0]!.status).toBe('SENT');
+  expect(mensagens[0]!.providerMessageId).toBe('wamid.painel');
+
+  const entregaGravada = (
+    await db.query<{ kind: string; status: string; approved_by: string }>(
+      'SELECT kind, status, approved_by FROM judicial.deliveries WHERE crm_message_id=$1',
+      [messageId],
+    )
+  ).rows[0]!;
+  expect(entregaGravada).toMatchObject({
+    kind: 'PANEL_REPLY',
+    status: 'ACCEPTED',
+    approved_by: staff,
+  });
+});
+
+// Envio recusado precisa aparecer no painel como falha, com o código do
+// provedor, em vez de ficar parecendo enviado.
+test('WhatsApp SQL: a rejected panel reply marks the panel message as failed', async () => {
+  const scenario = await messagingScenario();
+  await messaging.accept({ ...scenario.inbound, text: 'Oi' });
+  const conversationId = (
+    await db.query<{ id: string }>(
+      'SELECT id FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2',
+      [org, scenario.contact],
+    )
+  ).rows[0]!.id;
+  // O menu automático já está na fila: esvazia antes, para medir só a
+  // resposta do painel.
+  while (
+    await messaging.dispatchOne(org, 'legal-instance', async () => ({
+      providerMessageId: randomUUID(),
+    }))
+  );
+  const messageId = randomUUID();
+  await db.query(
+    `INSERT INTO "Message"(id,"organizationId","conversationId","whatsappInstanceId",
+       "clientMessageId",direction,type,status,content,"createdAt")
+     VALUES($1,$2,$3,$4,$5,'OUTBOUND','TEXT','QUEUED',$6,now())`,
+    [messageId, org, conversationId, legalInstance, randomUUID(), 'Boa tarde!'],
+  );
+  const entrega = panelReplyDelivery({
+    organizationId: org,
+    instanceExternalId: 'legal-instance',
+    phone: scenario.phone,
+    text: 'Boa tarde!',
+    crmMessageId: messageId,
+    approvedByUserId: staff,
+  });
+  await db.query(entrega.sql, entrega.values as never[]);
+
+  await messaging.dispatchOne(org, 'legal-instance', async () => {
+    throw Object.assign(new Error('recusado'), { code: 'META_131047' });
+  });
+
+  const mensagem = (
+    await db.query<{ status: string; failureCode: string }>(
+      'SELECT status, "failureCode" FROM "Message" WHERE id=$1',
+      [messageId],
+    )
+  ).rows[0]!;
+  expect(mensagem.status).toBe('FAILED');
+  expect(mensagem.failureCode).toBe('META_131047');
 });

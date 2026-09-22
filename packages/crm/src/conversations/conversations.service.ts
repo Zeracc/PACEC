@@ -9,6 +9,7 @@ import {
   evaluateWhatsAppOutboundPolicy,
   WHATSAPP_QUALITY_POLICY,
 } from '@pacec/contracts';
+import { panelReplyDelivery, panelReplyRetry } from '@pacec/judicial-store';
 import type { AuthenticatedUser } from '@pacec/juridico-auth';
 import {
   createRepositories,
@@ -90,7 +91,7 @@ export class ConversationsService {
     }
     const clientMessageId = input.clientMessageId?.trim() || randomUUID();
 
-    return withTransaction(async (repositories) => {
+    return withTransaction(async (repositories, transaction) => {
       const scope = { organizationId: currentUser.organizationId };
       const existingMessage = await repositories.messages.findByClientMessageId(
         scope,
@@ -160,20 +161,18 @@ export class ConversationsService {
         status: 'QUEUED',
         content: text,
       });
-      await repositories.outbox.enqueue(scope, {
-        type: 'WHATSAPP_SEND',
-        conversationId,
-        messageId: message.id,
-        payload: {
-          organizationId: currentUser.organizationId,
-          messageId: message.id,
-          clientMessageId,
-          recipientPhone: conversation.contact.phone,
-          content: { kind: 'text', text },
-          provider: conversation.whatsappInstance.provider,
-          externalInstanceId: conversation.whatsappInstance.externalInstanceId,
-        },
+      // Fila do worker do Jurídico, a mesma das respostas automáticas. Vai na
+      // transação da mensagem: entrega perdida deixaria a resposta parada em
+      // "na fila" para sempre, que era o defeito corrigido na entrega 019.
+      const entrega = panelReplyDelivery({
+        organizationId: currentUser.organizationId,
+        instanceExternalId: conversation.whatsappInstance.externalInstanceId,
+        phone: conversation.contact.phone,
+        text,
+        crmMessageId: message.id,
+        approvedByUserId: currentUser.id,
       });
+      await transaction.$executeRawUnsafe(entrega.sql, ...entrega.values);
       await repositories.conversations.updateLastMessage(
         scope,
         conversationId,
@@ -207,13 +206,18 @@ export class ConversationsService {
   }
 
   async retryFailedMessage(currentUser: AuthenticatedUser, messageId: string) {
-    return withTransaction(async (repositories) => {
+    return withTransaction(async (repositories, transaction) => {
       const scope = { organizationId: currentUser.organizationId };
-      const result = await repositories.outbox.requeueByMessageId(
-        scope,
-        messageId,
+      // Fila do Jurídico: envio incerto não volta por aqui (guardrails 3.4).
+      const retry = panelReplyRetry({
+        organizationId: currentUser.organizationId,
+        crmMessageId: messageId,
+      });
+      const devolvidas = await transaction.$queryRawUnsafe<{ id: string }[]>(
+        retry.sql,
+        ...retry.values,
       );
-      if (!result.count) {
+      if (!devolvidas.length) {
         throw new NotFoundException(
           'Failed message is not available for retry.',
         );

@@ -828,8 +828,34 @@ export class JudicialMessagingStore {
       interactive: JudicialInteractive | null;
       providerMessageId: string | null;
       failureCode: string | null;
+      /** Resposta do painel: a mensagem já existe e é esta que muda. */
+      crmMessageId?: string | null;
     },
   ) {
+    const status = input.providerMessageId ? 'SENT' : 'FAILED';
+    if (input.crmMessageId) {
+      const atualizada = await db.query(
+        `UPDATE "Message" SET status=$3::"MessageStatus","providerMessageId"=$4,
+           "sentAt"=CASE WHEN $3='SENT' THEN now() ELSE "sentAt" END,
+           "failedAt"=CASE WHEN $3='FAILED' THEN now() END,"failureCode"=$5
+         WHERE "organizationId"=$1 AND id=$2
+         RETURNING "conversationId"`,
+        [
+          input.organizationId,
+          input.crmMessageId,
+          status,
+          input.providerMessageId,
+          input.failureCode,
+        ],
+      );
+      const conversationId = atualizada.rows[0]?.conversationId;
+      if (conversationId)
+        await db.query(
+          `UPDATE "Conversation" SET "lastMessageAt"=now(),"updatedAt"=now() WHERE id=$1`,
+          [conversationId],
+        );
+      return;
+    }
     const conversation = await db.query(
       `SELECT v.id FROM "Conversation" v
        JOIN "Contact" c ON c.id=v."contactId" AND c."organizationId"=v."organizationId"
@@ -845,7 +871,6 @@ export class JudicialMessagingStore {
        LIMIT 1`,
       [input.organizationId, input.instanceId],
     );
-    const status = input.providerMessageId ? 'SENT' : 'FAILED';
     const rawPayload = input.interactive
       ? JSON.stringify({
           kind: 'choice',
@@ -972,10 +997,12 @@ export class JudicialMessagingStore {
           return;
         }
       }
-      // A janela de 24 horas conta da última mensagem do cliente. Resposta
-      // nasce junto com ela; o aviso de atualização parte do escritório.
+      // A janela de 24 horas conta da última mensagem do cliente. A resposta
+      // automática nasce junto com ela; o aviso de atualização e a resposta
+      // digitada no painel partem do escritório, então precisam olhar para
+      // trás, para a última mensagem recebida daquele número.
       let receivedAt = new Date(delivery.created_at);
-      if (delivery.kind === 'CASE_UPDATE_NOTICE') {
+      if (['CASE_UPDATE_NOTICE', 'PANEL_REPLY'].includes(delivery.kind)) {
         const last = await db.query<{ at: Date | string | null }>(
           'SELECT max(created_at) AS at FROM judicial.inbound WHERE organization_id=$1 AND phone=ANY($2::text[])',
           [org, contactPhoneVariants(delivery.phone)],
@@ -1041,6 +1068,7 @@ export class JudicialMessagingStore {
         interactive: delivery.interactive ?? null,
         providerMessageId: providerId,
         failureCode: providerId ? null : (failureCode ?? status),
+        crmMessageId: delivery.crm_message_id ?? null,
       });
       if (status !== 'ACCEPTED')
         await this.alertUndelivered(db, org, delivery.id, status);

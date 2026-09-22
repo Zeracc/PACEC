@@ -16,6 +16,7 @@
     "@pacec/juridico-auth": "workspace:*",
     "@pacec/config": "workspace:*",
     "@pacec/contracts": "workspace:*",
+    "@pacec/judicial-store": "workspace:*",
     "@pacec/juridico-database": "workspace:*",
     "@pacec/logger": "workspace:*",
     "@pacec/scheduling": "workspace:*"
