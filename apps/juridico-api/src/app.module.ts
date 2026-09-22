@@ -36,6 +36,7 @@ import { JudicialDjenStore } from '@pacec/judicial-store/djen';
 import { JudicialController, StatusController } from './judicial.controller.js';
 import { JudicialCaseIntimationsController } from './judicial-case-intimations.controller.js';
 import { JudicialDjenController } from './judicial-djen.controller.js';
+import { JudicialOfficesController } from './judicial-offices.controller.js';
 import { JudicialServicesController } from './judicial-services.controller.js';
 import {
   JudicialMetaWhatsAppController,
@@ -64,6 +65,7 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
     JudicialDjenController,
     JudicialCaseIntimationsController,
     JudicialServicesController,
+    JudicialOfficesController,
     StatusController,
     JudicialWhatsAppController,
     JudicialMetaWhatsAppController,
