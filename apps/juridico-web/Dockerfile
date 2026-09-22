@@ -24,6 +24,7 @@ COPY packages/eslint-config/package.json packages/eslint-config/package.json
 COPY packages/judicial/package.json packages/judicial/package.json
 COPY packages/judicial-store/package.json packages/judicial-store/package.json
 COPY packages/judicial-whatsapp/package.json packages/judicial-whatsapp/package.json
+COPY packages/juridico-auth/package.json packages/juridico-auth/package.json
 COPY packages/juridico-database/package.json packages/juridico-database/package.json
 COPY packages/logger/package.json packages/logger/package.json
 COPY packages/pacec-eproc-collector/package.json packages/pacec-eproc-collector/package.json
@@ -41,7 +42,7 @@ RUN test -n "$NEXT_PUBLIC_JURIDICO_API_URL" || \
   (echo 'NEXT_PUBLIC_JURIDICO_API_URL é obrigatório no build do painel.' && exit 1)
 ENV NEXT_PUBLIC_JURIDICO_API_URL=$NEXT_PUBLIC_JURIDICO_API_URL
 COPY . .
-RUN bun run db:generate && bun run --filter @pacec/juridico-web build
+RUN bun run --filter @pacec/juridico-database generate && bun run --filter @pacec/juridico-web build
 
 FROM oven/bun:1.3.14-alpine AS runner
 WORKDIR /workspace

@@ -33,6 +33,13 @@ describe('imagens do Jurídico', () => {
     }
     expect(regras).toContain('apps/ocr/**');
     expect(regras).toContain('docs/');
+    // Desde a entrega 017 o banco e o auth do schema único são só do Contábil.
+    for (const pacote of ['database', 'auth']) {
+      expect(regras).toContain(`packages/${pacote}/**`);
+      expect(regras).toContain(`!packages/${pacote}/package.json`);
+    }
+    // O client Prisma é gerado dentro da imagem, nunca copiado da máquina.
+    expect(regras).toContain('**/generated');
   });
 
   test('segredos, dumps e backups nunca entram', () => {

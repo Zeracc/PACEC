@@ -34,5 +34,12 @@ apps/web/**
 apps/worker/**
 !apps/worker/package.json
 apps/ocr/**
+# Pacotes que desde a entrega 017 são só do Contábil.
+packages/database/**
+!packages/database/package.json
+packages/auth/**
+!packages/auth/package.json
+# Clients Prisma gerados na máquina de quem faz o build: a imagem gera o seu.
+**/generated
 docs/
 .env.backup.example

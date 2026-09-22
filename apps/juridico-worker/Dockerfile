@@ -33,6 +33,7 @@ COPY packages/eslint-config/package.json packages/eslint-config/package.json
 COPY packages/judicial/package.json packages/judicial/package.json
 COPY packages/judicial-store/package.json packages/judicial-store/package.json
 COPY packages/judicial-whatsapp/package.json packages/judicial-whatsapp/package.json
+COPY packages/juridico-auth/package.json packages/juridico-auth/package.json
 COPY packages/juridico-database/package.json packages/juridico-database/package.json
 COPY packages/logger/package.json packages/logger/package.json
 COPY packages/pacec-eproc-collector/package.json packages/pacec-eproc-collector/package.json
@@ -44,7 +45,7 @@ COPY packages/whatsapp/package.json packages/whatsapp/package.json
 RUN bun install --frozen-lockfile --ignore-scripts
 
 COPY . .
-RUN bun run db:generate
+RUN bun run --filter @pacec/juridico-database generate
 
 ENV SERVICE_NAME=juridico-worker
 # O Chromium já vem na imagem; sem isto o Playwright procura em ~/.cache.
