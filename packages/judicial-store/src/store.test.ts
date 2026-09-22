@@ -284,14 +284,23 @@ test('WhatsApp SQL: receipt is idempotent, query and reply survive repository re
        (SELECT count(*)::int FROM "Lead" WHERE "organizationId"=$1 AND "contactId"=$2) AS leads,
        (SELECT count(*)::int FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2) AS conversations,
        (SELECT count(*)::int FROM "Message" m JOIN "Conversation" c ON c.id=m."conversationId" WHERE c."organizationId"=$1 AND c."contactId"=$2) AS messages,
-       (SELECT "whatsappInstanceId" FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2) AS instance`,
+       (SELECT "whatsappInstanceId" FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2) AS instance,
+       (SELECT source FROM "Lead" WHERE "organizationId"=$1 AND "contactId"=$2) AS lead_source,
+       (SELECT s.position FROM "Lead" l JOIN "PipelineStage" s ON s.id=l."pipelineStageId"
+        WHERE l."organizationId"=$1 AND l."contactId"=$2) AS stage_position`,
     [org, scenario.contact],
   );
+  // Roteiro de homologação, cenários 5 e 6: o lead nasce com origem WhatsApp
+  // e na primeira etapa do funil, que é o que o painel mostra em Funil.
+  // O evento `LeadCreated` é do Contábil: o fluxo jurídico não usa a outbox
+  // contábil (guardrails 3.3), então não há evento equivalente aqui.
   expect(crm.rows[0]).toEqual({
     leads: 1,
     conversations: 1,
     messages: 1,
     instance: legalInstance,
+    lead_source: 'WHATSAPP',
+    stage_position: 0,
   });
   expect(await store.listQueries(org, scenario.record.id)).toHaveLength(1);
   let body = '';
