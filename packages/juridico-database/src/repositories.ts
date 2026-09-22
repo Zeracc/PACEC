@@ -2688,12 +2688,9 @@ export class DashboardRepository {
       qualifiedLeads,
       awaitingHuman,
       awaitingReturn,
-      overdueFollowUps,
       unansweredConversations,
       wonLeads,
       lostLeads,
-      pendingDocuments,
-      stalledProcesses,
     ] = await Promise.all([
       this.client.lead.count({
         where: { organizationId: scope.organizationId, createdAt },
@@ -2718,13 +2715,6 @@ export class DashboardRepository {
           status: 'NURTURING',
         },
       }),
-      this.client.followUp.count({
-        where: {
-          organizationId: scope.organizationId,
-          status: 'PENDING',
-          scheduledAt: { lt: new Date() },
-        },
-      }),
       this.client.conversation.count({
         where: {
           organizationId: scope.organizationId,
@@ -2746,34 +2736,15 @@ export class DashboardRepository {
           lostAt: createdAt,
         },
       }),
-      this.client.processChecklistItem.count({
-        where: {
-          organizationId: scope.organizationId,
-          isRequired: true,
-          status: { in: ['PENDING', 'REQUESTED', 'RECEIVED', 'REJECTED'] },
-        },
-      }),
-      this.client.businessProcess.count({
-        where: {
-          organizationId: scope.organizationId,
-          status: { notIn: ['COMPLETED', 'CANCELED'] },
-          lastActivityAt: {
-            lt: new Date(Date.now() - 3 * 24 * 60 * 60_000),
-          },
-        },
-      }),
     ]);
     return {
       newLeads,
       qualifiedLeads,
       awaitingHuman,
       awaitingReturn,
-      overdueFollowUps,
       unansweredConversations,
       wonLeads,
       lostLeads,
-      pendingDocuments,
-      stalledProcesses,
       updatedAt: new Date(),
     };
   }
@@ -2877,104 +2848,37 @@ export class DashboardRepository {
   }
 
   async operationalMetrics(scope: OrganizationScope) {
-    const [
-      webhook,
-      messageStatuses,
-      outboxStatuses,
-      overdueJobs,
-      waitingHuman,
-      failedFollowUps,
-      webhookStatuses,
-      followUpStatuses,
-      scheduledAppointments,
-      webhookTiming,
-    ] = await Promise.all([
-      this.client.processedWebhookEvent.aggregate({
-        where: { organizationId: scope.organizationId },
-        _count: { _all: true },
-        _sum: { duplicateCount: true },
-      }),
-      this.client.message.groupBy({
-        by: ['status'],
-        where: { organizationId: scope.organizationId },
-        _count: { _all: true },
-      }),
-      this.client.outboxMessage.groupBy({
-        by: ['status'],
-        where: { organizationId: scope.organizationId },
-        _count: { _all: true },
-        _sum: { attempts: true },
-      }),
-      this.client.followUp.count({
-        where: {
-          organizationId: scope.organizationId,
-          status: 'PENDING',
-          scheduledAt: { lt: new Date() },
-        },
-      }),
-      this.client.conversation.count({
-        where: {
-          organizationId: scope.organizationId,
-          automationState: 'WAITING_HUMAN',
-          status: { not: 'CLOSED' },
-        },
-      }),
-      this.client.followUp.count({
-        where: { organizationId: scope.organizationId, status: 'FAILED' },
-      }),
-      this.client.processedWebhookEvent.groupBy({
-        by: ['status'],
-        where: { organizationId: scope.organizationId },
-        _count: { _all: true },
-      }),
-      this.client.followUp.groupBy({
-        by: ['status'],
-        where: { organizationId: scope.organizationId },
-        _count: { _all: true },
-      }),
-      this.client.appointment.count({
-        where: {
-          organizationId: scope.organizationId,
-          status: 'SCHEDULED',
-          startsAt: {
-            gte: new Date(),
-            lte: new Date(Date.now() + 7 * 24 * 60 * 60_000),
+    const [messageStatuses, waitingHuman, scheduledAppointments] =
+      await Promise.all([
+        this.client.message.groupBy({
+          by: ['status'],
+          where: { organizationId: scope.organizationId },
+          _count: { _all: true },
+        }),
+        this.client.conversation.count({
+          where: {
+            organizationId: scope.organizationId,
+            automationState: 'WAITING_HUMAN',
+            status: { not: 'CLOSED' },
           },
-        },
-      }),
-      this.client.$queryRaw<Array<{ averageMs: number | null }>>(Prisma.sql`
-        SELECT AVG(
-          EXTRACT(EPOCH FROM ("processingCompletedAt" - "processingStartedAt")) * 1000
-        )::float AS "averageMs"
-        FROM "ProcessedWebhookEvent"
-        WHERE "organizationId" = ${scope.organizationId}::uuid
-          AND "processingCompletedAt" IS NOT NULL
-          AND "processingStartedAt" IS NOT NULL
-      `),
-    ]);
+        }),
+        this.client.appointment.count({
+          where: {
+            organizationId: scope.organizationId,
+            status: 'SCHEDULED',
+            startsAt: {
+              gte: new Date(),
+              lte: new Date(Date.now() + 7 * 24 * 60 * 60_000),
+            },
+          },
+        }),
+      ]);
     return {
-      webhooksReceived: webhook._count._all,
-      webhooksDuplicated: webhook._sum.duplicateCount ?? 0,
       messages: Object.fromEntries(
         messageStatuses.map((item) => [item.status, item._count._all]),
       ),
-      outbox: Object.fromEntries(
-        outboxStatuses.map((item) => [
-          item.status,
-          { count: item._count._all, attempts: item._sum.attempts ?? 0 },
-        ]),
-      ),
-      overdueJobs,
       waitingHuman,
-      failedFollowUps,
-      webhooks: Object.fromEntries(
-        webhookStatuses.map((item) => [item.status, item._count._all]),
-      ),
-      followUps: Object.fromEntries(
-        followUpStatuses.map((item) => [item.status, item._count._all]),
-      ),
       scheduledAppointments,
-      averageWebhookProcessingMs: webhookTiming[0]?.averageMs ?? null,
       collectedAt: new Date(),
     };
   }

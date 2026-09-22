@@ -16,8 +16,9 @@ type Summary = {
   unansweredConversations: number;
   wonLeads: number;
   lostLeads: number;
-  pendingDocuments: number;
-  stalledProcesses: number;
+  /** Processos judiciais sem consulta concluída no prazo abaixo. */
+  processosSemConsulta: number;
+  diasSemConsulta: number;
   updatedAt: string;
 };
 
@@ -41,16 +42,26 @@ type ResponseTime = {
 };
 
 type OperationalMetrics = {
-  webhooks: Record<string, number>;
-  outbox: Record<string, { count: number; attempts: number }>;
+  /** Envios do Jurídico por situação, nos últimos 30 dias. */
+  entregas: Record<string, number>;
+  recebidasEm24h: number;
+  falhasDeEnvio: number;
+  enviosIncertos: number;
   scheduledAppointments: number;
   waitingHuman: number;
-  averageWebhookProcessingMs: number | null;
   collectedAt: string;
 };
 
-type OutboxStatus =
-  'PENDING' | 'PROCESSING' | 'FAILED' | 'SENT' | 'DEAD_LETTER';
+type SituacaoDeEnvio =
+  | 'PENDING'
+  | 'SENDING'
+  | 'ACCEPTED'
+  | 'DELIVERED'
+  | 'READ'
+  | 'UNKNOWN'
+  | 'FAILED'
+  | 'BLOCKED'
+  | 'CANCELED';
 
 const statusChartColors = [
   '#5b8def',
@@ -61,16 +72,22 @@ const statusChartColors = [
   '#4caaa8',
 ];
 
-const outboxChartItems: Array<{
-  status: OutboxStatus;
+// Situações de judicial.deliveries, a fila do worker do Jurídico. READ e
+// DELIVERED entram em "Entregues": para a equipe, o que importa é ter chegado.
+const enviosChartItems: Array<{
+  situacoes: SituacaoDeEnvio[];
   label: string;
   tone: string;
 }> = [
-  { status: 'PENDING', label: 'Pendentes', tone: 'neutral' },
-  { status: 'PROCESSING', label: 'Em execução', tone: 'info' },
-  { status: 'FAILED', label: 'Nova tentativa', tone: 'warning' },
-  { status: 'SENT', label: 'Entregues', tone: 'success' },
-  { status: 'DEAD_LETTER', label: 'Falha definitiva', tone: 'danger' },
+  { situacoes: ['PENDING'], label: 'Na fila', tone: 'neutral' },
+  { situacoes: ['SENDING'], label: 'Enviando', tone: 'info' },
+  {
+    situacoes: ['ACCEPTED', 'DELIVERED', 'READ'],
+    label: 'Entregues',
+    tone: 'success',
+  },
+  { situacoes: ['UNKNOWN'], label: 'Incertos', tone: 'warning' },
+  { situacoes: ['FAILED', 'BLOCKED'], label: 'Falha', tone: 'danger' },
 ];
 
 function PipelineStageChart({ stages }: { stages: Funnel['stages'] }) {
@@ -192,17 +209,20 @@ function StatusDonut({
 }
 
 function OperationsChart({ metrics }: { metrics: OperationalMetrics | null }) {
-  const values = outboxChartItems.map(
-    (item) => metrics?.outbox[item.status]?.count ?? 0,
+  const values = enviosChartItems.map((item) =>
+    item.situacoes.reduce(
+      (total, situacao) => total + (metrics?.entregas?.[situacao] ?? 0),
+      0,
+    ),
   );
   const maxValue = Math.max(...values, 1);
 
   return (
     <div className="operations-chart">
-      {outboxChartItems.map((item, index) => {
+      {enviosChartItems.map((item, index) => {
         const value = values[index] ?? 0;
         return (
-          <div className="operations-chart-row" key={item.status}>
+          <div className="operations-chart-row" key={item.label}>
             <span>{item.label}</span>
             <div>
               <i
@@ -288,8 +308,8 @@ export default function DashboardPage() {
       tone: 'danger',
     },
     {
-      label: 'Processos sem movimentação',
-      value: summary.stalledProcesses,
+      label: `Processos sem consulta há ${summary.diasSemConsulta} dias`,
+      value: summary.processosSemConsulta,
       href: '/processes',
       tone: 'neutral',
     },
@@ -533,8 +553,8 @@ export default function DashboardPage() {
                 <Icon name="activity" />
               </span>
               <div>
-                <h2>Fluxo de mensagens</h2>
-                <p>Distribuição da fila de execução e entrega</p>
+                <h2>Envios pelo WhatsApp</h2>
+                <p>Situação das entregas nos últimos 30 dias</p>
               </div>
             </div>
             <span className="live-status">
@@ -559,16 +579,13 @@ export default function DashboardPage() {
           <div className="operational-stat-grid">
             <div>
               <span className="stat-dot stat-dot-blue" />
-              <small>Webhooks pendentes</small>
-              <strong>{operational?.webhooks.RECEIVED ?? 0}</strong>
+              <small>Recebidas em 24h</small>
+              <strong>{operational?.recebidasEm24h ?? 0}</strong>
             </div>
             <div>
               <span className="stat-dot stat-dot-red" />
-              <small>Falhas permanentes</small>
-              <strong>
-                {(operational?.webhooks.FAILED ?? 0) +
-                  (operational?.outbox.DEAD_LETTER?.count ?? 0)}
-              </strong>
+              <small>Falhas de envio (7 dias)</small>
+              <strong>{operational?.falhasDeEnvio ?? 0}</strong>
             </div>
             <div>
               <span className="stat-dot stat-dot-green" />

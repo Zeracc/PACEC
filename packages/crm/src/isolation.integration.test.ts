@@ -211,10 +211,11 @@ async function cleanup() {
   // Ordem das dependências: Appointment→Contact/Service e Lead→Contact/Stage
   // são RESTRICT. LeadHistory, AuditLog e FollowUp entram porque os próprios
   // serviços gravam neles durante os testes.
-  await prisma.$executeRawUnsafe(
-    'DELETE FROM judicial.deliveries WHERE organization_id = ANY($1::uuid[])',
-    organizations.map((row) => row.id),
-  );
+  for (const tabela of ['deliveries', 'queries', 'grants', 'inbound', 'cases'])
+    await prisma.$executeRawUnsafe(
+      `DELETE FROM judicial.${tabela} WHERE organization_id = ANY($1::uuid[])`,
+      organizations.map((row) => row.id),
+    );
   await prisma.followUp.deleteMany({ where: { organizationId } });
   await prisma.outboxMessage.deleteMany({ where: { organizationId } });
   await prisma.appointment.deleteMany({ where: { organizationId } });
@@ -637,5 +638,136 @@ describe('CRM: resposta pelo painel entra na fila do Jurídico', () => {
       (await prisma.message.findUniqueOrThrow({ where: { id: mensagem.id } }))
         .status,
     ).toBe('QUEUED');
+  });
+});
+
+// O Painel mostrava contagens do Contábil (processos de abertura de empresa,
+// fila do worker contábil, webhooks da outra pilha): sempre zero, e uma delas
+// enganava. Estes são os números do schema judicial (entrega 020).
+describe('Painel: números do Jurídico', () => {
+  async function semearJudicial(office: Office, marcador: string) {
+    const prisma = getPrismaClient();
+    const caso = randomUUID();
+    const consultado = randomUUID();
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO judicial.cases(id,organization_id,process_number,title,tribunal,created_at)
+       VALUES($1::uuid,$2::uuid,$3,$4,'TJMG_1G',now()),
+              ($5::uuid,$2::uuid,$6,$4,'TJMG_1G',now())`,
+      caso,
+      office.organizationId,
+      `${marcador}-0000001-11.2026.8.13.0001`,
+      'Processo de teste',
+      consultado,
+      `${marcador}-0000002-22.2026.8.13.0002`,
+    );
+    // O segundo processo tem consulta concluída hoje: não entra na conta.
+    const concessao = randomUUID();
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO judicial.grants(id,organization_id,case_id,contact_id,verified_phone,approved_by,approved_at)
+       VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6::uuid,now())`,
+      concessao,
+      office.organizationId,
+      consultado,
+      office.contactId,
+      `+5531900000${marcador}`,
+      office.userId,
+    );
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO judicial.queries(id,organization_id,case_id,grant_id,request_key,status,attempts,available_at,created_at,completed_at)
+       VALUES(gen_random_uuid(),$1::uuid,$2::uuid,$3::uuid,$4,'COMPLETED',1,now(),now(),now())`,
+      office.organizationId,
+      consultado,
+      concessao,
+      `${marcador}-consulta`,
+    );
+
+    const inbound = (quando: string) =>
+      prisma.$executeRawUnsafe(
+        `INSERT INTO judicial.inbound(id,organization_id,instance_id,external_id,phone,created_at)
+         VALUES(gen_random_uuid(),$1::uuid,'instancia',$2,'+553190000000',${quando})`,
+        office.organizationId,
+        randomUUID(),
+      );
+    await inbound('now()');
+    await inbound('now()');
+    await inbound(`now() - interval '2 days'`);
+
+    // PANEL_REPLY: a entrega da resposta do painel não depende de mensagem
+    // recebida (judicial.deliveries tem uma entrega por recebimento).
+    const entrega = async (situacao: string, quando: string) => {
+      const mensagem = await prisma.message.create({
+        data: {
+          organizationId: office.organizationId,
+          conversationId: office.conversationId,
+          direction: 'OUTBOUND',
+          type: 'TEXT',
+          status: 'QUEUED',
+          content: 'resposta do painel',
+        },
+      });
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO judicial.deliveries(id,organization_id,instance_id,phone,message,status,kind,approved_by,crm_message_id,created_at)
+         VALUES(gen_random_uuid(),$1::uuid,'instancia','+553190000000','oi',$2,'PANEL_REPLY',$3::uuid,$4::uuid,${quando})`,
+        office.organizationId,
+        situacao,
+        office.userId,
+        mensagem.id,
+      );
+    };
+    await entrega('PENDING', 'now()');
+    await entrega('ACCEPTED', 'now()');
+    await entrega('ACCEPTED', 'now()');
+    await entrega('UNKNOWN', 'now()');
+    await entrega('FAILED', 'now()');
+    await entrega('ACCEPTED', `now() - interval '40 days'`);
+  }
+
+  test('contam só o próprio escritório e só o período de cada número', async () => {
+    // Os testes anteriores deixam entregas e mensagens na base, então o que
+    // importa aqui é a variação, não o total.
+    const resumoAntes = (await dashboard.summary(officeA.session, {})) as {
+      processosSemConsulta: number;
+    };
+    const metricasAntes = (await dashboard.metrics(officeA.session)) as {
+      entregas: Record<string, number>;
+      recebidasEm24h: number;
+      falhasDeEnvio: number;
+      enviosIncertos: number;
+    };
+
+    await semearJudicial(officeA, 'a');
+    await semearJudicial(officeB, 'b');
+
+    const resumo = (await dashboard.summary(officeA.session, {})) as {
+      processosSemConsulta: number;
+      diasSemConsulta: number;
+    };
+    // Dois processos novos no escritório, um consultado hoje. O escritório B
+    // tem os mesmos dados e não entra na conta.
+    expect(resumo.processosSemConsulta - resumoAntes.processosSemConsulta).toBe(
+      1,
+    );
+    expect(resumo.diasSemConsulta).toBeGreaterThan(0);
+
+    const metricas = (await dashboard.metrics(officeA.session)) as {
+      entregas: Record<string, number>;
+      recebidasEm24h: number;
+      falhasDeEnvio: number;
+      enviosIncertos: number;
+    };
+    const variacao = (situacao: string) =>
+      (metricas.entregas[situacao] ?? 0) -
+      (metricasAntes.entregas[situacao] ?? 0);
+    // A recebida de 2 dias atrás fica fora das 24 horas.
+    expect(metricas.recebidasEm24h - metricasAntes.recebidasEm24h).toBe(2);
+    // A entrega de 40 dias atrás fica fora da janela de 30 dias.
+    expect({
+      PENDING: variacao('PENDING'),
+      ACCEPTED: variacao('ACCEPTED'),
+      UNKNOWN: variacao('UNKNOWN'),
+      FAILED: variacao('FAILED'),
+    }).toEqual({ PENDING: 1, ACCEPTED: 2, UNKNOWN: 1, FAILED: 1 });
+    expect(metricas.falhasDeEnvio - metricasAntes.falhasDeEnvio).toBe(1);
+    expect(metricas.enviosIncertos - metricasAntes.enviosIncertos).toBe(1);
   });
 });
