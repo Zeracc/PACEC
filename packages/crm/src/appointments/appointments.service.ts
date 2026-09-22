@@ -361,16 +361,6 @@ export class AppointmentsService {
         action: 'LEAD_LOST_AFTER_APPOINTMENT',
         after: { leadId: appointment.leadId, lostReason },
       });
-      await repositories.outbox.enqueue(scope, {
-        type: 'DOMAIN_EVENT',
-        payload: {
-          eventName: 'LeadLost',
-          aggregateType: 'Lead',
-          aggregateId: appointment.leadId,
-          organizationId: user.organizationId,
-          occurredAt: now.toISOString(),
-        },
-      });
       return { status: 'LOST' as const };
     });
   }

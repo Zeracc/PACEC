@@ -212,6 +212,7 @@ async function cleanup() {
   // são RESTRICT. LeadHistory, AuditLog e FollowUp entram porque os próprios
   // serviços gravam neles durante os testes.
   await prisma.followUp.deleteMany({ where: { organizationId } });
+  await prisma.outboxMessage.deleteMany({ where: { organizationId } });
   await prisma.appointment.deleteMany({ where: { organizationId } });
   await prisma.notification.deleteMany({ where: { organizationId } });
   await prisma.leadHistory.deleteMany({ where: { organizationId } });
@@ -477,5 +478,31 @@ describe('CRM: separação de dados entre escritórios', () => {
     >;
     expect(JSON.stringify(summary)).not.toContain(officeB.leadId);
     expect(JSON.stringify(summary)).not.toContain(officeB.contactId);
+  });
+});
+
+// A outbox é a fila do worker do Contábil, que não roda no Jurídico
+// (guardrails 3.3). Evento gravado ali nunca é lido e só acumula: eram 56
+// parados no banco jurídico em 22/09/2026 (entrega 018).
+describe('CRM: nada vai para a outbox do Contábil', () => {
+  test('mover, atribuir, encerrar e desqualificar não gravam evento', async () => {
+    const prisma = getPrismaClient();
+    const antes = await prisma.outboxMessage.count({
+      where: { organizationId: officeA.organizationId },
+    });
+
+    await leads.move(officeA.session, officeA.leadId, officeA.secondStageId);
+    await leads.assign(officeA.session, officeA.leadId, officeA.colleagueId);
+    await leads.outcome(officeA.session, officeA.leadId, 'LOST', 'sem retorno');
+    await conversations.disqualify(
+      officeA.session,
+      officeA.conversationId,
+      'fora do escopo do escritório',
+    );
+
+    const depois = await prisma.outboxMessage.count({
+      where: { organizationId: officeA.organizationId },
+    });
+    expect(depois - antes).toBe(0);
   });
 });

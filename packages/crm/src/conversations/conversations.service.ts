@@ -328,16 +328,6 @@ export class ConversationsService {
             qualificationStatus: 'NOT_STARTED',
           },
         });
-        await repositories.outbox.enqueue(scope, {
-          type: 'DOMAIN_EVENT',
-          payload: {
-            eventName: 'LeadCreated',
-            aggregateType: 'Lead',
-            aggregateId: lead.id,
-            organizationId: currentUser.organizationId,
-            occurredAt: new Date().toISOString(),
-          },
-        });
       }
 
       if (lead.status !== 'LOST') {
@@ -367,16 +357,6 @@ export class ConversationsService {
           action: 'LEAD_LOST',
           before: { status: lead.status },
           after: { status: 'LOST', lostReason: reason },
-        });
-        await repositories.outbox.enqueue(scope, {
-          type: 'DOMAIN_EVENT',
-          payload: {
-            eventName: 'LeadLost',
-            aggregateType: 'Lead',
-            aggregateId: lead.id,
-            organizationId: currentUser.organizationId,
-            occurredAt: now.toISOString(),
-          },
         });
       }
 
