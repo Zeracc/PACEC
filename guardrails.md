@@ -62,23 +62,24 @@ compartilhamento é proibido (seção 3.1).
 
 ### 2.2 Pacotes (`packages/*`)
 
-| Pacote                                            | Responsabilidade                                                  | Usado por                |
-| ------------------------------------------------- | ----------------------------------------------------------------- | ------------------------ |
-| `@pacec/config`                                   | validação de ambiente, `*_FILE`, criptografia de segredos         | ambos                    |
-| `@pacec/contracts`                                | contratos e políticas (WhatsApp safety, providers)                | ambos                    |
-| `@pacec/database`                                 | Prisma schema, migrations, repositórios                           | ambos (bancos separados) |
-| `@pacec/logger`                                   | logs estruturados com mascaramento                                | ambos                    |
-| `@pacec/auth`                                     | autenticação/permissões NestJS compartilhadas                     | ambos                    |
-| `@pacec/crm`                                      | módulos CRM (leads, conversas, dashboard...) usados pelo Jurídico | Jurídico                 |
-| `@pacec/whatsapp`                                 | adaptadores Uazapi e Meta Cloud                                   | ambos                    |
-| `@pacec/scheduling`                               | agenda                                                            | ambos                    |
-| `@pacec/judicial`                                 | contratos, parser de comandos, comparação de snapshots            | Jurídico                 |
-| `@pacec/judicial-store`                           | schema `judicial`, fila de consultas, inbox/outbox WhatsApp       | Jurídico                 |
-| `@pacec/judicial-whatsapp`                        | resolução da conexão por escritório, webhook e envio jurídico     | Jurídico                 |
-| `@pacec/tjmg-collector`                           | coleta PJe (Playwright)                                           | Jurídico                 |
-| `@pacec/eproc-collector`                          | coleta eproc com captcha via PaddleOCR                            | Jurídico                 |
-| `@pacec/djen-collector`                           | consulta de intimações do DJEN por OAB (API pública do CNJ)       | Jurídico                 |
-| `@pacec/ui`, `eslint-config`, `typescript-config` | UI e configuração                                                 | ambos                    |
+| Pacote                                            | Responsabilidade                                                  | Usado por                      |
+| ------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------ |
+| `@pacec/config`                                   | validação de ambiente, `*_FILE`, criptografia de segredos         | ambos                          |
+| `@pacec/contracts`                                | contratos e políticas (WhatsApp safety, providers)                | ambos                          |
+| `@pacec/database`                                 | Prisma schema, migrations, repositórios                           | ambos (bancos separados)       |
+| `@pacec/juridico-database`                        | schema, migrations e repositórios só do Jurídico (entrega 016)    | Jurídico (a partir da etapa 3) |
+| `@pacec/logger`                                   | logs estruturados com mascaramento                                | ambos                          |
+| `@pacec/auth`                                     | autenticação/permissões NestJS compartilhadas                     | ambos                          |
+| `@pacec/crm`                                      | módulos CRM (leads, conversas, dashboard...) usados pelo Jurídico | Jurídico                       |
+| `@pacec/whatsapp`                                 | adaptadores Uazapi e Meta Cloud                                   | ambos                          |
+| `@pacec/scheduling`                               | agenda                                                            | ambos                          |
+| `@pacec/judicial`                                 | contratos, parser de comandos, comparação de snapshots            | Jurídico                       |
+| `@pacec/judicial-store`                           | schema `judicial`, fila de consultas, inbox/outbox WhatsApp       | Jurídico                       |
+| `@pacec/judicial-whatsapp`                        | resolução da conexão por escritório, webhook e envio jurídico     | Jurídico                       |
+| `@pacec/tjmg-collector`                           | coleta PJe (Playwright)                                           | Jurídico                       |
+| `@pacec/eproc-collector`                          | coleta eproc com captcha via PaddleOCR                            | Jurídico                       |
+| `@pacec/djen-collector`                           | consulta de intimações do DJEN por OAB (API pública do CNJ)       | Jurídico                       |
+| `@pacec/ui`, `eslint-config`, `typescript-config` | UI e configuração                                                 | ambos                          |
 
 ### 2.3 Webhooks
 
