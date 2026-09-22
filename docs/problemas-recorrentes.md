@@ -330,5 +330,10 @@ com mensagens `QUEUED` que não mudam, e
 "consumir a fila" — é exatamente o incidente do commit `23133f6` (guardrails
 3.1).
 
-**Pendente:** correção com entrega própria, mandando a resposta do painel por
-`judicial.deliveries`, como o robô.
+**Resolvido em 22/09/2026** (entrega 019): a resposta do painel entra na
+mesma fila das respostas automáticas, como entrega `PANEL_REPLY`, e o worker
+do Jurídico a envia. Se o sintoma voltar, confira se há entrega para a
+mensagem: `SELECT kind, status, failure_code FROM judicial.deliveries WHERE crm_message_id = '<id da mensagem>';`.
+Sem linha, a gravação da entrega não aconteceu; com linha `PENDING` parada, o
+worker não está rodando ou a conexão do escritório está inválida (procure
+`JUDICIAL_DELIVERY_INSTANCE_FAILED` no log).
