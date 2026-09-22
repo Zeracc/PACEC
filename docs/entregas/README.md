@@ -8,21 +8,22 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 
 ## Entregas
 
-| #                                                     | Assunto                                                  | Produto  | Estado                                                           |
-| ----------------------------------------------------- | -------------------------------------------------------- | -------- | ---------------------------------------------------------------- |
-| [001](001-juridico-runtime.md)                        | Runtime jurídico isolado: painel, API, worker e fila     | Jurídico | Em uso local; produção pendente de homologação                   |
-| [002](002-juridico-whatsapp.md)                       | Consulta processual pelo WhatsApp com vínculo autorizado | Jurídico | Em uso local                                                     |
-| [003](003-juridico-separacao-atendimento-whatsapp.md) | Separação Contábil/Jurídico e atendimento pelo painel    | Ambos    | Aplicada                                                         |
-| [004](004-juridico-catalogo-servicos.md)              | Catálogo de serviços e agendamento pelo WhatsApp         | Jurídico | Em uso local                                                     |
-| [005](005-juridico-intimacoes-djen.md)                | Intimações do DJEN por OAB (varredura e tela)            | Jurídico | Em uso local                                                     |
-| [006](006-juridico-intimacao-processo.md)             | Intimação ligada ao processo e aviso revisado ao cliente | Jurídico | Conferida ponta a ponta em 16/09/2026, com envio real autorizado |
-| [007](007-juridico-reprocessamento-painel.md)         | Reprocessar consulta e reenviar mensagem pelo painel     | Jurídico | Verificada por teste; sem uso no navegador com sessão            |
-| [008](008-juridico-equipe-advogados.md)               | Advogados e OABs na Equipe, processos citados por OAB    | Jurídico | Validada pelo responsável no painel em 16/09/2026                |
-| [009](009-juridico-remover-acompanhamentos.md)        | Remoção de Acompanhamentos (follow-ups) do Jurídico      | Jurídico | Verificada por teste e subida; aguarda validação no painel       |
-| [010](010-juridico-cliente-sem-whatsapp.md)           | Cliente sem WhatsApp (CPF/RG) e tela do processo limpa   | Jurídico | Verificada por teste e subida real; aguarda validação no painel  |
-| [011](011-juridico-intimacao-leads-icones.md)         | Cartão da intimação, lead abrindo a conversa e ícones    | Jurídico | Verificada por teste e build; aguarda validação no painel        |
-| [012](012-juridico-indicador-alertas.md)              | Quantidade de alertas não lidos no sino do menu          | Jurídico | Verificada por teste e build; aguarda validação no painel        |
-| [013](013-juridico-ensaio-conteudo.md)                | Ensaio para gravação de conteúdo e título do Painel      | Jurídico | Typecheck e Prettier; script ainda não executado                 |
+| #                                                     | Assunto                                                          | Produto  | Estado                                                               |
+| ----------------------------------------------------- | ---------------------------------------------------------------- | -------- | -------------------------------------------------------------------- |
+| [001](001-juridico-runtime.md)                        | Runtime jurídico isolado: painel, API, worker e fila             | Jurídico | Em uso local; produção pendente de homologação                       |
+| [002](002-juridico-whatsapp.md)                       | Consulta processual pelo WhatsApp com vínculo autorizado         | Jurídico | Em uso local                                                         |
+| [003](003-juridico-separacao-atendimento-whatsapp.md) | Separação Contábil/Jurídico e atendimento pelo painel            | Ambos    | Aplicada                                                             |
+| [004](004-juridico-catalogo-servicos.md)              | Catálogo de serviços e agendamento pelo WhatsApp                 | Jurídico | Em uso local                                                         |
+| [005](005-juridico-intimacoes-djen.md)                | Intimações do DJEN por OAB (varredura e tela)                    | Jurídico | Em uso local                                                         |
+| [006](006-juridico-intimacao-processo.md)             | Intimação ligada ao processo e aviso revisado ao cliente         | Jurídico | Conferida ponta a ponta em 16/09/2026, com envio real autorizado     |
+| [007](007-juridico-reprocessamento-painel.md)         | Reprocessar consulta e reenviar mensagem pelo painel             | Jurídico | Verificada por teste; sem uso no navegador com sessão                |
+| [008](008-juridico-equipe-advogados.md)               | Advogados e OABs na Equipe, processos citados por OAB            | Jurídico | Validada pelo responsável no painel em 16/09/2026                    |
+| [009](009-juridico-remover-acompanhamentos.md)        | Remoção de Acompanhamentos (follow-ups) do Jurídico              | Jurídico | Verificada por teste e subida; aguarda validação no painel           |
+| [010](010-juridico-cliente-sem-whatsapp.md)           | Cliente sem WhatsApp (CPF/RG) e tela do processo limpa           | Jurídico | Verificada por teste e subida real; aguarda validação no painel      |
+| [011](011-juridico-intimacao-leads-icones.md)         | Cartão da intimação, lead abrindo a conversa e ícones            | Jurídico | Verificada por teste e build; aguarda validação no painel            |
+| [012](012-juridico-indicador-alertas.md)              | Quantidade de alertas não lidos no sino do menu                  | Jurídico | Verificada por teste e build; aguarda validação no painel            |
+| [013](013-juridico-ensaio-conteudo.md)                | Ensaio para gravação de conteúdo e título do Painel              | Jurídico | Typecheck e Prettier; script ainda não executado                     |
+| [014](014-juridico-implantacao-container.md)          | Implantação em container, backup verificado e separação de dados | Jurídico | Verificada com a pilha em execução; aguarda validação do responsável |
 
 ## O que foi enviado em 16/09/2026
 

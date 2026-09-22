@@ -515,3 +515,118 @@ na rota de webhook deve retornar `403`, e todas devem carregar
 `X-PACEC-Edge: webhook-only`. A primeira implantação, secrets, restauração e
 hardening estão detalhados no [guia de produção](production.md), sem substituir
 esta ordem operacional.
+
+---
+
+## PACEC Jurídico: pilha própria
+
+O Jurídico **não** usa nenhuma das sequências acima. Ele tem arquivo Compose,
+imagens, entradas e portas próprios, porque banco, domínio, instância WhatsApp
+e segredos são separados (guardrails 3.1). Nunca combine
+`docker-compose.juridico.yml` com o `docker-compose.yml` do Contábil.
+
+| Entrada | Porta local | Serve                        | Cloudflare Access |
+| ------- | ----------- | ---------------------------- | ----------------- |
+| painel  | 8090        | painel + API na mesma origem | MFA               |
+| webhook | 8091        | somente webhook              | desabilitado      |
+
+O painel e a API ficam na **mesma origem** porque é o navegador do usuário que
+chama a API (`apps/juridico-web/src/lib/api.ts`). Isso evita cookie entre sites
+e mantém o CORS trivial.
+
+### Variáveis obrigatórias
+
+Além do `.env.juridico`, o Compose exige:
+
+```bash
+JURIDICO_POSTGRES_PASSWORD=<senha gerada na própria máquina>
+JURIDICO_PUBLIC_URL=https://juridico.seudominio.com
+```
+
+`JURIDICO_PUBLIC_URL` é usada em dois lugares: como `JURIDICO_WEB_ORIGIN` da
+API e, com o sufixo `/api`, embutida no build do painel. **Trocar o domínio
+exige reconstruir a imagem do painel** — não basta reiniciar.
+
+### Subida
+
+```bash
+docker compose -p pacec-juridico -f docker-compose.juridico.yml up -d --build
+```
+
+Depois aplique as migrações apontando para o banco da pilha, nunca para o banco
+contábil, e faça backup antes se já houver dados
+(`scripts/backup-juridico-postgres.ps1`).
+
+### Validação das negativas do hostname de webhook
+
+```bash
+curl -i http://127.0.0.1:8091/
+curl -i http://127.0.0.1:8091/login
+curl -i http://127.0.0.1:8091/api/auth/login
+curl -i http://127.0.0.1:8091/api/webhooks/juridico/uazapi/test/test
+```
+
+As três primeiras devem retornar `404`; a quarta, com `GET`, deve retornar
+`403` (só `POST` é aceito). Todas carregam `X-PACEC-Edge: webhook-only`.
+
+### O que continua bloqueado
+
+As imagens da API e do worker **não** definem `NODE_ENV=production`, e o
+Compose força `NODE_ENV=homologacao`. As guardas de
+`apps/juridico-api/src/main.ts` e `apps/juridico-worker/src/main.ts` seguem
+ativas até a homologação terminar (guardrails 3.3). A pilha sobe e funciona
+assim; destravar é decisão separada e por escrito.
+
+### Backup automático
+
+O backup sob demanda é `scripts/backup-juridico-postgres.ps1`. Para virar
+rotina diária nesta máquina:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\schedule-juridico-backup.ps1
+```
+
+Registra uma tarefa às 03:00, com a verificação de restauração ligada e
+`-KeepDays 30` (dumps mais antigos são apagados **depois** do novo estar
+verificado; o filtro alcança só `pacec-juridico-*.dump`). `-At`, `-KeepDays` e
+`-TaskName` mudam isso; `-Remove` desfaz. Confirme a primeira execução:
+
+```powershell
+Start-ScheduledTask -TaskName 'PACEC Juridico Backup'
+Get-ScheduledTaskInfo -TaskName 'PACEC Juridico Backup'
+```
+
+Duas armadilhas desta rotina em computador pessoal:
+
+- **Máquina desligada ou Docker parado = nenhum backup naquele dia**, e nada
+  avisa. `StartWhenAvailable` recupera o dia seguinte, não o dia perdido.
+- O container `pacec-juridico-db` **não tem política de restart**. Toda vez que
+  o Docker Desktop reinicia, ele fica parado e o backup falha com
+  "Container pacec-juridico-db is not running". Em implantação, a pilha do
+  Compose resolve isso com `restart: unless-stopped`.
+
+Numa VM Linux não use este script. O equivalente em cron, com a mesma lógica de
+dump verificado, roda a partir da pilha do Compose:
+
+```cron
+0 3 * * * cd /opt/pacec && docker compose -p pacec-juridico -f docker-compose.juridico.yml exec -T juridico-db pg_dump --username=juridico --dbname=pacec_juridico --format=custom --no-owner --no-acl > /var/backups/pacec-juridico-$(date -u +\%Y\%m\%dT\%H\%M\%SZ).dump
+```
+
+Essa linha **não verifica a restauração**. Antes de usá-la com dados reais,
+porte a comparação de contagem de linhas do script PowerShell — um dump que não
+restaura não é backup.
+
+Os dumps guardam os mesmos dados pessoais do banco: copie para local
+criptografado fora da máquina e respeite a retenção
+(`docs/juridico-runtime.md`).
+
+### Banco: pilha nova x container local
+
+O Compose cria o próprio PostgreSQL (`pacec-juridico-compose-db`, volume
+`juridico_postgres_data`, porta local 5545). O container avulso
+`pacec-juridico-db` (porta 5544), usado no desenvolvimento, continua existindo
+e **não** é adotado automaticamente — os dois coexistem sem disputa de porta.
+
+Para migrar os dados do avulso para a pilha: backup verificado com
+`scripts/backup-juridico-postgres.ps1`, subida da pilha, `pg_restore` do dump no
+banco novo e conferência das contagens antes de desligar o antigo.

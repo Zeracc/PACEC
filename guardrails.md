@@ -82,12 +82,12 @@ compartilhamento é proibido (seção 3.1).
 
 ### 2.3 Webhooks
 
-| Produto  | Provedor | Rota interna (API direta)                          | Rota pública via Nginx              |
-| -------- | -------- | -------------------------------------------------- | ----------------------------------- |
-| Contábil | Uazapi   | `POST /webhooks/whatsapp/uazapi/:instance/:secret` | `/api/webhooks/whatsapp/uazapi/...` |
-| Contábil | Meta     | `GET/POST /webhooks/whatsapp/meta`                 | `/api/webhooks/whatsapp/meta`       |
-| Jurídico | Uazapi   | `POST /webhooks/juridico/uazapi/:instance/:secret` | conforme proxy/túnel do Jurídico    |
-| Jurídico | Meta     | `GET/POST /webhooks/juridico/meta`                 | conforme proxy/túnel do Jurídico    |
+| Produto  | Provedor | Rota interna (API direta)                          | Rota pública via Nginx                           |
+| -------- | -------- | -------------------------------------------------- | ------------------------------------------------ |
+| Contábil | Uazapi   | `POST /webhooks/whatsapp/uazapi/:instance/:secret` | `/api/webhooks/whatsapp/uazapi/...`              |
+| Contábil | Meta     | `GET/POST /webhooks/whatsapp/meta`                 | `/api/webhooks/whatsapp/meta`                    |
+| Jurídico | Uazapi   | `POST /webhooks/juridico/uazapi/:instance/:secret` | `/api/webhooks/juridico/uazapi/...` (porta 8091) |
+| Jurídico | Meta     | `GET/POST /webhooks/juridico/meta`                 | `/api/webhooks/juridico/meta` (porta 8091)       |
 
 Um aplicativo Meta possui **uma única URL de callback**. Um número/aplicativo
 atende **um único produto**. Antes de investigar código de "mensagem não
@@ -95,28 +95,30 @@ chega", confira onde o callback está apontado (seção 5.2).
 
 ### 2.4 Documentos por área
 
-| Área alterada                        | Leia antes                                                                            |
-| ------------------------------------ | ------------------------------------------------------------------------------------- |
-| Qualquer investigação de sintoma     | `docs/problemas-recorrentes.md`                                                       |
-| Separação Contábil/Jurídico          | `docs/deployment-separation.md`, `docs/entregas/001-*`                                |
-| Jurídico: runtime, banco, consultas  | `docs/juridico-runtime.md`, `docs/architecture/juridico.md`                           |
-| Jurídico: WhatsApp                   | `docs/entregas/002-juridico-whatsapp.md`, `docs/entregas/003-*`, `docs/meta-cloud.md` |
-| Jurídico: catálogo e agendamento     | `docs/entregas/004-juridico-catalogo-servicos.md`, `docs/juridico-runtime.md`         |
-| Jurídico: intimações do DJEN por OAB | `docs/entregas/005-juridico-intimacoes-djen.md`, `packages/djen-collector/README.md`  |
-| Jurídico: intimação x processo/aviso | `docs/entregas/006-juridico-intimacao-processo.md`, `docs/entregas/005-*`             |
-| Jurídico: reprocessar consulta/envio | `docs/entregas/007-juridico-reprocessamento-painel.md`, `docs/juridico-runtime.md`    |
-| Jurídico: advogados e OABs (Equipe)  | `docs/entregas/008-juridico-equipe-advogados.md`, `docs/entregas/005-*`               |
-| Jurídico: follow-ups/Acompanhamentos | `docs/entregas/009-juridico-remover-acompanhamentos.md`                               |
-| Jurídico: cliente sem WhatsApp       | `docs/entregas/010-juridico-cliente-sem-whatsapp.md`, `docs/entregas/002-*`           |
-| Jurídico: clique no lead / ícones    | `docs/entregas/011-juridico-intimacao-leads-icones.md`                                |
-| Jurídico: indicador de alertas       | `docs/entregas/012-juridico-indicador-alertas.md`                                     |
-| Ensaio para gravação de conteúdo     | `docs/entregas/013-juridico-ensaio-conteudo.md`, `docs/entregas/006-*`                |
-| WhatsApp Contábil (Uazapi/Meta)      | `docs/uazapi.md`, `docs/meta-cloud.md`, `docs/mvp-whatsapp-automation.md`             |
-| Proposta, pagamento, OCR, documentos | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                  |
-| Docker, túnel, backup, deploy        | `docs/operations-runbook.md`, `docs/production.md`                                    |
-| Homologação                          | `docs/pilot-homologation.md`                                                          |
-| Estilos do painel                    | `apps/*/app/styles/README.md`                                                         |
-| O que já foi entregue e enviado      | `docs/entregas/README.md`                                                             |
+| Área alterada                           | Leia antes                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------------- |
+| Qualquer investigação de sintoma        | `docs/problemas-recorrentes.md`                                                       |
+| Separação Contábil/Jurídico             | `docs/deployment-separation.md`, `docs/entregas/001-*`                                |
+| Jurídico: runtime, banco, consultas     | `docs/juridico-runtime.md`, `docs/architecture/juridico.md`                           |
+| Jurídico: WhatsApp                      | `docs/entregas/002-juridico-whatsapp.md`, `docs/entregas/003-*`, `docs/meta-cloud.md` |
+| Jurídico: catálogo e agendamento        | `docs/entregas/004-juridico-catalogo-servicos.md`, `docs/juridico-runtime.md`         |
+| Jurídico: intimações do DJEN por OAB    | `docs/entregas/005-juridico-intimacoes-djen.md`, `packages/djen-collector/README.md`  |
+| Jurídico: intimação x processo/aviso    | `docs/entregas/006-juridico-intimacao-processo.md`, `docs/entregas/005-*`             |
+| Jurídico: reprocessar consulta/envio    | `docs/entregas/007-juridico-reprocessamento-painel.md`, `docs/juridico-runtime.md`    |
+| Jurídico: advogados e OABs (Equipe)     | `docs/entregas/008-juridico-equipe-advogados.md`, `docs/entregas/005-*`               |
+| Jurídico: follow-ups/Acompanhamentos    | `docs/entregas/009-juridico-remover-acompanhamentos.md`                               |
+| Jurídico: cliente sem WhatsApp          | `docs/entregas/010-juridico-cliente-sem-whatsapp.md`, `docs/entregas/002-*`           |
+| Jurídico: clique no lead / ícones       | `docs/entregas/011-juridico-intimacao-leads-icones.md`                                |
+| Jurídico: indicador de alertas          | `docs/entregas/012-juridico-indicador-alertas.md`                                     |
+| Jurídico: implantação, backup, retenção | `docs/entregas/014-juridico-implantacao-container.md`                                 |
+| Ensaio para gravação de conteúdo        | `docs/entregas/013-juridico-ensaio-conteudo.md`, `docs/entregas/006-*`                |
+| WhatsApp Contábil (Uazapi/Meta)         | `docs/uazapi.md`, `docs/meta-cloud.md`, `docs/mvp-whatsapp-automation.md`             |
+| Proposta, pagamento, OCR, documentos    | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                  |
+| Docker, túnel, backup, deploy           | `docs/operations-runbook.md`, `docs/production.md`                                    |
+| Jurídico: implantação em container      | `docs/operations-runbook.md` (seção "PACEC Jurídico: pilha própria")                  |
+| Homologação                             | `docs/pilot-homologation.md`                                                          |
+| Estilos do painel                       | `apps/*/app/styles/README.md`                                                         |
+| O que já foi entregue e enviado         | `docs/entregas/README.md`                                                             |
 
 ---
 
@@ -156,6 +158,17 @@ chega", confira onde o callback está apontado (seção 5.2).
   usuário, não credenciais de escritório): `OWNER` e `ADMIN` têm as mesmas
   permissões e a tela Equipe troca papéis, então um papel seria auto-concedível
   pelo painel. Não crie tabela nem tela paralela à `Service` para isso.
+- A tela **Escritórios** (rotas `/judicial-offices`) usa a mesma lista e é a
+  **única** que cruza a fronteira entre escritórios. Ela administra a
+  contratação: lista nome, datas e contagem de usuários, e encerra ou reativa
+  um contrato. Nunca pode devolver processo, lead, conversa, contato ou
+  mensagem de outro escritório — o isolamento de 3.1 continua valendo para todo
+  o resto. Encerrar inicia a contagem da retenção, por isso exige confirmação
+  pelo nome e fica na auditoria (`OFFICE_CANCELED`). Exceção aprovada pelo
+  responsável em 21/09/2026 **sob a condição de não haver vazamento de acesso
+  entre escritórios**: `judicial-offices.test.ts` fixa os campos devolvidos
+  pelas três rotas e falha se um dado de cliente de outro escritório aparecer.
+  Acrescentar campo a essas respostas exige nova autorização.
 
 ### 3.3 Arquitetura de código
 
@@ -331,9 +344,16 @@ a cada mudança.
 | WhatsApp Contábil                            | `bun run test:whatsapp`, `bun run test:whatsapp-safety`             |
 | Fluxo comercial / processos / worker         | `bun run test:commercial`, `test:processes`, `test:worker`          |
 | Banco/repositórios                           | `bun run test:database`                                             |
+| CRM compartilhado (`packages/crm`)           | `bun run test:crm` (PostgreSQL real; já incluído no `check`)        |
 | Dependências                                 | `bun install` limpo + `dependency-topology.test.ts` + subida real   |
 
 - O hook `pre-push` executa `bun run check`. **Nunca** use `--no-verify`.
+- O `check` **exige Docker ligado**: `test:crm` sobe o container descartável
+  `pacec-postgres-test` (`tmpfs`, porta 5433), aplica as migrações e valida a
+  separação de dados entre organizações. O CRM é Prisma e depende de o escopo
+  por `organizationId` ser passado em cada chamada — não há constraint que
+  impeça o vazamento, como existe no schema `judicial`. Por isso a validação é
+  contra PostgreSQL real e não PGlite (6.1).
 - Relate os comandos executados e os resultados reais (quantidade de testes,
   falhas). Só diga "testado" para o que foi executado. Declare explicitamente o
   que **não** foi testado e por quê.
@@ -347,7 +367,20 @@ a cada mudança.
 - A única sequência executável de operação é `docs/operations-runbook.md`.
   Piloto e produção usam projetos Compose, bancos e exposição diferentes;
   nunca adapte comando de um para o outro.
-- Backup verificado antes de migrations em qualquer ambiente com dados.
+- Backup verificado antes de migrations em qualquer ambiente com dados. No
+  Jurídico, `scripts/backup-juridico-postgres.ps1`: ele restaura o dump num
+  banco descartável e compara a contagem de linhas de cada tabela antes de
+  considerar o backup válido. Dump que não restaura é apagado, não fica na
+  pasta parecendo backup. Não use `-SkipRestoreTest` antes de migration.
+  `scripts/schedule-juridico-backup.ps1` transforma isso em rotina diária no
+  Windows (ver runbook, "Backup automático"). Em computador pessoal, máquina
+  desligada ou Docker parado significa nenhum backup naquele dia, sem aviso.
+- Retenção de dados do Jurídico: prazos e expurgo na seção "Retenção de dados"
+  de `docs/juridico-runtime.md`. `bun run juridico:retencao` simula por padrão;
+  só altera com `--executar`, e nunca sem backup verificado antes. O prazo
+  conta de `Organization.canceledAt`. O expurgo do banco **não** alcança os
+  dumps em `backups/`: expurgue os vencidos junto, senão o backup mantém vivo
+  o que saiu do banco.
 - Depois de alterar `packages/*`, reinicie `bun run dev:juridico`. O
   `bun --watch` da API jurídica não recarrega pacotes do workspace (o worker,
   com `node --watch`, recarrega). Antes de pedir teste real, confirme pela data
@@ -414,12 +447,12 @@ a cada mudança.
 
 Registre aqui toda contradição encontrada até que seja corrigida.
 
-| Documento                                                            | Contradição                                                                                                                                                      | Situação                                  |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `docs/juridico-runtime.md`, `examples/juridico/environment.example`  | Após `23133f6`, afirmavam banco e segredos compartilhados com o Contábil, contrariando 3.1.                                                                      | Corrigido na restauração da separação.    |
-| `docs/entregas/002-juridico-whatsapp.md` (configuração, itens 4 e 5) | Descreve instância/segredos jurídicos por variável de ambiente; substituído pelo cadastro por escritório (3.2).                                                  | Histórico; seguir 3.2.                    |
-| `docs/meta-cloud.md` (linha 3)                                       | Diz que o Jurídico tem integração independente em `packages/judicial-whatsapp`; hoje ela resolve a conexão pelo `WhatsAppInstance` do banco do próprio Jurídico. | Seguir 3.1 e 3.2.                         |
-| `docs/context.md`                                                    | Plano histórico; estados, rotas e comandos podem não refletir a implementação.                                                                                   | Não operacional.                          |
-| `packages/pacec-eproc-collector/README.md`                           | Partes descrevem o POC antigo (Whisper/Tesseract).                                                                                                               | Seguir o código e a seção "Captcha".      |
-| `pacec-juridico-db`                                                  | Container do banco jurídico existe fora do `docker-compose.yml`.                                                                                                 | Pendente de decisão (documentado em 2.1). |
-| Banco contábil (`WhatsAppInstance`) e `.env`                         | O aplicativo Meta `aplicativo jurídico de teste` (número de teste) estava cadastrado também no Contábil, com o mesmo `META_APP_SECRET`.                                         | Removido do Contábil em 15/09/2026.       |
+| Documento                                                            | Contradição                                                                                                                                                      | Situação                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/juridico-runtime.md`, `examples/juridico/environment.example`  | Após `23133f6`, afirmavam banco e segredos compartilhados com o Contábil, contrariando 3.1.                                                                      | Corrigido na restauração da separação.                                                                                                                                                                                            |
+| `docs/entregas/002-juridico-whatsapp.md` (configuração, itens 4 e 5) | Descreve instância/segredos jurídicos por variável de ambiente; substituído pelo cadastro por escritório (3.2).                                                  | Histórico; seguir 3.2.                                                                                                                                                                                                            |
+| `docs/meta-cloud.md` (linha 3)                                       | Diz que o Jurídico tem integração independente em `packages/judicial-whatsapp`; hoje ela resolve a conexão pelo `WhatsAppInstance` do banco do próprio Jurídico. | Seguir 3.1 e 3.2.                                                                                                                                                                                                                 |
+| `docs/context.md`                                                    | Plano histórico; estados, rotas e comandos podem não refletir a implementação.                                                                                   | Não operacional.                                                                                                                                                                                                                  |
+| `packages/pacec-eproc-collector/README.md`                           | Partes descrevem o POC antigo (Whisper/Tesseract).                                                                                                               | Seguir o código e a seção "Captcha".                                                                                                                                                                                              |
+| `pacec-juridico-db`                                                  | Container do banco jurídico existe fora do `docker-compose.yml`.                                                                                                 | Resolvido para implantação: `docker-compose.juridico.yml` tem banco próprio. O container avulso continua no desenvolvimento local; migrar os dados é passo deliberado, com backup (ver runbook, "PACEC Jurídico: pilha própria"). |
+| Banco contábil (`WhatsAppInstance`) e `.env`                         | O aplicativo Meta `aplicativo jurídico de teste` (número de teste) estava cadastrado também no Contábil, com o mesmo `META_APP_SECRET`.                                         | Removido do Contábil em 15/09/2026.                                                                                                                                                                                               |
