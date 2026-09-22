@@ -1399,3 +1399,65 @@ test('WhatsApp SQL: a rejected panel reply marks the panel message as failed', a
   expect(mensagem.status).toBe('FAILED');
   expect(mensagem.failureCode).toBe('META_131047');
 });
+
+// Sem opt-in registrado, o painel recusa a resposta digitada por uma pessoa
+// com WHATSAPP_CONSENT_REQUIRED. A regra é a de docs/uazapi.md: quem escreve
+// para o escritório registra um opt-in de SERVICE.
+test('WhatsApp SQL: an inbound message records the SERVICE opt-in once', async () => {
+  const scenario = await messagingScenario();
+  const consentimentos = async () =>
+    (
+      await db.query<{
+        action: string;
+        source: string;
+        categories: string[];
+        evidence: string;
+      }>(
+        `SELECT action, source, categories, evidence FROM "WhatsAppConsent"
+          WHERE "organizationId"=$1 AND "contactId"=$2 ORDER BY "createdAt"`,
+        [org, scenario.contact],
+      )
+    ).rows;
+  expect(await consentimentos()).toEqual([]);
+
+  const primeiro = randomUUID();
+  await messaging.accept({
+    ...scenario.inbound,
+    externalId: primeiro,
+    text: 'Oi',
+  });
+  const registrados = await consentimentos();
+  expect(registrados).toHaveLength(1);
+  expect(registrados[0]).toMatchObject({
+    action: 'GRANTED',
+    source: 'WHATSAPP_USER_INITIATED',
+    evidence: `provider-message:${primeiro}`,
+  });
+  // O PGlite devolve array como texto ({SERVICE}); o PostgreSQL real, como lista.
+  expect(String(registrados[0]!.categories)).toContain('SERVICE');
+
+  // Segunda mensagem não repete o registro.
+  await messaging.accept({
+    ...scenario.inbound,
+    externalId: randomUUID(),
+    text: 'Oi de novo',
+  });
+  expect(await consentimentos()).toHaveLength(1);
+
+  // SAIR revoga, e mensagem comum depois disso não reativa o contato.
+  await messaging.accept({
+    ...scenario.inbound,
+    externalId: randomUUID(),
+    text: 'SAIR',
+  });
+  const depoisDoSair = await consentimentos();
+  expect(depoisDoSair).toHaveLength(2);
+  expect(depoisDoSair[1]).toMatchObject({ action: 'REVOKED' });
+
+  await messaging.accept({
+    ...scenario.inbound,
+    externalId: randomUUID(),
+    text: 'Oi',
+  });
+  expect(await consentimentos()).toHaveLength(2);
+});

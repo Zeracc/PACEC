@@ -117,6 +117,21 @@ export class JudicialMessagingStore {
           'UPDATE "Contact" SET "optedOutAt"=now(),"updatedAt"=now() WHERE "organizationId"=$1 AND phone=ANY($2::text[])',
           [input.organizationId, phones],
         );
+        // A revogação entra no histórico do consentimento, que é imutável e
+        // vai na exportação do contato (docs/uazapi.md).
+        for (const registro of contacts.rows)
+          await db.query(
+            `INSERT INTO "WhatsAppConsent"(id,"organizationId","contactId",action,source,
+               categories,evidence,"occurredAt","createdAt")
+             VALUES($1,$2,$3,'REVOKED','WHATSAPP_OPT_OUT',
+               ARRAY['SERVICE']::"WhatsAppConsentCategory"[],$4,now(),now())`,
+            [
+              randomUUID(),
+              input.organizationId,
+              registro.id,
+              `provider-message:${input.externalId}`,
+            ],
+          );
         // O aviso de atualização vai para o telefone do vínculo, que pode ser
         // a outra forma do mesmo número.
         await db.query(
@@ -681,6 +696,45 @@ export class JudicialMessagingStore {
       );
   }
 
+  /**
+   * Opt-in de atendimento do contato que escreveu para o escritório.
+   *
+   * Regra de `docs/uazapi.md`: "o primeiro contato iniciado pelo próprio
+   * usuário registra um opt-in de SERVICE, com o identificador da mensagem
+   * como evidência". Sem esse registro, o painel recusa a resposta digitada
+   * por uma pessoa com `WHATSAPP_CONSENT_REQUIRED` — as respostas automáticas
+   * nunca passaram por aqui, e por isso a falta não aparecia.
+   *
+   * Grava só quando não há concessão mais nova que a última revogação: depois
+   * de um opt-out, mensagem comum não reativa o contato (guardrails 3.4).
+   * O histórico é imutável, então nada é atualizado, só acrescentado.
+   */
+  private async registerServiceConsent(
+    db: pg.PoolClient,
+    input: { organizationId: string; contactId: string; evidence: string },
+  ) {
+    const ultimo = await db.query<{ action: string }>(
+      `SELECT action FROM "WhatsAppConsent"
+        WHERE "organizationId"=$1 AND "contactId"=$2
+        ORDER BY "occurredAt" DESC, "createdAt" DESC LIMIT 1`,
+      [input.organizationId, input.contactId],
+    );
+    if (ultimo.rows[0]?.action === 'GRANTED') return;
+    if (ultimo.rowCount) return; // revogado: só INICIAR ou opt-in administrativo
+    await db.query(
+      `INSERT INTO "WhatsAppConsent"(id,"organizationId","contactId",action,source,
+         categories,evidence,"occurredAt","createdAt")
+       VALUES($1,$2,$3,'GRANTED','WHATSAPP_USER_INITIATED',
+         ARRAY['SERVICE']::"WhatsAppConsentCategory"[],$4,now(),now())`,
+      [
+        randomUUID(),
+        input.organizationId,
+        input.contactId,
+        `provider-message:${input.evidence}`,
+      ],
+    );
+  }
+
   private async registerCrmInbound(db: pg.PoolClient, input: JudicialInbound) {
     // The panel can only reply through a conversation bound to its WhatsApp instance.
     const instance = await db.query(
@@ -717,6 +771,11 @@ export class JudicialMessagingStore {
           [contactId, input.organizationId, input.phone, input.name ?? null],
         );
     const resolvedContactId: string = contact.rows[0].id;
+    await this.registerServiceConsent(db, {
+      organizationId: input.organizationId,
+      contactId: resolvedContactId,
+      evidence: input.externalId,
+    });
 
     let stage = await db.query(
       `SELECT s.id FROM "PipelineStage" s

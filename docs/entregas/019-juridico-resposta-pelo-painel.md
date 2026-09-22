@@ -92,3 +92,35 @@ conexões, 0 entregas, 0 mensagens do ensaio).
 Reverter os commits devolve o envio à outbox do Contábil — ou seja, o defeito.
 A migration `011` é aditiva e pode ficar: a coluna e o tipo novos não atrapalham
 o caminho antigo.
+
+## Segunda trava: o consentimento que nunca era registrado
+
+Descoberta ao tentar o teste com o número real: a API recusou com
+`WHATSAPP_CONSENT_REQUIRED`. O CRM exige consentimento `GRANTED` antes de
+qualquer envio humano, e o banco do Jurídico tinha **zero** registros —
+nenhum ponto do código jurídico gravava consentimento. As respostas
+automáticas nunca passaram por essa verificação, então a falta ficava
+invisível.
+
+A regra já estava escrita em `docs/uazapi.md`: "o primeiro contato iniciado
+pelo próprio usuário registra um opt-in de `SERVICE`, com o identificador da
+mensagem como evidência"; depois de um opt-out, só `INICIAR` ou um registro
+administrativo reativam. O painel também já chamava
+`POST /contacts/:id/whatsapp-opt-in` — rota que existia apenas no Contábil.
+
+Implementado:
+
+- **No recebimento** (`@pacec/judicial-store`): a mensagem do cliente registra
+  o opt-in de `SERVICE`, origem `WHATSAPP_USER_INITIATED`, evidência
+  `provider-message:<id>`. Uma vez só; mensagem seguinte não repete. O `SAIR`
+  grava a revogação (`WHATSAPP_OPT_OUT`), e mensagem comum depois disso **não**
+  reativa o contato (guardrails 3.4).
+- **Registro pela equipe** (`@pacec/crm`, `POST /contacts/:id/whatsapp-opt-in`):
+  exige origem, evidência e categorias, fica na auditoria como
+  `WHATSAPP_OPT_IN_RECORDED` e reativa o contato. É a rota que o painel já
+  chamava. Registro administrativo **não abre** a janela de 24 horas.
+
+Testes: opt-in gravado uma única vez, revogação no `SAIR`, mensagem posterior
+sem reativação. Mutação: sem o registro no recebimento, o teste falha.
+
+**`INICIAR` não foi implementado no Jurídico**: a reativação é pela tela.
