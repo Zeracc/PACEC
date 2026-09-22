@@ -1,0 +1,825 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MANAGER
+  AGENT
+  VIEWER
+}
+
+enum WhatsAppProvider {
+  META_CLOUD
+  UAZAPI
+  META
+  EVOLUTION
+  TWILIO
+}
+
+enum WhatsAppConsentAction {
+  GRANTED
+  REVOKED
+}
+
+enum WhatsAppConsentCategory {
+  AUTHENTICATION
+  SERVICE
+  UTILITY
+  MARKETING
+}
+
+enum WhatsAppCircuitState {
+  CLOSED
+  OPEN
+  HALF_OPEN
+}
+
+enum LeadStatus {
+  NEW
+  QUALIFYING
+  QUALIFIED
+  NURTURING
+  WON
+  LOST
+}
+
+enum ConversationStatus {
+  OPEN
+  PENDING
+  CLOSED
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageType {
+  TEXT
+  INTERACTIVE
+  IMAGE
+  AUDIO
+  VIDEO
+  DOCUMENT
+  TEMPLATE
+  SYSTEM
+}
+
+enum MessageStatus {
+  PENDING
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum FollowUpStatus {
+  PENDING
+  PROCESSING
+  QUEUED
+  SENT
+  CANCELED
+  FAILED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  CANCELED
+  DEAD_LETTER
+}
+
+enum WebhookProcessingStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELED
+  NO_SHOW
+}
+
+enum BusinessProcessStatus {
+  AWAITING_DOCUMENTS
+  DOCUMENTS_UNDER_REVIEW
+  DOCUMENTS_PENDING
+  READY_FOR_OPENING
+  IN_OPENING
+  IN_PROGRESS
+  WAITING_CLIENT
+  WAITING_GOVERNMENT
+  COMPLETED
+  CANCELED
+}
+
+enum ProcessChecklistItemStatus {
+  PENDING
+  REQUESTED
+  RECEIVED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  NOT_APPLICABLE
+}
+
+model Organization {
+  id                          String                        @id @default(uuid()) @db.Uuid
+  name                        String
+  slug                        String                        @unique
+  createdAt                   DateTime                      @default(now()) @db.Timestamptz(3)
+  updatedAt                   DateTime                      @updatedAt @db.Timestamptz(3)
+  timezone                    String                        @default("America/Sao_Paulo")
+  businessHours               Json?
+  postClosingFollowUpsEnabled Boolean                       @default(true)
+  postClosingFollowUpSettings Json?
+  /// Marca o encerramento do contrato do escritório. É a partir dela que a
+  /// retenção conta os prazos (docs/juridico-runtime.md). Nula = ativo.
+  /// Coluna do schema compartilhado, mas hoje só o Jurídico a usa.
+  canceledAt                  DateTime?                     @db.Timestamptz(3)
+  users                       User[]
+  sessions                    Session[]
+  whatsappInstances           WhatsAppInstance[]
+  contacts                    Contact[]
+  services                    Service[]
+  pipelines                   Pipeline[]
+  pipelineStages              PipelineStage[]
+  leads                       Lead[]
+  qualifications              LeadQualification[]
+  conversations               Conversation[]
+  messages                    Message[]
+  followUps                   FollowUp[]
+  outboxMessages              OutboxMessage[]
+  webhookEvents               ProcessedWebhookEvent[]
+  auditLogs                   AuditLog[]
+  messageTemplates            MessageTemplate[]
+  conversationTransitions     ConversationStateTransition[]
+  leadHistory                 LeadHistory[]
+  internalNotes               InternalNote[]
+  followUpSequences           FollowUpSequence[]
+  notifications               Notification[]
+  noteRevisions               InternalNoteRevision[]
+  appointments                Appointment[]
+  businessProcesses           BusinessProcess[]
+  processChecklistItems       ProcessChecklistItem[]
+  whatsappConsents            WhatsAppConsent[]
+}
+
+model User {
+  id                            String                        @id @default(uuid()) @db.Uuid
+  organizationId                String                        @db.Uuid
+  email                         String
+  name                          String
+  // Opcional: WhatsApp pessoal do usuário, com país e DDD (ex.
+  // +5531999999999). Nunca usado pro fluxo de autenticação/cliente — só
+  // pra alertas internos (ex. prazo de processo jurídico) enviados direto
+  // ao responsável, fora do outbox de mensagens a contatos.
+  phone                         String?
+  passwordHash                  String
+  role                          UserRole                      @default(AGENT)
+  isActive                      Boolean                       @default(true)
+  lastLoginAt                   DateTime?                     @db.Timestamptz(3)
+  createdAt                     DateTime                      @default(now()) @db.Timestamptz(3)
+  updatedAt                     DateTime                      @updatedAt @db.Timestamptz(3)
+  organization                  Organization                  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sessions                      Session[]
+  ownedLeads                    Lead[]                        @relation("LeadOwner")
+  assignedConversations         Conversation[]                @relation("ConversationAssignee")
+  automationPausedConversations Conversation[]                @relation("ConversationAutomationPauser")
+  followUps                     FollowUp[]                    @relation("FollowUpAssignee")
+  auditLogs                     AuditLog[]
+  authoredMessages              Message[]                     @relation("MessageAuthor")
+  conversationTransitions       ConversationStateTransition[]
+  leadHistory                   LeadHistory[]
+  internalNotes                 InternalNote[]
+  notifications                 Notification[]
+  noteRevisions                 InternalNoteRevision[]
+  assignedAppointments          Appointment[]                 @relation("AppointmentAssignee")
+  assignedProcesses             BusinessProcess[]             @relation("BusinessProcessAssignee")
+  checklistResponsibilities     ProcessChecklistItem[]        @relation("ChecklistItemResponsible")
+  recordedWhatsappConsents      WhatsAppConsent[]             @relation("WhatsAppConsentRecorder")
+
+  @@unique([organizationId, email])
+  @@unique([email])
+  @@index([organizationId])
+}
+
+model Session {
+  id                  String       @id @default(uuid()) @db.Uuid
+  organizationId      String       @db.Uuid
+  userId              String       @db.Uuid
+  tokenHash           String       @unique
+  expiresAt           DateTime     @db.Timestamptz(3)
+  revokedAt           DateTime?    @db.Timestamptz(3)
+  replacedBySessionId String?      @db.Uuid
+  lastUsedAt          DateTime?    @db.Timestamptz(3)
+  createdAt           DateTime     @default(now()) @db.Timestamptz(3)
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user                User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, userId])
+  @@index([expiresAt])
+  @@index([userId, revokedAt])
+}
+
+model WhatsAppInstance {
+  id                         String               @id @default(uuid()) @db.Uuid
+  organizationId             String               @db.Uuid
+  provider                   WhatsAppProvider
+  externalInstanceId         String
+  displayName                String
+  phoneNumber                String?
+  connectionStatus           String               @default("UNKNOWN")
+  connectedAt                DateTime?            @db.Timestamptz(3)
+  uazapiBaseUrl              String?
+  metaWabaId                 String?
+  metaApiVersion             String?
+  metaJudicialTemplateName   String?
+  metaJudicialTemplateLanguage String?
+  accessTokenEncrypted       String?
+  webhookSecretHash          String?
+  isActive                   Boolean              @default(true)
+  qualityCircuitState        WhatsAppCircuitState @default(CLOSED)
+  qualityCircuitOpenedAt     DateTime?            @db.Timestamptz(3)
+  qualityCircuitReason       String?
+  qualityWindowStartedAt     DateTime             @default(now()) @db.Timestamptz(3)
+  qualityConsecutiveFailures Int                  @default(0)
+  qualityLastFailureAt       DateTime?            @db.Timestamptz(3)
+  qualityLastSuccessAt       DateTime?            @db.Timestamptz(3)
+  createdAt                  DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime             @updatedAt @db.Timestamptz(3)
+  organization               Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversations              Conversation[]
+  messages                   Message[]
+
+  @@unique([organizationId, provider, externalInstanceId])
+  @@unique([provider, externalInstanceId])
+  @@index([organizationId, isActive])
+}
+
+model Contact {
+  id               String            @id @default(uuid()) @db.Uuid
+  organizationId   String            @db.Uuid
+  phone            String
+  name             String?
+  email            String?
+  metadata         Json?
+  optedOutAt       DateTime?         @db.Timestamptz(3)
+  optOutReason     String?
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+  organization     Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leads            Lead[]
+  conversations    Conversation[]
+  appointments     Appointment[]
+  whatsappConsents WhatsAppConsent[]
+
+  @@unique([organizationId, phone])
+  @@index([organizationId, email])
+}
+
+model WhatsAppConsent {
+  id               String                    @id @default(uuid()) @db.Uuid
+  organizationId   String                    @db.Uuid
+  contactId        String                    @db.Uuid
+  recordedByUserId String?                   @db.Uuid
+  action           WhatsAppConsentAction
+  source           String
+  categories       WhatsAppConsentCategory[]
+  evidence         String?
+  occurredAt       DateTime                  @db.Timestamptz(3)
+  createdAt        DateTime                  @default(now()) @db.Timestamptz(3)
+  organization     Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact          Contact                   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  recordedByUser   User?                     @relation("WhatsAppConsentRecorder", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, contactId, occurredAt])
+  @@index([organizationId, action, occurredAt])
+}
+
+model Service {
+  id                     String                       @id @default(uuid()) @db.Uuid
+  organizationId         String                       @db.Uuid
+  name                   String
+  description            String?
+  processType            String                       @default("GENERAL")
+  qualificationFields    Json?
+  requiresMeeting        Boolean                      @default(false)
+  meetingDurationMinutes Int                          @default(60)
+  meetingLeadTimeHours   Int                          @default(2)
+  isActive               Boolean                      @default(true)
+  createdAt              DateTime                     @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                     @updatedAt @db.Timestamptz(3)
+  organization           Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  leads                  Lead[]
+  appointments           Appointment[]
+  businessProcesses      BusinessProcess[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, isActive])
+}
+
+model Pipeline {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  name           String
+  isDefault      Boolean         @default(false)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  stages         PipelineStage[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, isDefault])
+}
+
+model PipelineStage {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  pipelineId     String       @db.Uuid
+  name           String
+  position       Int
+  isFinal        Boolean      @default(false)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pipeline       Pipeline     @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  leads          Lead[]
+
+  @@unique([pipelineId, position])
+  @@unique([pipelineId, name])
+  @@index([organizationId, pipelineId])
+}
+
+model Lead {
+  id                String             @id @default(uuid()) @db.Uuid
+  organizationId    String             @db.Uuid
+  contactId         String             @db.Uuid
+  serviceId         String?            @db.Uuid
+  pipelineStageId   String             @db.Uuid
+  ownerId           String?            @db.Uuid
+  status            LeadStatus         @default(NEW)
+  source            String?
+  score             Int                @default(0)
+  nextActionAt      DateTime?          @db.Timestamptz(3)
+  automationActive  Boolean            @default(true)
+  wonAt             DateTime?          @db.Timestamptz(3)
+  lostAt            DateTime?          @db.Timestamptz(3)
+  lostReason        String?
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact           Contact            @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  service           Service?           @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  pipelineStage     PipelineStage      @relation(fields: [pipelineStageId], references: [id], onDelete: Restrict)
+  owner             User?              @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  qualification     LeadQualification?
+  conversations     Conversation[]
+  followUps         FollowUp[]
+  history           LeadHistory[]
+  internalNotes     InternalNote[]
+  appointments      Appointment[]
+  businessProcesses BusinessProcess[]
+
+  @@index([organizationId, pipelineStageId])
+  @@index([organizationId, ownerId])
+  @@index([organizationId, status])
+  @@index([nextActionAt])
+}
+
+model BusinessProcess {
+  id             String                   @id @default(uuid()) @db.Uuid
+  organizationId String                   @db.Uuid
+  leadId         String                   @db.Uuid
+  saleId         String?                  @unique @db.Uuid
+  serviceId      String                   @db.Uuid
+  responsibleId  String?                  @db.Uuid
+  type           String                   @default("GENERAL")
+  status         BusinessProcessStatus    @default(AWAITING_DOCUMENTS)
+  deadlineAt     DateTime?                @db.Timestamptz(3)
+  notes          String?
+  corporateData  Json?
+  lastActivityAt DateTime                 @default(now()) @db.Timestamptz(3)
+  completedAt    DateTime?                @db.Timestamptz(3)
+  createdAt      DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                 @updatedAt @db.Timestamptz(3)
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead           Lead                     @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  service        Service                  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  responsible    User?                    @relation("BusinessProcessAssignee", fields: [responsibleId], references: [id], onDelete: SetNull)
+  checklist      ProcessChecklistItem[]
+
+  @@index([organizationId, status, lastActivityAt])
+  @@index([organizationId, responsibleId, status])
+  @@index([leadId, createdAt])
+}
+
+model ProcessChecklistItem {
+  id                String                      @id @default(uuid()) @db.Uuid
+  organizationId    String                      @db.Uuid
+  processId         String                      @db.Uuid
+  requirementId     String?                     @db.Uuid
+  responsibleId     String?                     @db.Uuid
+  code              String
+  name              String
+  description       String?
+  isRequired        Boolean                     @default(true)
+  ocrEnabled        Boolean                     @default(false)
+  acceptedMimeTypes Json?
+  position          Int                         @default(0)
+  status            ProcessChecklistItemStatus  @default(PENDING)
+  requestedAt       DateTime?                   @db.Timestamptz(3)
+  receivedAt        DateTime?                   @db.Timestamptz(3)
+  reviewStartedAt   DateTime?                   @db.Timestamptz(3)
+  approvedAt        DateTime?                   @db.Timestamptz(3)
+  rejectedAt        DateTime?                   @db.Timestamptz(3)
+  completedAt       DateTime?                   @db.Timestamptz(3)
+  dueAt             DateTime?                   @db.Timestamptz(3)
+  notes             String?
+  rejectionReason   String?
+  createdAt         DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                    @updatedAt @db.Timestamptz(3)
+  organization      Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  process           BusinessProcess             @relation(fields: [processId], references: [id], onDelete: Cascade)
+  responsible       User?                       @relation("ChecklistItemResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+
+  @@unique([processId, code])
+  @@index([organizationId, status, dueAt])
+  @@index([processId, position])
+}
+
+model LeadQualification {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  leadId         String       @unique @db.Uuid
+  status         String?
+  answers        Json?
+  score          Int          @default(0)
+  qualifiedAt    DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead           Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, score])
+}
+
+model Conversation {
+  id                     String                        @id @default(uuid()) @db.Uuid
+  organizationId         String                        @db.Uuid
+  contactId              String                        @db.Uuid
+  leadId                 String?                       @db.Uuid
+  whatsappInstanceId     String?                       @db.Uuid
+  assignedUserId         String?                       @db.Uuid
+  status                 ConversationStatus            @default(OPEN)
+  automationState        String                        @default("NEW")
+  automationPausedAt     DateTime?                     @db.Timestamptz(3)
+  automationPausedById   String?                       @db.Uuid
+  automationPauseReason  String?
+  automationContext      Json?
+  humanRequestedAt       DateTime?                     @db.Timestamptz(3)
+  humanRequestReason     String?
+  unreadCount            Int                           @default(0)
+  automationFailureCount Int                           @default(0)
+  lastMessageAt          DateTime?                     @db.Timestamptz(3)
+  createdAt              DateTime                      @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                      @updatedAt @db.Timestamptz(3)
+  organization           Organization                  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact                Contact                       @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  lead                   Lead?                         @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  whatsappInstance       WhatsAppInstance?             @relation(fields: [whatsappInstanceId], references: [id], onDelete: SetNull)
+  assignedUser           User?                         @relation("ConversationAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  automationPausedBy     User?                         @relation("ConversationAutomationPauser", fields: [automationPausedById], references: [id], onDelete: SetNull)
+  messages               Message[]
+  followUps              FollowUp[]
+  outboxMessages         OutboxMessage[]
+  stateTransitions       ConversationStateTransition[]
+  internalNotes          InternalNote[]
+  appointments           Appointment[]
+
+  @@index([organizationId, lastMessageAt])
+  @@index([assignedUserId, status])
+  @@index([organizationId, contactId])
+}
+
+model Message {
+  id                 String            @id @default(uuid()) @db.Uuid
+  organizationId     String            @db.Uuid
+  conversationId     String            @db.Uuid
+  whatsappInstanceId String?           @db.Uuid
+  providerMessageId  String?
+  clientMessageId    String?
+  createdByUserId    String?           @db.Uuid
+  direction          MessageDirection
+  type               MessageType       @default(TEXT)
+  status             MessageStatus     @default(PENDING)
+  content            String?
+  rawPayload         Json?
+  providerTimestamp  DateTime?         @db.Timestamptz(3)
+  providerSendStartedAt DateTime?       @db.Timestamptz(3)
+  sentAt             DateTime?         @db.Timestamptz(3)
+  deliveredAt        DateTime?         @db.Timestamptz(3)
+  readAt             DateTime?         @db.Timestamptz(3)
+  failedAt           DateTime?         @db.Timestamptz(3)
+  failureCode        String?
+  createdAt          DateTime          @default(now()) @db.Timestamptz(3)
+  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation       Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  whatsappInstance   WhatsAppInstance? @relation(fields: [whatsappInstanceId], references: [id], onDelete: SetNull)
+  createdByUser      User?             @relation("MessageAuthor", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  outboxMessage      OutboxMessage?
+  followUp           FollowUp?
+
+  @@unique([organizationId, providerMessageId])
+  @@unique([organizationId, clientMessageId])
+  @@index([conversationId, createdAt])
+}
+
+model Appointment {
+  id                      String            @id @default(uuid()) @db.Uuid
+  organizationId          String            @db.Uuid
+  leadId                  String            @db.Uuid
+  conversationId          String            @db.Uuid
+  contactId               String            @db.Uuid
+  serviceId               String            @db.Uuid
+  assignedUserId          String?           @db.Uuid
+  startsAt                DateTime          @db.Timestamptz(3)
+  endsAt                  DateTime          @db.Timestamptz(3)
+  timezone                String
+  status                  AppointmentStatus @default(SCHEDULED)
+  source                  String            @default("WHATSAPP")
+  externalCalendarEventId String?
+  meetingUrl              String?
+  meetingLocation         String?
+  notes                   String?
+  canceledAt              DateTime?         @db.Timestamptz(3)
+  cancellationReason      String?
+  completedAt             DateTime?         @db.Timestamptz(3)
+  createdAt               DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime          @updatedAt @db.Timestamptz(3)
+  organization            Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead                    Lead              @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  conversation            Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  contact                 Contact           @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  service                 Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  assignedUser            User?             @relation("AppointmentAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  followUps               FollowUp[]
+
+  @@index([organizationId, startsAt])
+  @@index([organizationId, status, startsAt])
+  @@index([leadId, startsAt])
+  @@index([conversationId, startsAt])
+  @@index([assignedUserId, startsAt])
+}
+
+model FollowUp {
+  id                 String            @id @default(uuid()) @db.Uuid
+  organizationId     String            @db.Uuid
+  leadId             String?           @db.Uuid
+  conversationId     String?           @db.Uuid
+  assignedUserId     String?           @db.Uuid
+  appointmentId      String?           @db.Uuid
+  messageId          String?           @unique @db.Uuid
+  purpose            String            @default("LEAD_NURTURE")
+  deduplicationKey   String?           @unique
+  status             FollowUpStatus    @default(PENDING)
+  scheduledAt        DateTime          @db.Timestamptz(3)
+  completedAt        DateTime?         @db.Timestamptz(3)
+  cancellationReason String?
+  sequenceId         String?           @db.Uuid
+  stepPosition       Int?
+  attempts           Int               @default(0)
+  maxAttempts        Int               @default(5)
+  lockedAt           DateTime?         @db.Timestamptz(3)
+  lockedBy           String?
+  lastError          String?
+  content            String?
+  createdAt          DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @db.Timestamptz(3)
+  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead               Lead?             @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  conversation       Conversation?     @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  assignedUser       User?             @relation("FollowUpAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  appointment        Appointment?      @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  message            Message?          @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  sequence           FollowUpSequence? @relation(fields: [sequenceId], references: [id], onDelete: SetNull)
+
+  @@unique([conversationId, sequenceId, stepPosition])
+  @@index([status, scheduledAt])
+  @@index([organizationId, status])
+  @@index([appointmentId, status, scheduledAt])
+}
+
+model MessageTemplate {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  code           String
+  version        Int          @default(1)
+  content        String
+  variables      Json?
+  metaTemplateName String?
+  metaTemplateLanguage String?
+  metaTemplateComponents Json?
+  isDefault      Boolean      @default(false)
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, code, version])
+  @@index([organizationId, code, isActive])
+}
+
+model ConversationStateTransition {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  conversationId String       @db.Uuid
+  userId         String?      @db.Uuid
+  fromState      String
+  toState        String
+  reason         String?
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, conversationId, createdAt])
+}
+
+model LeadHistory {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  leadId         String       @db.Uuid
+  userId         String?      @db.Uuid
+  action         String
+  before         Json?
+  after          Json?
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead           Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, leadId, createdAt])
+}
+
+model InternalNote {
+  id             String                 @id @default(uuid()) @db.Uuid
+  organizationId String                 @db.Uuid
+  conversationId String?                @db.Uuid
+  leadId         String?                @db.Uuid
+  authorId       String                 @db.Uuid
+  content        String
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+  editedAt       DateTime?              @db.Timestamptz(3)
+  organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation   Conversation?          @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  lead           Lead?                  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  author         User                   @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  revisions      InternalNoteRevision[]
+
+  @@index([organizationId, conversationId, createdAt])
+  @@index([organizationId, leadId, createdAt])
+}
+
+model InternalNoteRevision {
+  id              String       @id @default(uuid()) @db.Uuid
+  organizationId  String       @db.Uuid
+  noteId          String       @db.Uuid
+  editorId        String       @db.Uuid
+  previousContent String
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  note            InternalNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  editor          User         @relation(fields: [editorId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, noteId, createdAt])
+}
+
+model Notification {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  userId         String       @db.Uuid
+  type           String
+  entityType     String
+  entityId       String
+  title          String
+  readAt         DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, userId, readAt, createdAt])
+}
+
+model FollowUpSequence {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  name           String
+  isActive       Boolean        @default(true)
+  eligibleStages Json?
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  steps          FollowUpStep[]
+  followUps      FollowUp[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, isActive])
+}
+
+model FollowUpStep {
+  id           String           @id @default(uuid()) @db.Uuid
+  sequenceId   String           @db.Uuid
+  position     Int
+  delayMinutes Int
+  templateCode String
+  sequence     FollowUpSequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+
+  @@unique([sequenceId, position])
+}
+
+model OutboxMessage {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  conversationId String?       @db.Uuid
+  messageId      String?       @unique @db.Uuid
+  type           String
+  payload        Json
+  status         OutboxStatus  @default(PENDING)
+  availableAt    DateTime      @default(now()) @db.Timestamptz(3)
+  processedAt    DateTime?     @db.Timestamptz(3)
+  attempts       Int           @default(0)
+  maxAttempts    Int           @default(5)
+  lockedAt       DateTime?     @db.Timestamptz(3)
+  lockedBy       String?
+  lastError      String?
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  message        Message?      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt])
+  @@index([organizationId, status])
+}
+
+model ProcessedWebhookEvent {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  organizationId        String                  @db.Uuid
+  provider              String
+  externalEventId       String
+  eventType             String                  @default("unknown")
+  streamKey             String?
+  normalizedEvent       Json?
+  payload               Json?
+  status                WebhookProcessingStatus @default(RECEIVED)
+  attempts              Int                     @default(0)
+  maxAttempts           Int                     @default(5)
+  availableAt           DateTime                @default(now()) @db.Timestamptz(3)
+  lockedAt              DateTime?               @db.Timestamptz(3)
+  lockedBy              String?
+  lastError             String?
+  processingStartedAt   DateTime?               @db.Timestamptz(3)
+  processingCompletedAt DateTime?               @db.Timestamptz(3)
+  duplicateCount        Int                     @default(0)
+  processedAt           DateTime                @default(now()) @db.Timestamptz(3)
+  lastReceivedAt        DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime                @updatedAt @db.Timestamptz(3)
+  organization          Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, externalEventId])
+  @@index([organizationId, processedAt])
+  @@index([organizationId, eventType])
+  @@index([status, availableAt])
+  @@index([streamKey, processedAt])
+}
+
+model AuditLog {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  userId         String?      @db.Uuid
+  entityType     String
+  entityId       String
+  action         String
+  before         Json?
+  after          Json?
+  ipAddress      String?
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, entityType, entityId])
+  @@index([organizationId, createdAt])
+}

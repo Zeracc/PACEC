@@ -3,6 +3,7 @@ node_modules
 .next
 dist
 packages/database/generated
+packages/juridico-database/generated
 coverage
 .data/
 .runtime/

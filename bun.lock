@@ -246,6 +246,23 @@
         "zod": "^3.24.2",
       },
     },
+    "packages/juridico-database": {
+      "name": "@pacec/juridico-database",
+      "version": "0.0.0",
+      "dependencies": {
+        "@pacec/config": "workspace:*",
+        "@pacec/logger": "workspace:*",
+        "@prisma/adapter-pg": "^7.0.0",
+        "@prisma/client": "^7.0.0",
+        "dotenv": "^16.6.1",
+        "pg": "^8.16.3",
+      },
+      "devDependencies": {
+        "@types/pg": "^8.15.4",
+        "cross-env": "^7.0.3",
+        "prisma": "^7.0.0",
+      },
+    },
     "packages/logger": {
       "name": "@pacec/logger",
       "version": "0.0.0",
@@ -577,6 +594,8 @@
     "@pacec/judicial-whatsapp": ["@pacec/judicial-whatsapp@workspace:packages/judicial-whatsapp"],
 
     "@pacec/juridico-api": ["@pacec/juridico-api@workspace:apps/juridico-api"],
+
+    "@pacec/juridico-database": ["@pacec/juridico-database@workspace:packages/juridico-database"],
 
     "@pacec/juridico-web": ["@pacec/juridico-web@workspace:apps/juridico-web"],
 

@@ -1,0 +1,33 @@
+{
+  "name": "@pacec/juridico-database",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "prisma generate",
+    "migrate:deploy": "prisma migrate deploy",
+    "migrate:status": "prisma migrate status",
+    "test:prepare": "bun scripts/preparar-bancos-de-teste.ts",
+    "migrate:check": "bun scripts/preparar-bancos-de-teste.ts && prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --exit-code",
+    "test:deploy": "bun scripts/preparar-bancos-de-teste.ts && cross-env JURIDICO_PRISMA_TEST_DATABASE=true prisma migrate deploy",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@pacec/config": "workspace:*",
+    "@pacec/logger": "workspace:*",
+    "@prisma/adapter-pg": "^7.0.0",
+    "@prisma/client": "^7.0.0",
+    "dotenv": "^16.6.1",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.4",
+    "cross-env": "^7.0.3",
+    "prisma": "^7.0.0"
+  }
+}
