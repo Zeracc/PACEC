@@ -95,10 +95,19 @@ const deliveryTick = () => {
 };
 const deliveryInterval = setInterval(deliveryTick, 2000);
 deliveryTick();
+// Sem o código do erro, este log só informa que algo falhou — e falha a cada
+// 2 segundos, enchendo a saída sem dar uma causa para investigar
+// (guardrails 6). Mesmo formato dos ticks de entrega e do DJEN abaixo.
 const tick = () =>
-  void processor
-    .tick()
-    .catch(() => console.error('JUDICIAL_WORKER_TICK_FAILED'));
+  void processor.tick().catch((error: unknown) =>
+    console.error(
+      JSON.stringify({
+        event: 'JUDICIAL_WORKER_TICK_FAILED',
+        code: error instanceof Error ? error.message : 'UNKNOWN_ERROR',
+        stack: error instanceof Error ? error.stack : undefined,
+      }),
+    ),
+  );
 const interval = setInterval(tick, 2000);
 tick();
 // Intimações do DJEN por OAB (comunica.pje.jus.br): só com o flag explícito,

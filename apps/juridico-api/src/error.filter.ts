@@ -76,6 +76,26 @@ export class JudicialErrorFilter implements ExceptionFilter {
         .json({ message: 'Registro ou consulta já existente.' });
       return;
     }
+    // Último recurso. Sem este log, um 500 em produção fica sem causa alguma:
+    // o cliente recebe uma frase genérica e não sobra nada para investigar
+    // (guardrails 6; mesmo padrão do incidente de setembro de 2026, em que o
+    // webhook jurídico convertia qualquer erro em resposta genérica sem log).
+    //
+    // Deliberadamente fora do log: a URL, porque a rota do webhook Uazapi
+    // carrega o segredo no caminho, e o `detail` do PostgreSQL, que traz
+    // valores de coluna e pode conter telefone, CPF ou documento.
+    console.error(
+      JSON.stringify({
+        event: 'juridico.request.failed',
+        name: error instanceof Error ? error.name : typeof error,
+        code:
+          typeof (error as { code?: unknown } | null)?.code === 'string'
+            ? (error as { code: string }).code
+            : undefined,
+        message: error instanceof Error ? error.message : 'UNKNOWN_ERROR',
+        stack: error instanceof Error ? error.stack : undefined,
+      }),
+    );
     response
       .status(500)
       .json({ message: 'Não foi possível concluir a operação.' });
