@@ -623,9 +623,11 @@ criptografado fora da máquina e respeite a retenção
 ### Banco: pilha nova x container local
 
 O Compose cria o próprio PostgreSQL (`pacec-juridico-compose-db`, volume
-`juridico_postgres_data`, porta local 5545). O container avulso
+`juridico_postgres_data`, porta local 5546). O container avulso
 `pacec-juridico-db` (porta 5544), usado no desenvolvimento, continua existindo
-e **não** é adotado automaticamente — os dois coexistem sem disputa de porta.
+e **não** é adotado automaticamente. O banco demo das gravações
+(`pacec-juridico-demo-db`, porta 5545, entrega 013) também. Os três coexistem
+sem disputa de porta.
 
 Para migrar os dados do avulso para a pilha: backup verificado com
 `scripts/backup-juridico-postgres.ps1`, subida da pilha, `pg_restore` do dump no

@@ -19,9 +19,9 @@ services:
       POSTGRES_USER: juridico
       POSTGRES_PASSWORD: ${JURIDICO_POSTGRES_PASSWORD:?Defina JURIDICO_POSTGRES_PASSWORD}
     ports:
-      # Só loopback, e porta diferente da 5544 do container local avulso, para
-      # os dois poderem coexistir sem disputa enquanto a migração não é feita.
-      - '127.0.0.1:${JURIDICO_POSTGRES_PORT:-5545}:5432'
+      # Só loopback, e porta diferente da 5544 do container local avulso e da
+      # 5545 do banco demo (entrega 013), para os três coexistirem sem disputa.
+      - '127.0.0.1:${JURIDICO_POSTGRES_PORT:-5546}:5432'
     volumes:
       - juridico_postgres_data:/var/lib/postgresql/data
     healthcheck:
