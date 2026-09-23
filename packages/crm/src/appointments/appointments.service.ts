@@ -366,6 +366,33 @@ export class AppointmentsService {
     });
   }
 
+  /**
+   * Horários livres para remarcar esta reunião, do mesmo serviço e do mesmo
+   * expediente que o WhatsApp oferece — é o `availableSlots` que já existia,
+   * agora exposto ao painel. O horário atual não aparece na lista porque
+   * conta como ocupado; para movê-la para fora do expediente a tela tem o
+   * campo de data e hora, validado no servidor como qualquer outro.
+   */
+  async slots(user: AuthenticatedUser, id: string) {
+    const scope = { organizationId: user.organizationId };
+    const repositories = createRepositories(getPrismaClient());
+    const appointment = await repositories.appointments.findById(scope, id);
+    if (!appointment) throw new NotFoundException('Appointment not found.');
+    if (!appointment.service) return [];
+    const slots = await this.scheduling.availableSlots(
+      repositories,
+      user.organizationId,
+      appointment.service,
+      new Date(),
+      12,
+    );
+    return slots.map((slot) => ({
+      startsAt: slot.startsAt.toISOString(),
+      title: slot.title,
+      description: slot.description,
+    }));
+  }
+
   async reschedule(
     user: AuthenticatedUser,
     id: string,

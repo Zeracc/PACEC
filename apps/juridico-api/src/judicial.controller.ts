@@ -148,6 +148,14 @@ export class JudicialController {
     return this.store.listContacts(user.organizationId);
   }
 
+  @Get('contacts/cases')
+  @ApiOperation({
+    summary: 'Lista, por contato, os processos que ele já pode acompanhar',
+  })
+  contactCases(@CurrentUser() user: AuthenticatedUser) {
+    return this.store.listContactCases(user.organizationId);
+  }
+
   @Post('contacts')
   @ApiOperation({
     summary: 'Cadastra contato; o cadastro não concede acesso a processos',

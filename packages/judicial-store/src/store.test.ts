@@ -295,7 +295,10 @@ test('WhatsApp SQL: receipt is idempotent, query and reply survive repository re
     [org, scenario.contact],
   );
   // Roteiro de homologação, cenários 5 e 6: o lead nasce com origem WhatsApp
-  // e na primeira etapa do funil, que é o que o painel mostra em Funil.
+  // e o painel o mostra em Funil. A etapa já não é mais a primeira: pedir a
+  // consulta do próprio processo move o lead para "Em atendimento" (posição
+  // 1), que antes nunca acontecia — o lead ficava em "Novo contato" para
+  // sempre, mesmo com processo consultado.
   // O evento `LeadCreated` é do Contábil: o fluxo jurídico não usa a outbox
   // contábil (guardrails 3.3), então não há evento equivalente aqui.
   expect(crm.rows[0]).toEqual({
@@ -304,7 +307,7 @@ test('WhatsApp SQL: receipt is idempotent, query and reply survive repository re
     messages: 1,
     instance: legalInstance,
     lead_source: 'WHATSAPP',
-    stage_position: 0,
+    stage_position: 1,
   });
   expect(await store.listQueries(org, scenario.record.id)).toHaveLength(1);
   let body = '';
@@ -319,7 +322,7 @@ test('WhatsApp SQL: receipt is idempotent, query and reply survive repository re
     'legal-instance',
     send,
   );
-  expect(body).toContain('Primeira consulta');
+  expect(body).toContain('primeira consulta que faço deste processo');
   expect(body).not.toContain('PRIVATE BODY');
   expect(
     await messaging.updateDeliveryStatus(
@@ -350,7 +353,7 @@ test('WhatsApp SQL: receipt is idempotent, query and reply survive repository re
   await messaging.accept({ ...scenario.inbound, externalId: randomUUID() });
   await finishQuery(scenario.record);
   await messaging.dispatchOne(org, 'legal-instance', send);
-  expect(body).toContain('Sem novidades');
+  expect(body).toContain('Nada mudou desde a última consulta');
   expect(await messaging.listDeliveries(other)).toHaveLength(0);
 });
 
@@ -368,7 +371,10 @@ test('WhatsApp SQL: unauthorized number never queries or reveals a case; another
     body = input.text;
     return { providerMessageId: 'denied' };
   });
-  expect(body).toContain('Não foi possível autorizar');
+  // Número sem vínculo: a resposta diz que a equipe foi avisada, e avisa
+  // mesmo — antes mandava o cliente procurar o escritório e não registrava
+  // nada, deixando o "OK" seguinte cair de volta no menu.
+  expect(body).toContain('Não encontrei nenhum processo vinculado');
   expect(body).not.toContain(scenario.record.process_number);
 });
 
@@ -417,7 +423,7 @@ test('WhatsApp SQL: failed collection is not no-change, ambiguous sends are neve
     throw new Error('timeout after provider accepted');
   };
   await messaging.dispatchOne(org, 'legal-instance', send);
-  expect(body).toContain('não significa ausência de novidades');
+  expect(body).toContain('não quer dizer que não houve novidade');
   await messaging.dispatchOne(org, 'legal-instance', send);
   expect(calls).toBe(1);
   const rows = await messaging.listDeliveries(org);
@@ -582,13 +588,15 @@ test('WhatsApp SQL: sixth receipt is limited; crashed send becomes UNKNOWN witho
       externalId: randomUUID(),
       text: 'ajuda',
     });
+  // A sexta digitada é barrada, mas agora com um aviso em vez de silêncio
+  // (achado 10 da homologação).
   expect(
     await messaging.accept({
       ...scenario.inbound,
       externalId: randomUUID(),
       text: 'ajuda',
     }),
-  ).toEqual({ limited: true });
+  ).toEqual({ limited: true, notified: true });
   await db.query(
     "UPDATE judicial.deliveries SET status='SENDING',started_at=now()-interval '3 minutes' WHERE phone=$1",
     [scenario.phone],
@@ -603,7 +611,9 @@ test('WhatsApp SQL: sixth receipt is limited; crashed send becomes UNKNOWN witho
     'SELECT status FROM judicial.deliveries WHERE phone=$1',
     [scenario.phone],
   );
-  expect(rows.rows).toHaveLength(5);
+  // Cinco respostas mais o aviso do limite: o sexto toque deixou de ser
+  // descartado em silêncio.
+  expect(rows.rows).toHaveLength(6);
   expect(
     rows.rows.every(
       (r: unknown) => (r as { status: string }).status === 'UNKNOWN',
@@ -1236,7 +1246,7 @@ test('SQL: mensagem bloqueada volta à fila; envio incerto exige confirmação',
     return { providerMessageId: 'resent-1' };
   });
   expect(accepted.status).toBe('ACCEPTED');
-  expect(sent).toContain('Primeira consulta');
+  expect(sent).toContain('primeira consulta que faço deste processo');
   await expect(
     messaging.retryDelivery(org, staff, delivery.id, {
       confirmUncertain: true,
@@ -1590,4 +1600,167 @@ test('WhatsApp SQL: an inbound message records the SERVICE opt-in once', async (
     text: 'Oi',
   });
   expect(await consentimentos()).toHaveLength(2);
+});
+
+test('WhatsApp SQL: o limite por minuto conta digitação, avisa uma vez e não barra o menu', async () => {
+  const scenario = await messagingScenario();
+  await clearCatalog();
+  const serviceId = await catalogService();
+  const receive = (text: string, selectionId?: string) =>
+    messaging.accept({
+      ...scenario.inbound,
+      externalId: randomUUID(),
+      text,
+      selectionId,
+    });
+
+  // Escolher um horário são vários toques seguidos — o ritmo normal de quem
+  // usa o menu, que antes caía no limite e ficava sem resposta (achado 10).
+  await receive('Olá');
+  for (const selection of [
+    'judicial:schedule',
+    `judicial:service:${serviceId}`,
+  ])
+    expect(await receive('', selection)).toEqual({ accepted: true });
+  const slot = (await lastDelivery(scenario.phone)).interactive!.options[0]!.id;
+  for (let toque = 0; toque < 6; toque += 1)
+    expect(await receive('', slot)).toEqual({ accepted: true });
+
+  // Texto livre continua limitado: quatro mais a primeira "Olá" fecham cinco.
+  for (let digitada = 0; digitada < 4; digitada += 1)
+    expect(await receive('oi')).toEqual({ accepted: true });
+  expect(await receive('oi')).toEqual({ limited: true, notified: true });
+  const aviso = await lastDelivery(scenario.phone);
+  expect(aviso.message).toContain('Aguarde um minuto');
+  // Uma explicação por janela, não uma por mensagem.
+  expect(await receive('oi')).toEqual({ limited: true });
+  expect(
+    (
+      await db.query(
+        "SELECT id FROM judicial.deliveries WHERE organization_id=$1 AND phone=$2 AND kind='RATE_LIMIT_NOTICE'",
+        [org, scenario.phone],
+      )
+    ).rows,
+  ).toHaveLength(1);
+  // E o menu continua passando mesmo com o texto livre bloqueado: é o caso
+  // real do achado, alguém escolhendo horário enquanto o limite estourou.
+  expect(await receive('', 'judicial:team')).toEqual({ accepted: true });
+  // O teto do total continua existindo: repetir o mesmo toque sem parar é
+  // contido, só que aí com explicação, não com silêncio.
+  for (let toque = 0; toque < 20; toque += 1)
+    await receive('', 'judicial:team');
+  expect(await receive('', 'judicial:team')).toEqual({ limited: true });
+});
+
+test('WhatsApp SQL: agradecimento não devolve o menu e o funil sai de "Novo contato"', async () => {
+  const scenario = await messagingScenario();
+  await clearCatalog();
+  const serviceId = await catalogService();
+  const receive = (text: string, selectionId?: string) =>
+    messaging.accept({
+      ...scenario.inbound,
+      externalId: randomUUID(),
+      text,
+      selectionId,
+    });
+  const etapa = async () =>
+    (
+      await db.query<{ name: string }>(
+        `SELECT s.name FROM "Lead" l JOIN "PipelineStage" s ON s.id=l."pipelineStageId"
+         WHERE l."organizationId"=$1 AND l."contactId"=$2`,
+        [org, scenario.contact],
+      )
+    ).rows[0]!.name;
+
+  await receive('Olá');
+  expect(await etapa()).toBe('Novo contato');
+
+  await receive('', 'judicial:schedule');
+  await receive('', `judicial:service:${serviceId}`);
+  const slot = (await lastDelivery(scenario.phone)).interactive!.options[0]!.id;
+  await receive('', slot);
+  expect((await lastDelivery(scenario.phone)).message).toContain(
+    'Agendamento confirmado',
+  );
+  // Marcar reunião move o lead sozinho: era isso que não acontecia.
+  expect(await etapa()).toBe('Em atendimento');
+
+  // Responder "obrigado" à confirmação não recomeça o atendimento.
+  await receive('obrigado');
+  const resposta = await lastDelivery(scenario.phone);
+  expect(resposta.interactive).toBeNull();
+  expect(resposta.message).toContain('reunião continua marcada');
+});
+
+test('WhatsApp SQL: consulta sem vínculo avisa a equipe, e o OK seguinte não volta ao menu', async () => {
+  const phone = `+5511999991${sequence++}`;
+  const inbound = {
+    organizationId: org,
+    instanceId: 'legal-instance',
+    externalId: randomUUID(),
+    phone,
+    text: 'CONSULTAR',
+  };
+  expect(await messaging.accept(inbound)).toEqual({ accepted: true });
+  const recusa = await lastDelivery(phone);
+  expect(recusa.message).toContain('Não encontrei nenhum processo vinculado');
+  const conversa = (
+    await db.query<{ humanRequestReason: string; automationState: string }>(
+      `SELECT v."humanRequestReason",v."automationState" FROM "Conversation" v
+       JOIN "Contact" c ON c.id=v."contactId"
+       WHERE v."organizationId"=$1 AND c.phone=$2`,
+      [org, phone],
+    )
+  ).rows[0]!;
+  expect(conversa).toMatchObject({
+    humanRequestReason: 'JUDICIAL_GRANT_MISSING',
+    automationState: 'WAITING_HUMAN',
+  });
+
+  // O "OK" que o cliente responde em seguida caía no menu e recomeçava o
+  // atendimento do zero.
+  expect(
+    await messaging.accept({
+      ...inbound,
+      externalId: randomUUID(),
+      text: 'OK',
+    }),
+  ).toEqual({ accepted: true });
+  const ok = await lastDelivery(phone);
+  expect(ok.interactive).toBeNull();
+  expect(ok.message).toContain('equipe do escritório já foi avisada');
+});
+
+test('SQL: aprovar o vínculo de um contato move o lead para "Cliente"', async () => {
+  const scenario = await messagingScenario();
+  await messaging.accept({ ...scenario.inbound, text: 'Olá' });
+  const etapa = async () =>
+    (
+      await db.query<{ name: string }>(
+        `SELECT s.name FROM "Lead" l JOIN "PipelineStage" s ON s.id=l."pipelineStageId"
+         WHERE l."organizationId"=$1 AND l."contactId"=$2`,
+        [org, scenario.contact],
+      )
+    ).rows[0]!.name;
+  expect(await etapa()).toBe('Novo contato');
+  const outro = await store.createCase(
+    org,
+    staff,
+    `00000${sequence++}-00.2026.8.13.0000`,
+    'Outro processo',
+  );
+  await store.approve(org, staff, outro.id, scenario.contact);
+  expect(await etapa()).toBe('Cliente');
+  // Etapa final não é desfeita por automação.
+  await db.query(
+    `UPDATE "Lead" SET "pipelineStageId"=(SELECT id FROM "PipelineStage" WHERE "organizationId"=$1 AND name='Encerrado')
+     WHERE "organizationId"=$1 AND "contactId"=$2`,
+    [org, scenario.contact],
+  );
+  await messaging.accept({
+    ...scenario.inbound,
+    externalId: randomUUID(),
+    text: 'FALAR COM A EQUIPE',
+  });
+  expect(await etapa()).toBe('Encerrado');
 });

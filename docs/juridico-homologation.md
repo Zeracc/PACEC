@@ -221,17 +221,38 @@ remarcada" e "Novo horário". Na mesma entrega, tocar num serviço de uma lista
 antiga com reunião viva passou a parar na hora, em vez de oferecer horários
 que a marcação recusaria no fim.
 
-### Achado 10 — o limite de cinco por minuto responde com silêncio (média, sem correção)
+### Achado 10 — o limite de cinco por minuto responde com silêncio (média)
 
-Encontrado em 23/09/2026. A automação descarta a sexta mensagem do mesmo
-telefone dentro de um minuto (`messaging.ts`, `limited`) e **não responde
+Encontrado em 23/09/2026. A automação descartava a sexta mensagem do mesmo
+telefone dentro de um minuto (`messaging.ts`, `limited`) e **não respondia
 nada**. Num teste real, a escolha do novo horário caiu nesse limite: seis
 toques em 47 segundos, que é o ritmo normal de quem só aperta botões de menu.
-O cliente fica sem resposta e sem explicação.
+O cliente ficava sem resposta e sem explicação.
 
-O limite existe para conter abuso, mas não distingue abuso de uso. Decisão do
-responsável pendente: elevar o limite, contar só mensagens livres (não
-seleções de menu), ou responder um aviso curto em vez de silêncio.
+O limite existe para conter abuso, mas não distinguia abuso de uso.
+
+**Corrigido em 23/09/2026** (entrega 031), pela decisão do responsável: não
+contar seleção de menu e avisar. Agora são dois tetos — cinco por minuto para
+o que é **digitado** e vinte para o total —, e o teto das digitadas não
+alcança um toque de menu, para quem escreveu demais continuar conseguindo
+escolher um horário. Estourado o teto, entra um aviso curto
+(`RATE_LIMIT_NOTICE`), **um por janela de um minuto**, no lugar do silêncio.
+
+### Achado 11 — `juridico:migrate` recusava rodar no banco existente (alta)
+
+Encontrado em 23/09/2026, ao aplicar a migration da entrega 031. As migrations
+do schema `judicial` rodam **todas de novo** a cada execução, e cada arquivo
+redefinia o `deliveries_kind_check` com a lista de tipos que conhecia. A
+versão da migration 010 não conhece `PANEL_REPLY`; desde a entrega 019 existem
+linhas desse tipo no banco. Resultado: a 010 passou a recusar os próprios
+dados do banco, e **nenhuma migration nova podia ser aplicada** — nem no
+desenvolvimento, nem, mais tarde, em produção. Sem relação com a entrega 031:
+falhava igual sem ela.
+
+**Corrigido em 23/09/2026** (entrega 031): 010 e 011 apenas derrubam o CHECK, e
+a lista completa dos cinco tipos vive numa versão só, na migration mais nova.
+Nenhum dado foi alterado. `bun run juridico:migrate` foi executado duas vezes
+seguidas no `pacec_juridico`, com backup verificado antes.
 
 ## O que já está coberto por teste automático
 

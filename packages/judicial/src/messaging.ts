@@ -1,4 +1,8 @@
-import type { compareSnapshots, JudicialSnapshot } from './index.js';
+import type {
+  compareSnapshots,
+  JudicialMovement,
+  JudicialSnapshot,
+} from './index.js';
 
 export type JudicialInteractiveOption = {
   id: string;
@@ -227,6 +231,44 @@ function parseJudicialSelection(id: string) {
   return null;
 }
 
+/**
+ * Tocar num botão ou numa linha de lista não é digitar: é o ritmo normal de
+ * quem percorre o menu, e seis toques em menos de um minuto são comuns numa
+ * marcação. O limite por minuto conta só o que foi digitado (achado 10 da
+ * homologação), e é esta função que separa os dois casos.
+ */
+export function isJudicialMenuSelection(
+  text: string,
+  selectionId?: string,
+  offered?: readonly string[],
+) {
+  if (selectionId && parseJudicialSelection(selectionId)) return true;
+  const value = text.trim().toUpperCase();
+  const typedNumber = /^\d{1,2}$/.test(value) ? Number(value) : null;
+  if (!typedNumber || !offered?.length) return false;
+  const option = offered[typedNumber - 1];
+  return Boolean(option && parseJudicialSelection(option));
+}
+
+// Agradecimento e confirmação encerram o assunto; não são pedido de menu.
+// Responder a "obrigado" com a lista de serviços faz o atendimento parecer
+// mal configurado (lista de melhorias do responsável, 23/09/2026). Só
+// palavras que não pedem nada entram aqui: "SIM" fica de fora de propósito,
+// porque pode ser resposta a uma pergunta feita por uma pessoa do escritório.
+const acknowledgement =
+  /^(OK|OKAY|OKEY|BLZ|BELEZA|VALEU|MUITO OBRIGAD[OA]|OBRIGAD[OA]|BRIGAD[OA]|AGRADECO|GRAT[OA]|CERTO|COMBINADO|FECHADO|ENTENDI|TA|TA BOM|TA CERTO|TA OTIMO|OTIMO|PERFEITO|LEGAL|SHOW|MARAVILHA|DE NADA|ATE LA)$/u;
+
+// Acento, pontuação e emoji saem antes da comparação: "Obrigada!", "obrigado
+// 🙏" e "👍" são a mesma coisa para quem lê do outro lado.
+function acknowledgementText(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/[^\p{Letter}\s]/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
 // `offered` carries the option ids of the last menu sent to this sender, so
 // a typed number resolves against what the client actually saw. Providers
 // that render menus as buttons send the id instead.
@@ -263,6 +305,17 @@ export function parseJudicialCommand(
   // Resposta ao aviso de atualização de processo aprovado pelo escritório.
   if (/^VER( ATUALIZA[CÇ][AÃ]O)?$/.test(value))
     return { kind: 'update' } as const;
+  // Depois dos comandos: "OK" e "obrigado" não pedem nada, e uma mensagem só
+  // de emoji ("👍") também não. Vem antes do CONSULTAR porque o que resta cai
+  // no menu, que é justamente o que não deve acontecer. Número solto fica de
+  // fora: é escolha de opção que não existe mais, e aí o menu é a resposta
+  // certa.
+  const semPalavraNemNumero = !/[\p{Letter}\p{Number}]/u.test(value);
+  if (
+    value &&
+    (semPalavraNemNumero || acknowledgement.test(acknowledgementText(value)))
+  )
+    return { kind: 'ack' } as const;
   const match =
     /^(?:CONSULTAR|CONSULTA)(?:\s+(\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}))?$/.exec(
       value,
@@ -272,40 +325,177 @@ export function parseJudicialCommand(
     : ({ kind: 'help' } as const);
 }
 
-// Factual excerpt only. Document bodies never become instructions or legal advice.
+const clean = (value: string) =>
+  value
+    .replace(/\p{Cc}/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+
+/**
+ * Instante da movimentação, quando dá para saber. O TJMG grava
+ * "10/09/2026 14:32:05"; outros formatos caem no `Date.parse`, e o que não
+ * for data nenhuma devolve `null` — o texto então não promete ordem.
+ */
+function movementTime(raw: string) {
+  const value = clean(raw);
+  const brazilian =
+    /^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(
+      value,
+    );
+  if (brazilian)
+    return Date.UTC(
+      Number(brazilian[3]),
+      Number(brazilian[2]) - 1,
+      Number(brazilian[1]),
+      Number(brazilian[4] ?? 0),
+      Number(brazilian[5] ?? 0),
+      Number(brazilian[6] ?? 0),
+    );
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function movementDate(raw: string) {
+  const at = movementTime(raw);
+  if (at === null) return clean(raw).slice(0, 40);
+  const date = new Date(at);
+  return `${String(date.getUTCDate()).padStart(2, '0')}/${String(date.getUTCMonth() + 1).padStart(2, '0')}/${date.getUTCFullYear()}`;
+}
+
+/**
+ * O tribunal devolve o histórico na ordem da página, que nem sempre é a
+ * cronológica. Só reordenamos quando toda data foi entendida: assim o texto
+ * pode dizer "mais recente" sem correr o risco de apontar a errada.
+ */
+function newestFirst(movements: readonly JudicialMovement[]) {
+  const dated = movements.map((movement) => ({
+    movement,
+    at: movementTime(movement.occurredAt),
+  }));
+  if (dated.some((item) => item.at === null))
+    return { movements: [...movements], ordered: false };
+  return {
+    movements: dated.sort((a, b) => b.at! - a.at!).map((item) => item.movement),
+    ordered: true,
+  };
+}
+
+function plural(count: number, singular: string, many: string) {
+  return count === 1 ? singular : many.replace('{n}', String(count));
+}
+
+/**
+ * Texto que o cliente recebe no WhatsApp depois de uma consulta.
+ *
+ * Factual excerpt only. Document bodies never become instructions or legal
+ * advice: a descrição de cada movimentação sai como o tribunal escreveu, sem
+ * reescrita nem interpretação. O que mudou (lista de melhorias do
+ * responsável, 23/09/2026) é a moldura em volta dela — dizer o que foi feito,
+ * o que mudou desde a última vez e para onde o cliente vai com a dúvida —,
+ * porque antes o texto era uma ficha técnica que nem todo cliente lê.
+ */
 export function formatJudicialSummary(
   snapshot: JudicialSnapshot,
   comparison: ReturnType<typeof compareSnapshots>,
+  timezone = 'America/Sao_Paulo',
 ) {
   if (!snapshot.complete) throw new Error('JUDICIAL_SNAPSHOT_INCOMPLETE');
-  const clean = (s: string) => s.replace(/\p{Cc}/gu, ' ').slice(0, 350);
+  const collectedAt = new Date(snapshot.collectedAt);
+  const consultedAt = Number.isNaN(collectedAt.getTime())
+    ? null
+    : new Intl.DateTimeFormat('pt-BR', {
+        timeZone: timezone,
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).format(collectedAt);
+  const historico = newestFirst(snapshot.movements);
+  const novas = newestFirst(comparison.addedMovements);
   const lines = [
-    `Consulta pública TJMG — ${snapshot.processNumber}`,
-    `Consultado em: ${snapshot.collectedAt}`,
-    comparison.baseline
-      ? 'Primeira consulta registrada. O histórico anterior não é novidade.'
-      : comparison.changed
-        ? 'Foram identificadas mudanças desde a consulta anterior.'
-        : 'Sem novidades desde a consulta anterior.',
+    `Consultei o seu processo ${snapshot.processNumber} no sistema do TJMG${consultedAt ? `, agora (${consultedAt})` : ''}.`,
+    '',
   ];
-  const movements = comparison.baseline
-    ? snapshot.movements.slice(0, 3)
-    : comparison.addedMovements.slice(0, 3);
-  for (const movement of movements)
-    lines.push(`${clean(movement.occurredAt)}: ${clean(movement.description)}`);
-  if (comparison.addedMovements.length > 3)
+  let destaque: readonly JudicialMovement[] = [];
+  if (comparison.baseline) {
     lines.push(
-      `Mais ${comparison.addedMovements.length - 3} movimentações novas no histórico.`,
+      'Esta é a primeira consulta que faço deste processo, então nada aqui é novidade de hoje: é a situação em que ele está. De agora em diante eu aviso você quando algo mudar.',
     );
-  lines.push(
-    `Documentos disponíveis: ${snapshot.documents.length}. Novos: ${comparison.addedDocuments.length}; conteúdo alterado: ${comparison.changedDocuments.length}.`,
-  );
+    destaque = historico.movements.slice(0, 3);
+  } else if (comparison.addedMovements.length) {
+    lines.push(
+      plural(
+        comparison.addedMovements.length,
+        'Houve uma movimentação nova desde a última consulta:',
+        'Houve {n} movimentações novas desde a última consulta. As mais recentes:',
+      ),
+    );
+    destaque = novas.movements.slice(0, 3);
+  } else if (comparison.changed) {
+    lines.push(
+      'O processo mudou desde a última consulta, mas não há movimentação nova no histórico.',
+    );
+    destaque = historico.movements.slice(0, 1);
+  } else {
+    lines.push(
+      'Nada mudou desde a última consulta: o processo continua como estava.',
+    );
+    destaque = historico.movements.slice(0, 1);
+  }
+  if (destaque.length) {
+    lines.push('');
+    for (const movement of destaque)
+      lines.push(
+        `${movementDate(movement.occurredAt)} — ${clean(movement.description).slice(0, 350)}`,
+      );
+  } else if (comparison.baseline)
+    lines.push('Ainda não há movimentação registrada no histórico público.');
+  const restantes = comparison.addedMovements.length - destaque.length;
+  if (!comparison.baseline && restantes > 0)
+    lines.push(
+      '',
+      plural(
+        restantes,
+        'Há ainda uma movimentação nova além dessa. O escritório tem o histórico completo.',
+        'Há ainda {n} movimentações novas além dessas. O escritório tem o histórico completo.',
+      ),
+    );
+  const documentos: string[] = [];
+  if (comparison.baseline && snapshot.documents.length)
+    documentos.push(
+      plural(
+        snapshot.documents.length,
+        'O processo tem 1 documento público anexado.',
+        'O processo tem {n} documentos públicos anexados.',
+      ),
+    );
+  if (comparison.addedDocuments.length)
+    documentos.push(
+      plural(
+        comparison.addedDocuments.length,
+        'Entrou 1 documento novo.',
+        'Entraram {n} documentos novos.',
+      ),
+    );
+  if (comparison.changedDocuments.length)
+    documentos.push(
+      plural(
+        comparison.changedDocuments.length,
+        '1 documento que já existia teve o conteúdo alterado.',
+        '{n} documentos que já existiam tiveram o conteúdo alterado.',
+      ),
+    );
+  if (documentos.length) lines.push('', documentos.join(' '));
   if (comparison.absentMovements.length || comparison.absentDocumentIds.length)
     lines.push(
-      'Há registros anteriores ausentes na consulta atual. Isso precisa ser conferido pelo escritório.',
+      '',
+      'Atenção: registros que apareciam antes não apareceram nesta consulta. Isso não é normal e o escritório vai conferir.',
     );
   lines.push(
-    'Este é um resumo dos registros públicos. Para interpretação da decisão e próximos passos, fale com o escritório.',
+    '',
+    'Isto é o que consta no sistema público do tribunal, sem interpretação. Para saber o que essa movimentação significa para o seu caso e quais são os próximos passos, responda FALAR COM A EQUIPE.',
   );
   return lines.join('\n');
 }

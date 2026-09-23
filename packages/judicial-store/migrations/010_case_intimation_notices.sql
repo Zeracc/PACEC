@@ -28,15 +28,13 @@ ALTER TABLE judicial.deliveries ADD CONSTRAINT deliveries_communication_fkey
   FOREIGN KEY (organization_id, communication_id)
   REFERENCES judicial.djen_communications(organization_id, id);
 
+-- O `deliveries_kind_check` fica inteiro na migration mais nova, e só nela.
+-- Como todos os arquivos rodam de novo toda vez, cada versão intermediária do
+-- CHECK era reaplicada contra os dados de hoje: a desta migration não conhece
+-- PANEL_REPLY, e desde a entrega 019 existem linhas desse tipo, então ela
+-- passou a recusar — bloqueando qualquer migration nova neste banco. A lista
+-- completa dos tipos está em 012_menu_rate_limit.sql.
 ALTER TABLE judicial.deliveries DROP CONSTRAINT IF EXISTS deliveries_kind_check;
-ALTER TABLE judicial.deliveries ADD CONSTRAINT deliveries_kind_check CHECK (
-  (kind = 'REPLY' AND inbound_id IS NOT NULL)
-  OR (kind = 'CASE_UPDATE_SUMMARY' AND inbound_id IS NOT NULL
-      AND grant_id IS NOT NULL AND case_id IS NOT NULL AND communication_id IS NOT NULL)
-  OR (kind = 'CASE_UPDATE_NOTICE' AND inbound_id IS NULL
-      AND grant_id IS NOT NULL AND case_id IS NOT NULL AND communication_id IS NOT NULL
-      AND approved_by IS NOT NULL AND summary IS NOT NULL)
-);
 
 -- Um aviso vivo por intimação e contato. Envio incerto (UNKNOWN) também
 -- bloqueia: nunca é repetido, nem por um segundo clique.

@@ -369,3 +369,37 @@ próprio, sem porta publicada, e o Compose aponta o worker para
 `http://juridico-ocr:8088`. Se o sintoma aparecer nela, olhe esse container, e
 lembre que na primeira subida ele passa minutos baixando modelos antes de
 responder (entrega 023).
+
+## 16. `juridico:migrate` recusa rodar: "check constraint is violated by some row"
+
+**Sintoma:** `bun run juridico:migrate` falha num banco que já roda há um
+tempo, reclamando de um CHECK que ninguém acabou de escrever — e falha do
+mesmo jeito **sem** a migration nova que se estava tentando aplicar.
+
+**Causa:** as migrations do schema `judicial`
+(`packages/judicial-store/migrations`) não têm tabela de controle: o
+`migrate.ts` roda **todos** os arquivos, em ordem, a cada execução. Um
+`ALTER TABLE ... ADD CONSTRAINT` num arquivo antigo é reaplicado contra os
+dados de **hoje**. Se uma migration posterior ampliou a regra e o banco já tem
+linhas da forma nova, a versão antiga do CHECK passa a recusar os próprios
+dados do banco — e trava qualquer migration nova, inclusive em produção.
+
+Aconteceu em 23/09/2026 com o `deliveries_kind_check`: a versão da migration
+010 não conhece `PANEL_REPLY`, criado na entrega 019 (achado 11 da
+homologação).
+
+**Como confirmar:** o erro nomeia a constraint e a tabela. Compare a definição
+em cada arquivo de migration com o que existe no banco:
+
+```bash
+docker exec pacec-juridico-db psql -U juridico -d pacec_juridico \
+  -c "SELECT kind, count(*) FROM judicial.deliveries GROUP BY kind;"
+grep -rn "ADD CONSTRAINT deliveries_kind_check" packages/judicial-store/migrations
+```
+
+**Como resolver e como evitar:** uma regra, **uma definição só**, no arquivo
+mais novo. Os arquivos antigos ficam apenas com o
+`DROP CONSTRAINT IF EXISTS`. A mesma cautela vale para qualquer coisa que
+valide dados existentes (CHECK, `NOT NULL`, índice único): num diretório que
+roda inteiro toda vez, um arquivo antigo não pode afirmar nada sobre o formato
+dos dados atuais.

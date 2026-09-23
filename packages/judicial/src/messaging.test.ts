@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import {
   compareSnapshots,
   formatJudicialSummary,
+  isJudicialMenuSelection,
   JUDICIAL_SERVICE_DESCRIPTION_LIMIT,
   JUDICIAL_SERVICE_NAME_LIMIT,
   judicialMenu,
@@ -175,14 +176,116 @@ test('summary identifies changed and missing records without interpreting legal 
     current,
     compareSnapshots(current, previous),
   );
-  expect(summary).toContain('mudanças');
+  expect(summary).toContain('movimentação nova desde a última consulta');
   expect(summary).toContain('Sentença');
-  expect(summary).toContain('ausentes');
-  expect(summary).not.toContain('Sem novidades');
+  // O documento que sumiu continua sendo dito, agora em palavras que o
+  // cliente entende — e sem virar interpretação jurídica.
+  expect(summary).toContain('não apareceram nesta consulta');
+  expect(summary).not.toContain('Nada mudou');
   expect(() =>
     formatJudicialSummary(
       { ...current, complete: false },
       compareSnapshots(current, previous),
     ),
   ).toThrow('INCOMPLETE');
+});
+
+test('agradecimento e confirmação não devolvem o menu', () => {
+  for (const text of [
+    'obrigado',
+    'Obrigada!',
+    'ok',
+    'OK.',
+    'valeu',
+    'combinado',
+    'perfeito',
+    'até lá',
+    'tá bom',
+    '👍',
+    '🙏🙏',
+  ])
+    expect(parseJudicialCommand(text)).toEqual({ kind: 'ack' });
+  // O que de fato pede alguma coisa continua indo para o menu, inclusive o
+  // número de uma opção que não existe mais e o "sim" que pode ser resposta
+  // a uma pergunta feita por uma pessoa do escritório.
+  for (const text of ['sim', 'oi', '3', 'quero saber do meu processo'])
+    expect(parseJudicialCommand(text)).toEqual({ kind: 'help' });
+  // Comando continua sendo comando, mesmo com pontuação.
+  expect(parseJudicialCommand('AGENDAR')).toEqual({ kind: 'schedule' });
+  expect(parseJudicialCommand('SAIR')).toEqual({ kind: 'stop' });
+});
+
+test('limite por minuto: toque no menu não é digitação', () => {
+  const offered = [`judicial:service:${service}`, 'judicial:team'];
+  expect(isJudicialMenuSelection('', `judicial:service:${service}`)).toBe(true);
+  expect(isJudicialMenuSelection('1', undefined, offered)).toBe(true);
+  // Número sem menu anterior, número fora da lista e texto livre contam.
+  expect(isJudicialMenuSelection('1')).toBe(false);
+  expect(isJudicialMenuSelection('9', undefined, offered)).toBe(false);
+  expect(isJudicialMenuSelection('obrigado', undefined, offered)).toBe(false);
+  expect(isJudicialMenuSelection('CONSULTAR', 'judicial:naoexiste')).toBe(
+    false,
+  );
+});
+
+test('resumo: primeira consulta não anuncia o passado como novidade', () => {
+  const snapshot: JudicialSnapshot = {
+    organizationId: 'o',
+    caseId: 'c',
+    processNumber: '0000000-00.2026.8.13.0001',
+    tribunal: 'TJMG_1G',
+    collectedAt: '2026-09-23T14:32:00.000Z',
+    complete: true,
+    movements: [
+      {
+        occurredAt: '08/09/2026 09:10:00',
+        description: 'Juntada de petição',
+        documentReference: null,
+      },
+      {
+        occurredAt: '10/09/2026 14:32:05',
+        description: 'Conclusos para decisão',
+        documentReference: null,
+      },
+    ],
+    documents: [{ id: 'd1', title: 'Petição', text: 'conteúdo' }],
+  };
+  const summary = formatJudicialSummary(
+    snapshot,
+    compareSnapshots(snapshot, null),
+  );
+  expect(summary).toContain('primeira consulta');
+  expect(summary).not.toContain('movimentação nova');
+  // Ordena pela data, não pela ordem da página do tribunal.
+  expect(summary.indexOf('10/09/2026')).toBeLessThan(
+    summary.indexOf('08/09/2026'),
+  );
+  // Data legível e sem o carimbo técnico do tribunal.
+  expect(summary).not.toContain('14:32:05');
+  expect(summary).toContain('FALAR COM A EQUIPE');
+});
+
+test('resumo: sem novidade mostra o que continua valendo', () => {
+  const snapshot: JudicialSnapshot = {
+    organizationId: 'o',
+    caseId: 'c',
+    processNumber: '0000000-00.2026.8.13.0001',
+    tribunal: 'TJMG_1G',
+    collectedAt: '2026-09-23T14:32:00.000Z',
+    complete: true,
+    movements: [
+      {
+        occurredAt: '10/09/2026 14:32:05',
+        description: 'Conclusos para decisão',
+        documentReference: null,
+      },
+    ],
+    documents: [],
+  };
+  const summary = formatJudicialSummary(
+    snapshot,
+    compareSnapshots(snapshot, snapshot),
+  );
+  expect(summary).toContain('Nada mudou desde a última consulta');
+  expect(summary).toContain('Conclusos para decisão');
 });

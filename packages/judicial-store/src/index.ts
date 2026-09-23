@@ -7,6 +7,8 @@ import {
 } from '@pacec/judicial';
 import pg from 'pg';
 
+import { marcarContatoComoCliente } from './funil.js';
+
 export type QueryJob = {
   id: string;
   organization_id: string;
@@ -188,6 +190,30 @@ export class JudicialStore {
       )
     ).rows;
   }
+  /**
+   * Processos que cada contato já pode acompanhar. A tela Clientes usa isso
+   * para dizer o que existe: antes, o botão oferecia "Cadastrar processo"
+   * mesmo para quem acabara de ser vinculado a um (lista de melhorias do
+   * responsável, 23/09/2026).
+   */
+  async listContactCases(org: string) {
+    return (
+      await this.pool.query<{
+        contactId: string;
+        caseId: string;
+        processNumber: string;
+        title: string;
+      }>(
+        `SELECT g.contact_id AS "contactId", k.id AS "caseId",
+                k.process_number AS "processNumber", k.title
+         FROM judicial.grants g
+         JOIN judicial.cases k ON k.id=g.case_id AND k.organization_id=g.organization_id
+         WHERE g.organization_id=$1 AND g.revoked_at IS NULL AND g.contact_id IS NOT NULL
+         ORDER BY k.process_number`,
+        [org],
+      )
+    ).rows;
+  }
   async createCase(org: string, actor: string, number: string, title: string) {
     return this.transaction(async (db) => {
       const id = randomUUID();
@@ -230,6 +256,7 @@ export class JudicialStore {
       );
       if (!grant.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
       await this.audit(db, org, actor, 'GRANT_APPROVED', grantId);
+      await marcarContatoComoCliente(db, org, contactId);
       return { case: created.rows[0], grant: grant.rows[0] };
     });
   }
@@ -418,6 +445,7 @@ export class JudicialStore {
       );
       if (!result.rowCount) throw new Error('JUDICIAL_ACCESS_DENIED');
       await this.audit(db, org, actor, 'GRANT_APPROVED', id);
+      await marcarContatoComoCliente(db, org, contactId);
       return result.rows[0];
     });
   }
@@ -719,6 +747,7 @@ export class JudicialStore {
   }
 }
 
+export * from './funil.js';
 export * from './isolation.js';
 export * from './messaging.js';
 export * from './panel-metrics.js';

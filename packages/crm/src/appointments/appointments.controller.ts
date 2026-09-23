@@ -43,6 +43,15 @@ export class AppointmentsController {
     return this.appointments.create(user, input);
   }
 
+  // Horários que o escritório pode oferecer ao remarcar pelo painel. Antes a
+  // tela pedia a data num campo livre, que aceitava qualquer texto e só
+  // descobria no servidor que o horário não existia.
+  @Get(':id/slots')
+  @RequirePermissions('leads:read')
+  slots(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.appointments.slots(user, id);
+  }
+
   @Patch(':id/cancel')
   @RequirePermissions('leads:write')
   cancel(

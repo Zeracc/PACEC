@@ -11,6 +11,7 @@ import {
   formatJudicialSlot,
   formatJudicialSlotPrompt,
   formatJudicialSummary,
+  isJudicialMenuSelection,
   JUDICIAL_SEM_REUNIAO,
   type JudicialInteractive,
   judicialMenu,
@@ -23,6 +24,7 @@ import {
 import { BusinessCalendar } from '@pacec/scheduling';
 import type pg from 'pg';
 
+import { avancarFunil, FUNIL_EM_ATENDIMENTO } from './funil.js';
 import type { JudicialStore } from './index.js';
 import { contactPhoneVariants } from './phone.js';
 
@@ -51,8 +53,22 @@ type OrganizationSchedule = {
   timezone: string;
   businessHours: unknown;
 };
+// Mandar o cliente "falar com o escritório" sem avisar ninguém deixava ele
+// preso: o "OK" que ele respondia em seguida caía no menu e recomeçava o
+// atendimento do zero (lista de melhorias do responsável, 23/09/2026). As
+// duas respostas agora registram o pedido, como FALAR COM A EQUIPE.
 const denied =
-  'Não foi possível autorizar a consulta. Fale com o escritório para conferir seu cadastro e vínculo com o processo.';
+  'Não consegui autorizar a consulta agora. Avisei a equipe do escritório para conferir seu cadastro e o vínculo com o processo — alguém responde por aqui.';
+const semVinculo =
+  'Não encontrei nenhum processo vinculado a este número. Avisei a equipe do escritório para conferir seu cadastro e o vínculo — alguém responde por aqui.';
+// Agradecer ou confirmar encerra o assunto. Repetir a lista de serviços aí
+// faz o atendimento parecer mal configurado (mesma lista de melhorias).
+const ack = 'Por nada! Se precisar de mais alguma coisa, é só chamar por aqui.';
+const ackAguardandoEquipe =
+  'Combinado! A equipe do escritório já foi avisada e responde por aqui assim que possível.';
+// Substitui o silêncio do limite por minuto (achado 10 da homologação).
+const rateLimited =
+  'Chegaram muitas mensagens em pouco tempo e não consegui responder todas. Aguarde um minuto e envie de novo a última que ficou sem resposta.';
 const schedulingUnavailable =
   'No momento não há atendimentos disponíveis para agendamento por aqui. Responda FALAR COM A EQUIPE que alguém do escritório ajuda.';
 const noSlots =
@@ -107,11 +123,26 @@ export class JudicialMessagingStore {
       );
       // O mesmo cliente pode estar cadastrado com ou sem o nono dígito.
       const phones = contactPhoneVariants(input.phone);
+      const offered = lastMenu.rows[0]?.interactive?.options.map(
+        (option) => option.id,
+      );
       const command = parseJudicialCommand(
         input.text,
         input.selectionId,
-        lastMenu.rows[0]?.interactive?.options.map((option) => option.id),
+        offered,
       );
+      // Marcado antes do limite: escolher um horário na lista são vários
+      // toques seguidos que não são abuso (achado 10 da homologação).
+      const fromMenu = isJudicialMenuSelection(
+        input.text,
+        input.selectionId,
+        offered,
+      );
+      if (fromMenu)
+        await db.query(
+          'UPDATE judicial.inbound SET from_menu=true WHERE id=$1',
+          [inboundId],
+        );
       const contacts = await db.query(
         'SELECT id,"optedOutAt" FROM "Contact" WHERE "organizationId"=$1 AND phone=ANY($2::text[])',
         [input.organizationId, phones],
@@ -145,11 +176,44 @@ export class JudicialMessagingStore {
         return { stopped: true };
       }
       if (contacts.rows.some((c) => c.optedOutAt)) return { ignored: true };
-      const rate = await db.query(
-        "SELECT count(*)::int AS total FROM judicial.inbound WHERE organization_id=$1 AND phone=$2 AND created_at>now()-interval '1 minute'",
+      // Dois tetos, porque são dois riscos diferentes: cinco mensagens
+      // digitadas por minuto contêm quem escreve sem parar, e vinte no total
+      // contêm quem repete o mesmo toque sem parar. Antes havia um só, e ele
+      // barrava no meio do agendamento quem estava apenas usando o menu
+      // (achado 10 da homologação). O teto das digitadas não alcança um toque
+      // de menu: senão quem escreveu demais ficaria sem conseguir nem
+      // escolher um horário no minuto seguinte.
+      const rate = await db.query<{ typed: number; total: number }>(
+        `SELECT count(*) FILTER (WHERE from_menu=false)::int AS typed,
+                count(*)::int AS total
+         FROM judicial.inbound
+         WHERE organization_id=$1 AND phone=$2 AND created_at>now()-interval '1 minute'`,
         [input.organizationId, input.phone],
       );
-      if (rate.rows[0].total > 5) return { limited: true };
+      const limite = rate.rows[0]!;
+      if ((!fromMenu && limite.typed > 5) || limite.total > 20) {
+        // Descartar em silêncio deixava o cliente sem resposta e sem
+        // explicação. Um aviso por janela: quem mandou vinte mensagens
+        // seguidas recebe uma explicação, não vinte.
+        const avisado = await db.query(
+          "SELECT 1 FROM judicial.deliveries WHERE organization_id=$1 AND phone=$2 AND kind='RATE_LIMIT_NOTICE' AND created_at>now()-interval '1 minute'",
+          [input.organizationId, input.phone],
+        );
+        if (avisado.rowCount) return { limited: true };
+        await db.query(
+          `INSERT INTO judicial.deliveries(id,organization_id,inbound_id,instance_id,phone,message,kind)
+           VALUES($1,$2,$3,$4,$5,$6,'RATE_LIMIT_NOTICE')`,
+          [
+            randomUUID(),
+            input.organizationId,
+            inboundId,
+            input.instanceId,
+            input.phone,
+            rateLimited,
+          ],
+        );
+        return { limited: true, notified: true };
+      }
       let grantId: string | null = null;
       let queryId: string | null = null;
       let interactive: JudicialInteractive | null = null;
@@ -171,6 +235,25 @@ export class JudicialMessagingStore {
             office,
           ),
         });
+      }
+      if (command.kind === 'ack') {
+        // A resposta depende de onde a conversa parou. Quem espera uma
+        // pessoa ouve que ela foi avisada; quem tem reunião ouve a reunião;
+        // o resto ouve um "por nada" — nunca o menu de novo.
+        const waiting = await db.query(
+          `SELECT 1 FROM "Conversation" WHERE id=$1 AND "humanRequestedAt">now()-interval '24 hours'`,
+          [crm.conversationId],
+        );
+        const marcado = await this.agendamentoVivo(
+          db,
+          input.organizationId,
+          crm.conversationId,
+        );
+        if (waiting.rowCount) message = ackAguardandoEquipe;
+        else if (marcado) {
+          const office = await this.organization(db, input.organizationId);
+          message = `Combinado! Sua reunião continua marcada para ${formatJudicialSlot(marcado.startsAt, office.timezone)}. Para mudar de horário responda REMARCAR; para desmarcar, CANCELAR.`;
+        } else message = ack;
       }
       if (command.kind === 'schedule') {
         // Quem já tem horário ouve isso agora, e não depois de percorrer a
@@ -292,20 +375,11 @@ export class JudicialMessagingStore {
       if (command.kind === 'team') {
         message =
           'Certo! Avisamos a equipe do escritório, que vai responder por aqui assim que possível.';
-        const requested = await db.query(
-          `UPDATE "Conversation" SET "humanRequestedAt"=now(),"humanRequestReason"='JUDICIAL_TEAM_REQUESTED',
-             "automationState"='WAITING_HUMAN',"updatedAt"=now()
-           WHERE id=$1 AND ("humanRequestedAt" IS NULL OR "humanRequestedAt"<=now()-interval '24 hours')
-           RETURNING id`,
-          [crm.conversationId],
-        );
-        if (requested.rowCount)
-          await this.notifyTeam(db, input.organizationId, {
-            type: 'JUDICIAL_TEAM_REQUESTED',
-            entityType: 'Conversation',
-            entityId: crm.conversationId,
-            title: 'Cliente pediu atendimento da equipe',
-          });
+        await this.pedirEquipe(db, input.organizationId, crm, {
+          reason: 'JUDICIAL_TEAM_REQUESTED',
+          type: 'JUDICIAL_TEAM_REQUESTED',
+          title: 'Cliente pediu atendimento da equipe',
+        });
       }
       if (command.kind === 'query') {
         const grants = await db.query(
@@ -325,6 +399,16 @@ export class JudicialMessagingStore {
               `whatsapp:${input.instanceId}:${input.externalId}`,
             );
             queryId = query.id;
+            // Consultar o próprio processo tira o lead de "Novo contato",
+            // onde ele ficava para sempre (lista de melhorias do
+            // responsável, 23/09/2026). Quem vira "Cliente" é quem o
+            // escritório vinculou a um processo, e isso acontece no painel.
+            await avancarFunil(
+              db,
+              input.organizationId,
+              crm.leadId,
+              FUNIL_EM_ATENDIMENTO,
+            );
           } catch (error) {
             await db.query('ROLLBACK TO SAVEPOINT request_query');
             if (
@@ -334,16 +418,34 @@ export class JudicialMessagingStore {
               )
             )
               throw error;
-            message =
-              error.message === 'QUERY_ALREADY_PENDING'
-                ? 'Já existe uma consulta em andamento. Aguarde e tente novamente após a conclusão.'
-                : denied;
+            if (error.message === 'QUERY_ALREADY_PENDING')
+              message =
+                'Já existe uma consulta em andamento. Aguarde e tente novamente após a conclusão.';
+            else {
+              message = denied;
+              await this.pedirEquipe(db, input.organizationId, crm, {
+                reason: 'JUDICIAL_GRANT_DENIED',
+                type: 'JUDICIAL_TEAM_REQUESTED',
+                title: 'Consulta recusada ao cliente: confira o vínculo',
+              });
+            }
             grantId = null;
           }
           await db.query('RELEASE SAVEPOINT request_query');
         } else if ((grants.rowCount ?? 0) > 1)
           message =
             'Envie CONSULTAR seguido do número do processo que deseja acompanhar.';
+        else {
+          // Sem vínculo não há o que consultar. Quem chegou até aqui precisa
+          // de uma pessoa, então o pedido fica registrado em vez de só pedir
+          // ao cliente que procure o escritório.
+          message = semVinculo;
+          await this.pedirEquipe(db, input.organizationId, crm, {
+            reason: 'JUDICIAL_GRANT_MISSING',
+            type: 'JUDICIAL_TEAM_REQUESTED',
+            title: 'Cliente tentou consultar um processo sem vínculo aprovado',
+          });
+        }
       }
       if (command.kind === 'update') {
         // Resumo aprovado pelo advogado, guardado no aviso já enviado. Um por
@@ -702,6 +804,7 @@ export class JudicialMessagingStore {
       `UPDATE "Conversation" SET "automationState"='MEETING_SCHEDULED',"updatedAt"=now() WHERE id=$1`,
       [input.conversationId],
     );
+    await avancarFunil(db, organizationId, input.leadId, FUNIL_EM_ATENDIMENTO);
     await this.notifyTeam(db, organizationId, {
       type: 'JUDICIAL_APPOINTMENT_SCHEDULED',
       entityType: 'Appointment',
@@ -923,6 +1026,37 @@ export class JudicialMessagingStore {
       );
   }
 
+  /**
+   * Registra na conversa que o cliente precisa de uma pessoa e avisa a
+   * equipe. Uma vez por 24 horas: quem insiste não gera vinte alertas, e a
+   * marca é o que faz o texto livre seguinte esperar por alguém em vez de
+   * receber o menu de novo.
+   */
+  private async pedirEquipe(
+    db: pg.PoolClient,
+    organizationId: string,
+    crm: { leadId: string; conversationId: string },
+    pedido: { reason: string; type: string; title: string },
+  ) {
+    // Pedir atendimento é o cliente saindo de "só chegou": o funil anda,
+    // mesmo quando o alerta é abafado pela janela de 24 horas.
+    await avancarFunil(db, organizationId, crm.leadId, FUNIL_EM_ATENDIMENTO);
+    const requested = await db.query(
+      `UPDATE "Conversation" SET "humanRequestedAt"=now(),"humanRequestReason"=$2,
+         "automationState"='WAITING_HUMAN',"updatedAt"=now()
+       WHERE id=$1 AND ("humanRequestedAt" IS NULL OR "humanRequestedAt"<=now()-interval '24 hours')
+       RETURNING id`,
+      [crm.conversationId, pedido.reason],
+    );
+    if (!requested.rowCount) return;
+    await this.notifyTeam(db, organizationId, {
+      type: pedido.type,
+      entityType: 'Conversation',
+      entityId: crm.conversationId,
+      title: pedido.title,
+    });
+  }
+
   private async notifyTeam(
     db: pg.PoolClient,
     organizationId: string,
@@ -1053,13 +1187,28 @@ export class JudicialMessagingStore {
         `SELECT id FROM "Pipeline" WHERE "organizationId"=$1 AND name='Atendimento jurídico'`,
         [input.organizationId],
       );
-      const stageId = randomUUID();
-      await db.query(
-        `INSERT INTO "PipelineStage"(id,"organizationId","pipelineId",name,position,"createdAt","updatedAt")
-         VALUES($1,$2,$3,'Novo contato',0,now(),now())
-         ON CONFLICT("pipelineId",name) DO NOTHING`,
-        [stageId, input.organizationId, pipeline.rows[0].id],
-      );
+      // As mesmas quatro etapas do bootstrap-office.ts. Criar só a primeira
+      // deixava o funil sem para onde andar em escritório que nasceu por
+      // aqui, e o lead ficava em "Novo contato" para sempre.
+      for (const [position, name, isFinal] of [
+        [0, 'Novo contato', false],
+        [1, 'Em atendimento', false],
+        [2, 'Cliente', false],
+        [3, 'Encerrado', true],
+      ] as const)
+        await db.query(
+          `INSERT INTO "PipelineStage"(id,"organizationId","pipelineId",name,position,"isFinal","createdAt","updatedAt")
+           VALUES($1,$2,$3,$4,$5,$6,now(),now())
+           ON CONFLICT("pipelineId",name) DO NOTHING`,
+          [
+            randomUUID(),
+            input.organizationId,
+            pipeline.rows[0].id,
+            name,
+            position,
+            isFinal,
+          ],
+        );
       stage = await db.query(
         `SELECT id FROM "PipelineStage" WHERE "pipelineId"=$1 ORDER BY position LIMIT 1`,
         [pipeline.rows[0].id],
@@ -1293,18 +1442,23 @@ export class JudicialMessagingStore {
       let message: string = delivery.message;
       if (delivery.query_id) {
         const result = await db.query(
-          'SELECT q.status,s.snapshot,s.comparison FROM judicial.queries q LEFT JOIN judicial.snapshots s ON s.query_id=q.id AND s.organization_id=q.organization_id WHERE q.id=$1 AND q.organization_id=$2 AND q.grant_id=$3',
+          'SELECT q.status,s.snapshot,s.comparison,(SELECT timezone FROM "Organization" WHERE id=$2) AS timezone FROM judicial.queries q LEFT JOIN judicial.snapshots s ON s.query_id=q.id AND s.organization_id=q.organization_id WHERE q.id=$1 AND q.organization_id=$2 AND q.grant_id=$3',
           [delivery.query_id, org, delivery.grant_id],
         );
         const resultRow = result.rows[0];
         if (resultRow?.status === 'COMPLETED' && resultRow.snapshot)
+          // O horário da consulta é lido pelo cliente, então sai no fuso do
+          // escritório e não no do servidor.
           message = formatJudicialSummary(
             resultRow.snapshot,
             resultRow.comparison,
+            resultRow.timezone ?? undefined,
           );
         else if (resultRow?.status === 'FAILED')
+          // Guardrails 3.4: falha de consulta não é ausência de novidades, e
+          // o texto precisa dizer isso com todas as letras.
           message =
-            'Não foi possível concluir a consulta ao tribunal. Isso não significa ausência de novidades. Tente novamente mais tarde ou fale com o escritório.';
+            'Não consegui concluir a consulta ao sistema do tribunal agora. Isso não quer dizer que não houve novidade no seu processo — quer dizer que não consegui ver. Tente de novo mais tarde ou responda FALAR COM A EQUIPE.';
         else {
           await db.query(
             "UPDATE judicial.deliveries SET status='CANCELED',finished_at=now() WHERE id=$1",
