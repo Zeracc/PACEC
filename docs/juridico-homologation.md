@@ -197,9 +197,11 @@ regra é `SAIR`, `PARAR` ou `CANCELAR MENSAGENS`.
 Era o que estava por trás do sintoma relatado no cenário 22, de o cliente ser
 jogado de volta na lista de serviços ao tentar remarcar.
 
-**Corrigido em 23/09/2026** (entrega 028): os textos passaram a dizer para
-responder por ali que a equipe ajuda, que é o que de fato acontece. Criar os
-comandos `REMARCAR` e `CANCELAR` é decisão de produto, e continua em aberto.
+**Corrigido em 23/09/2026** em dois passos. A entrega 028 tirou a promessa do
+texto; a 029, por decisão do responsável, **criou os dois comandos de
+verdade**, em autoatendimento completo: `REMARCAR` oferece os horários livres
+e move a reunião, `CANCELAR` desmarca e libera o horário. O texto voltou a
+citá-los, agora cumprindo o que promete.
 
 ## O que já está coberto por teste automático
 

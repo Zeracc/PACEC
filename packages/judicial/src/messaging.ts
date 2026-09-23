@@ -119,6 +119,37 @@ export function judicialSlotMenu(
   };
 }
 
+export function judicialRescheduleMenu(
+  appointmentId: string,
+  slots: readonly JudicialOfferedSlot[],
+  timezone: string,
+): JudicialInteractive {
+  return {
+    footer: optOutFooter,
+    options: slots.slice(0, JUDICIAL_MENU_OPTION_LIMIT).map((slot) => ({
+      id: `judicial:reslot:${appointmentId}:${Math.floor(slot.startsAt.getTime() / 1000)}`,
+      title: formatJudicialSlot(slot.startsAt, timezone),
+      description: `${slot.durationMinutes} min`,
+    })),
+    presentation: 'list',
+    listButton: 'Ver horários',
+  };
+}
+
+export function formatJudicialReschedulePrompt(
+  startsAt: Date,
+  timezone: string,
+) {
+  return `Sua reunião está marcada para ${formatJudicialSlot(startsAt, timezone)}. Escolha o novo horário:`;
+}
+
+export function formatJudicialCancellation(startsAt: Date, timezone: string) {
+  return `Sua reunião de ${formatJudicialSlot(startsAt, timezone)} foi cancelada. Se quiser marcar outro horário, responda AGENDAR.`;
+}
+
+export const JUDICIAL_SEM_REUNIAO =
+  'Você não tem reunião marcada. Para marcar uma, responda AGENDAR.';
+
 export function formatJudicialMenu(officeName: string) {
   return `Olá! Você está falando com ${officeName}.\n\nComo podemos ajudar?`;
 }
@@ -142,7 +173,7 @@ export function formatJudicialAppointmentConfirmation(input: {
     `Agendamento confirmado: ${input.serviceName}.`,
     `Data e horário: ${formatJudicialSlot(input.startsAt, input.timezone)}.`,
     details ? `Acesso/local: ${details}.` : null,
-    'Se precisar remarcar ou cancelar, responda por aqui que a equipe do escritório ajuda.',
+    'Para mudar de horário responda REMARCAR; para desmarcar, CANCELAR.',
   ]
     .filter((line): line is string => Boolean(line))
     .join('\n');
@@ -179,6 +210,15 @@ function parseJudicialSelection(id: string) {
       serviceId: slot[1]!,
       startsAt: new Date(Number(slot[2]) * 1_000),
     } as const;
+  // Remarcação carrega a reunião, não o serviço: o horário escolhido move a
+  // reunião que já existe em vez de criar outra.
+  const reslot = new RegExp(`^judicial:reslot:(${uuid}):(\\d{10,})$`).exec(id);
+  if (reslot)
+    return {
+      kind: 'reslot',
+      appointmentId: reslot[1]!,
+      startsAt: new Date(Number(reslot[2]) * 1_000),
+    } as const;
   return null;
 }
 
@@ -209,6 +249,12 @@ export function parseJudicialCommand(
     return { kind: 'team' } as const;
   if (/^AGENDAR( CONSULTORIA)?$/.test(value))
     return { kind: 'schedule' } as const;
+  // Vêm depois do opt-out de propósito: "CANCELAR MENSAGENS" é parar de
+  // receber, "CANCELAR" sozinho é desmarcar a reunião. A ordem das regras é
+  // o que separa as duas.
+  if (/^REMARCAR$/.test(value)) return { kind: 'reschedule' } as const;
+  if (/^CANCELAR( REUNI[AÃ]O)?$/.test(value))
+    return { kind: 'cancel' } as const;
   // Resposta ao aviso de atualização de processo aprovado pelo escritório.
   if (/^VER( ATUALIZA[CÇ][AÃ]O)?$/.test(value))
     return { kind: 'update' } as const;

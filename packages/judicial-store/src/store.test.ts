@@ -863,6 +863,77 @@ test('WhatsApp SQL: catálogo ativo agenda a consultoria na agenda do escritóri
       )
     ).rows,
   ).toHaveLength(1);
+
+  // REMARCAR oferece os horários livres e move a reunião que já existe, em
+  // vez de criar outra (entrega 029).
+  const envelhecer = () =>
+    db.query(
+      `UPDATE judicial.inbound SET created_at=now()-interval '2 minutes'
+        WHERE organization_id=$1 AND phone=$2`,
+      [org, scenario.phone],
+    );
+  await envelhecer();
+  await receive('REMARCAR');
+  const oferta = await lastDelivery(scenario.phone);
+  expect(oferta.message).toContain('Escolha o novo horário');
+  const opcoes = oferta.interactive!.options;
+  expect(opcoes.length).toBeGreaterThan(0);
+  const reuniaoId = (
+    await db.query<{ id: string }>(
+      `SELECT id FROM "Appointment" WHERE "organizationId"=$1 AND "contactId"=$2`,
+      [org, scenario.contact],
+    )
+  ).rows[0]!.id;
+  for (const opcao of opcoes)
+    expect(opcao.id.startsWith(`judicial:reslot:${reuniaoId}:`)).toBe(true);
+  // O horário atual não é reoferecido: está ocupado pela própria reunião.
+  expect(opcoes.map((o) => o.id.split(':').at(-1))).not.toContain(
+    String(Math.floor(new Date(appointment[0]!.startsAt).getTime() / 1000)),
+  );
+
+  await envelhecer();
+  await receive('', opcoes[0]!.id);
+  expect((await lastDelivery(scenario.phone)).message).toContain(
+    'Agendamento confirmado',
+  );
+  const depoisDeRemarcar = (
+    await db.query<{ total: number; startsAt: Date }>(
+      `SELECT count(*)::int AS total, min("startsAt") AS "startsAt" FROM "Appointment"
+        WHERE "organizationId"=$1 AND "contactId"=$2 AND status='SCHEDULED'`,
+      [org, scenario.contact],
+    )
+  ).rows[0]!;
+  // Uma reunião, movida — não duas.
+  expect(depoisDeRemarcar.total).toBe(1);
+  expect(Math.floor(new Date(depoisDeRemarcar.startsAt).getTime() / 1000)).toBe(
+    Number(opcoes[0]!.id.split(':').at(-1)),
+  );
+
+  // CANCELAR desmarca e libera o horário; CANCELAR MENSAGENS continua sendo
+  // opt-out, e é a ordem das regras no parser que separa as duas.
+  await envelhecer();
+  await receive('CANCELAR');
+  expect((await lastDelivery(scenario.phone)).message).toContain(
+    'foi cancelada',
+  );
+  const encerradas = (
+    await db.query<{ status: string; motivo: string | null }>(
+      `SELECT status,"cancellationReason" AS motivo FROM "Appointment"
+        WHERE "organizationId"=$1 AND "contactId"=$2`,
+      [org, scenario.contact],
+    )
+  ).rows;
+  expect(encerradas).toHaveLength(1);
+  expect(encerradas[0]!.status).toBe('CANCELED');
+  expect(encerradas[0]!.motivo).toContain('cliente');
+
+  // Sem reunião viva, os dois comandos dizem isso em vez de falhar calados.
+  await envelhecer();
+  await receive('CANCELAR');
+  expect((await lastDelivery(scenario.phone)).message).toContain(
+    'não tem reunião marcada',
+  );
+
   await db.query(
     "UPDATE judicial.deliveries SET status='CANCELED' WHERE organization_id=$1 AND phone=$2 AND status='PENDING'",
     [org, scenario.phone],
