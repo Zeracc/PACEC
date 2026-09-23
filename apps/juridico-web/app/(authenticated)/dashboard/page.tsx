@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { useCurrentUser } from '../../../src/components/app-shell';
 import { Icon } from '../../../src/components/icons';
 import { api } from '../../../src/lib/api';
+import { enviosChartItems } from '../../../src/lib/delivery-chart';
 import { getLeadStatus } from '../../../src/lib/display-labels';
 
 type Summary = {
@@ -52,17 +53,6 @@ type OperationalMetrics = {
   collectedAt: string;
 };
 
-type SituacaoDeEnvio =
-  | 'PENDING'
-  | 'SENDING'
-  | 'ACCEPTED'
-  | 'DELIVERED'
-  | 'READ'
-  | 'UNKNOWN'
-  | 'FAILED'
-  | 'BLOCKED'
-  | 'CANCELED';
-
 const statusChartColors = [
   '#5b8def',
   '#8b6fd6',
@@ -70,24 +60,6 @@ const statusChartColors = [
   '#32a675',
   '#df6262',
   '#4caaa8',
-];
-
-// Situações de judicial.deliveries, a fila do worker do Jurídico. READ e
-// DELIVERED entram em "Entregues": para a equipe, o que importa é ter chegado.
-const enviosChartItems: Array<{
-  situacoes: SituacaoDeEnvio[];
-  label: string;
-  tone: string;
-}> = [
-  { situacoes: ['PENDING'], label: 'Na fila', tone: 'neutral' },
-  { situacoes: ['SENDING'], label: 'Enviando', tone: 'info' },
-  {
-    situacoes: ['ACCEPTED', 'DELIVERED', 'READ'],
-    label: 'Entregues',
-    tone: 'success',
-  },
-  { situacoes: ['UNKNOWN'], label: 'Incertos', tone: 'warning' },
-  { situacoes: ['FAILED', 'BLOCKED'], label: 'Falha', tone: 'danger' },
 ];
 
 function PipelineStageChart({ stages }: { stages: Funnel['stages'] }) {

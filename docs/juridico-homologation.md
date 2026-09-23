@@ -81,7 +81,7 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 | --: | ------------------------------------------------- | ------------------------------------------------------------------------------------ | -------- |
 |  15 | Atendente responde pelo painel                    | Cliente recebe; a mensagem sai de "Na fila" para "Enviada" na tela (entrega 019)     | OK 23/09 |
 |  16 | Envio falha                                       | Painel mostra a falha com o código; "tentar de novo" devolve à fila                  | OK 23/09 |
-|  17 | Envio incerto                                     | Não é repetido sozinho; o reenvio exige confirmação e fica na auditoria              | Pendente |
+|  17 | Envio incerto                                     | Não é repetido sozinho; o reenvio exige confirmação e fica na auditoria              | OK 23/09 |
 |  18 | Fora da janela de 24 horas, sem template aprovado | Envio fica bloqueado e aparece no painel; nada sai escondido                         | Pendente |
 |  19 | Cliente manda `SAIR`                              | Pendências canceladas, consentimento revogado; mensagem comum depois **não** reativa | Pendente |
 
@@ -98,8 +98,8 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 
 |   # | Cenário                                          | Resultado esperado                                                                               | Status   |
 | --: | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ | -------- |
-|  24 | Painel reflete o que aconteceu                   | Processos sem consulta, envios por situação e recebidas em 24h batem com o cenário (entrega 020) | Pendente |
-|  25 | Segundo escritório de teste                      | Não enxerga nenhum dado do primeiro em nenhuma tela                                              | Pendente |
+|  24 | Painel reflete o que aconteceu                   | Processos sem consulta, envios por situação e recebidas em 24h batem com o cenário (entrega 020) | OK 23/09 |
+|  25 | Segundo escritório de teste                      | Não enxerga nenhum dado do primeiro em nenhuma tela                                              | OK 23/09 |
 |  26 | Encerrar um escritório pela tela **Escritórios** | Exige o nome digitado, fica na auditoria e começa a contagem da retenção                         | Pendente |
 |  27 | Reiniciar a aplicação com dados do cenário       | Nada se perde; filas retomam de onde pararam                                                     | Pendente |
 
@@ -170,6 +170,20 @@ chamado só na criação e no remarcar
 Para concluir, o silêncio faz sentido. Para cancelar, significa que o cliente
 pode aparecer para uma reunião que não existe mais. **Em aberto**: é decisão
 do responsável se o cancelamento pelo painel deve avisar, e com que texto.
+
+### Achado 7 — envio cancelado não aparecia no Painel (baixa)
+
+Cenário 24, 23/09/2026. O gráfico "envios por situação" agrupava oito das nove
+situações da fila e deixava `CANCELED` de fora. A soma das barras ficava menor
+que o total de envios, sem explicação na tela.
+
+Cancelado não é falha nem entrega: é envio que o próprio sistema impediu —
+vínculo revogado antes do envio (cenário 10) ou opt-out. Justamente o que a
+equipe precisa ver para entender por que um cliente não recebeu.
+
+**Corrigido em 23/09/2026** (entrega 027): barra própria, e um teste que exige
+que **toda** situação da fila esteja em exatamente um grupo do gráfico — era o
+que faltava para isto não voltar.
 
 ## O que já está coberto por teste automático
 
