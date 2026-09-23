@@ -50,9 +50,9 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 |   # | Cenário                                   | Resultado esperado                                                                        | Status   |
 | --: | ----------------------------------------- | ----------------------------------------------------------------------------------------- | -------- |
 |   1 | Cliente novo manda a primeira mensagem    | Contato, lead na primeira etapa e conversa criados uma vez; opt-in de atendimento gravado | OK 23/09 |
-|   2 | Cliente recebe o menu                     | Botões "Consultar processo" e "Falar com a equipe"; só serviços ativos na lista           | Pendente |
-|   3 | Cliente pede para falar com a equipe      | Conversa fica aguardando atendimento, equipe é notificada uma vez, menu não se repete     | Pendente |
-|   4 | Cliente manda a mesma mensagem duas vezes | Nada é duplicado (recebimento idempotente)                                                | Pendente |
+|   2 | Cliente recebe o menu                     | Botões "Consultar processo" e "Falar com a equipe"; só serviços ativos na lista           | OK 23/09 |
+|   3 | Cliente pede para falar com a equipe      | Conversa fica aguardando atendimento, equipe é notificada uma vez, menu não se repete     | OK 23/09 |
+|   4 | Cliente manda a mesma mensagem duas vezes | Nada é duplicado (recebimento idempotente)                                                | OK 23/09 |
 
 ### Consulta processual
 
@@ -63,7 +63,7 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 |   7 | Cliente pede a consulta de novo                   | Consulta entra na fila e o worker executa                                              | OK 23/09 |
 |   8 | Consulta conclui                                  | Resumo chega ao cliente; a primeira consulta **não** apresenta o passado como novidade | OK 23/09 |
 |   9 | Consulta falha (tribunal fora do ar, captcha)     | Mensagem diz que não foi possível consultar e **não** afirma ausência de novidades     | OK 23/09 |
-|  9a | Consulta de processo do **eproc** (captcha)       | O PaddleOCR resolve o captcha e a consulta conclui; sem ele, cai no cenário 9          | Pendente |
+|  9a | Consulta de processo do **eproc** (captcha)       | O PaddleOCR resolve o captcha e a consulta conclui; sem ele, cai no cenário 9          | OK 23/09 |
 |  10 | Vínculo revogado antes do envio                   | Nada é enviado                                                                         | OK 23/09 |
 
 ### Intimações do DJEN
