@@ -22,6 +22,7 @@ import {
   latestLeadConversationId,
   leadQueryParameter,
 } from '../../../src/lib/lead-links';
+import { podeReenviarMensagem } from '../../../src/lib/message-retry';
 import type {
   Conversation,
   PaginatedConversations,
@@ -596,7 +597,7 @@ export default function ConversationsPage() {
                               ? `: ${message.failureCode}`
                               : ''}
                           </span>
-                          {message.direction === 'OUTBOUND' && canWrite && (
+                          {podeReenviarMensagem(message) && canWrite && (
                             <button
                               className="message-retry"
                               disabled={retryingMessageId === message.id}

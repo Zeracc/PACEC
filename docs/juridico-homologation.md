@@ -136,8 +136,9 @@ Cenário 16. A tela de Conversas oferece "Tentar novamente" em qualquer
 mensagem que falhou, mas o reenvio só aceita resposta digitada por pessoa
 (`kind='PANEL_REPLY'`). Numa resposta automática o clique devolve
 `Failed message is not available for retry.` — recusa correta, em inglês cru,
-num botão que não deveria estar ali. **Em aberto**: decidir entre esconder o
-link ou permitir o reenvio da resposta automática.
+num botão que não deveria estar ali. **Corrigido em 23/09/2026**
+(entrega 025): o link só aparece em mensagem escrita por pessoa, que é a
+única que a fila reenfileira.
 
 ## O que já está coberto por teste automático
 
