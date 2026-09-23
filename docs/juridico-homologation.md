@@ -203,6 +203,36 @@ verdade**, em autoatendimento completo: `REMARCAR` oferece os horários livres
 e move a reunião, `CANCELAR` desmarca e libera o horário. O texto voltou a
 citá-los, agora cumprindo o que promete.
 
+### Achado 9 — remarcar respondia com o texto de marcar (média)
+
+Encontrado pelo responsável em 23/09/2026, ao confirmar a entrega 029 no
+WhatsApp. Mover a reunião respondia **"Agendamento confirmado: ... Data e
+horário: ..."**, palavra por palavra igual à primeira marcação. Quem remarcou
+duas vezes leu três confirmações iguais e concluiu que tinha três reuniões.
+
+O banco mostrava o contrário: uma única linha em `Appointment` (`2ac963f7`),
+`startsAt` movido de 25/09 08:00 para 25/09 17:00 e depois para 28/09 08:00,
+nenhuma linha nova e dois `WHATSAPP_APPOINTMENT_RESCHEDULED` na auditoria. A
+regra de uma reunião por conversa nunca foi violada — a mensagem é que não
+deixava ninguém saber disso.
+
+**Corrigido em 23/09/2026** (entrega 030): remarcar responde "Reunião
+remarcada" e "Novo horário". Na mesma entrega, tocar num serviço de uma lista
+antiga com reunião viva passou a parar na hora, em vez de oferecer horários
+que a marcação recusaria no fim.
+
+### Achado 10 — o limite de cinco por minuto responde com silêncio (média, sem correção)
+
+Encontrado em 23/09/2026. A automação descarta a sexta mensagem do mesmo
+telefone dentro de um minuto (`messaging.ts`, `limited`) e **não responde
+nada**. Num teste real, a escolha do novo horário caiu nesse limite: seis
+toques em 47 segundos, que é o ritmo normal de quem só aperta botões de menu.
+O cliente fica sem resposta e sem explicação.
+
+O limite existe para conter abuso, mas não distingue abuso de uso. Decisão do
+responsável pendente: elevar o limite, contar só mensagens livres (não
+seleções de menu), ou responder um aviso curto em vez de silêncio.
+
 ## O que já está coberto por teste automático
 
 Estes pontos não precisam ser provados de novo à mão; se falharem aqui, é

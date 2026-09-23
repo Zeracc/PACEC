@@ -167,11 +167,16 @@ export function formatJudicialAppointmentConfirmation(input: {
   startsAt: Date;
   timezone: string;
   meetingDetails?: string | null;
+  // Remarcar precisa dizer que remarcou: repetir "Agendamento confirmado"
+  // faz o cliente achar que criou uma segunda reunião (achado 9).
+  remarcado?: boolean;
 }) {
   const details = input.meetingDetails?.trim();
   return [
-    `Agendamento confirmado: ${input.serviceName}.`,
-    `Data e horário: ${formatJudicialSlot(input.startsAt, input.timezone)}.`,
+    input.remarcado
+      ? `Reunião remarcada: ${input.serviceName}.`
+      : `Agendamento confirmado: ${input.serviceName}.`,
+    `${input.remarcado ? 'Novo horário' : 'Data e horário'}: ${formatJudicialSlot(input.startsAt, input.timezone)}.`,
     details ? `Acesso/local: ${details}.` : null,
     'Para mudar de horário responda REMARCAR; para desmarcar, CANCELAR.',
   ]

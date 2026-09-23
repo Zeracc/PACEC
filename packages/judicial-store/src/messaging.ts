@@ -197,15 +197,30 @@ export class JudicialMessagingStore {
       }
       if (command.kind === 'service') {
         const office = await this.organization(db, input.organizationId);
-        const [service] = await this.activeServices(
+        // Mesmo motivo do achado 5: quem já tem horário pode tocar numa lista
+        // de serviços antiga, e ouvir isso aqui é melhor do que escolher um
+        // horário para ser recusado no fim.
+        const marcado = await this.agendamentoVivo(
           db,
           input.organizationId,
-          command.serviceId,
+          crm.conversationId,
         );
+        const [service] = marcado
+          ? []
+          : await this.activeServices(
+              db,
+              input.organizationId,
+              command.serviceId,
+            );
         const slots = service
           ? await this.availableSlots(db, input.organizationId, office, service)
           : [];
-        if (!service) message = schedulingUnavailable;
+        if (marcado)
+          message = this.avisoDeAgendamentoVivo(
+            marcado.startsAt,
+            office.timezone,
+          );
+        else if (!service) message = schedulingUnavailable;
         else if (!slots.length) message = noSlots;
         else {
           message = formatJudicialSlotPrompt(service.name);
@@ -783,6 +798,7 @@ export class JudicialMessagingStore {
       serviceName: service.name,
       startsAt: input.startsAt,
       timezone: office.timezone,
+      remarcado: true,
     });
   }
 

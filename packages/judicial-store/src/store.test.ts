@@ -842,11 +842,13 @@ test('WhatsApp SQL: catálogo ativo agenda a consultoria na agenda do escritóri
   // (achado 5 da homologação). O limite de cinco recebimentos por minuto já
   // foi atingido acima: sem envelhecer os recebimentos, esta mensagem seria
   // descartada e a asserção leria a entrega anterior, passando por engano.
-  await db.query(
-    `UPDATE judicial.inbound SET created_at=now()-interval '2 minutes'
-      WHERE organization_id=$1 AND phone=$2`,
-    [org, scenario.phone],
-  );
+  const envelhecer = () =>
+    db.query(
+      `UPDATE judicial.inbound SET created_at=now()-interval '2 minutes'
+        WHERE organization_id=$1 AND phone=$2`,
+      [org, scenario.phone],
+    );
+  await envelhecer();
   const entregasAntes = await countDeliveries(scenario.phone);
   expect(
     await receive('Agendar consultoria', 'judicial:schedule'),
@@ -855,6 +857,14 @@ test('WhatsApp SQL: catálogo ativo agenda a consultoria na agenda do escritóri
   const reagendar = await lastDelivery(scenario.phone);
   expect(reagendar.message).toContain('já tem um horário marcado');
   expect(reagendar.interactive).toBeNull();
+
+  // E tocar num serviço de uma lista antiga também para aqui, em vez de
+  // oferecer horários que a marcação recusaria no fim.
+  await envelhecer();
+  await receive('', `judicial:service:${serviceId}`);
+  const servicoVelho = await lastDelivery(scenario.phone);
+  expect(servicoVelho.message).toContain('já tem um horário marcado');
+  expect(servicoVelho.interactive).toBeNull();
   expect(
     (
       await db.query(
@@ -866,12 +876,6 @@ test('WhatsApp SQL: catálogo ativo agenda a consultoria na agenda do escritóri
 
   // REMARCAR oferece os horários livres e move a reunião que já existe, em
   // vez de criar outra (entrega 029).
-  const envelhecer = () =>
-    db.query(
-      `UPDATE judicial.inbound SET created_at=now()-interval '2 minutes'
-        WHERE organization_id=$1 AND phone=$2`,
-      [org, scenario.phone],
-    );
   await envelhecer();
   await receive('REMARCAR');
   const oferta = await lastDelivery(scenario.phone);
@@ -893,9 +897,12 @@ test('WhatsApp SQL: catálogo ativo agenda a consultoria na agenda do escritóri
 
   await envelhecer();
   await receive('', opcoes[0]!.id);
-  expect((await lastDelivery(scenario.phone)).message).toContain(
-    'Agendamento confirmado',
-  );
+  // O texto precisa dizer que remarcou: repetir "Agendamento confirmado" faz
+  // o cliente achar que criou uma segunda reunião (achado 9).
+  const remarcada = (await lastDelivery(scenario.phone)).message;
+  expect(remarcada).toContain('Reunião remarcada');
+  expect(remarcada).toContain('Novo horário');
+  expect(remarcada).not.toContain('Agendamento confirmado');
   const depoisDeRemarcar = (
     await db.query<{ total: number; startsAt: Date }>(
       `SELECT count(*)::int AS total, min("startsAt") AS "startsAt" FROM "Appointment"
