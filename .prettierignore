@@ -3,4 +3,5 @@ node_modules
 dist
 .turbo
 apps/web/next-env.d.ts
+apps/juridico-web/next-env.d.ts
 packages/database/generated

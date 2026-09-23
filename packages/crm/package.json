@@ -13,10 +13,11 @@
     "test": "bun test src/*.test.ts"
   },
   "dependencies": {
-    "@pacec/auth": "workspace:*",
+    "@pacec/juridico-auth": "workspace:*",
     "@pacec/config": "workspace:*",
     "@pacec/contracts": "workspace:*",
-    "@pacec/database": "workspace:*",
+    "@pacec/judicial-store": "workspace:*",
+    "@pacec/juridico-database": "workspace:*",
     "@pacec/logger": "workspace:*",
     "@pacec/scheduling": "workspace:*"
   },

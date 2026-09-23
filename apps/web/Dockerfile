@@ -20,6 +20,8 @@ COPY packages/auth/package.json packages/auth/package.json
 COPY packages/judicial/package.json packages/judicial/package.json
 COPY packages/judicial-store/package.json packages/judicial-store/package.json
 COPY packages/judicial-whatsapp/package.json packages/judicial-whatsapp/package.json
+COPY packages/juridico-auth/package.json packages/juridico-auth/package.json
+COPY packages/juridico-database/package.json packages/juridico-database/package.json
 COPY packages/tjmg-collector/package.json packages/tjmg-collector/package.json
 RUN bun install --frozen-lockfile --ignore-scripts
 

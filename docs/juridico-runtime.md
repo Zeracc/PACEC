@@ -127,6 +127,12 @@ bun run dev:juridico
 migrar. Faça backup antes de migrar um banco com dados. Nunca use
 `bun run db:deploy` para o Jurídico: esse comando migra o banco contábil.
 
+O `juridico:db:deploy` aplica as migrations de `packages/juridico-database`, o
+schema próprio do Jurídico (28 tabelas, entrega 017). Um banco criado antes
+disso, pelo schema único, é recusado: faça o backup verificado e rode
+`bun run juridico:db:migrar-separacao` (simula, mostra as tabelas do Contábil
+que saem e quantas linhas têm) e depois `bun run juridico:db:migrar-separacao -- --executar`.
+
 O bootstrap cria um escritório e um administrador; use uma única vez.
 Não use o seed contábil para configurar este produto.
 Acesse http://localhost:3102. O Swagger está em http://localhost:3101/docs.
@@ -182,11 +188,95 @@ worker, imediatamente antes de enviar. Cada reenvio fica em
 conversa do painel mostra uma mensagem só por entrega, atualizada com o
 resultado da última tentativa.
 
-Documentos ficam como texto no snapshot JSONB nesta fase. Ainda não há ciclo de
-retenção nem armazenamento documental externo jurídico; definir ambos antes
-da produção. A API de leitura atual é exclusiva para equipe autenticada.
-O envio ao cliente revalida a concessão imediatamente antes da tentativa e
-mantém estado de entrega separado do estado de coleta.
+Documentos ficam como texto no snapshot JSONB nesta fase. Não há armazenamento
+documental externo jurídico; definir antes da produção. A API de leitura atual
+é exclusiva para equipe autenticada. O envio ao cliente revalida a concessão
+imediatamente antes da tentativa e mantém estado de entrega separado do estado
+de coleta.
+
+## Retenção de dados
+
+Definida pelo responsável em 18/09/2026. Os prazos contam a partir do
+cancelamento da conta do escritório, exceto o log de acesso, que conta do
+próprio registro.
+
+| Categoria                                     | Exemplos                          | Prazo                                           |
+| --------------------------------------------- | --------------------------------- | ----------------------------------------------- |
+| Cadastro principal                            | OAB, CPF, telefone, nome          | 5 anos após o cancelamento                      |
+| Log de acesso                                 | IP, data e hora de login          | 6 meses                                         |
+| Dados de processos dos clientes do escritório | arquivos e snapshots de terceiros | imediato, no máximo 30 dias após o cancelamento |
+
+O prazo mais curto é o dos dados de terceiros: são processos dos clientes do
+escritório, não do escritório, e o PACEC é apenas custodiante. O cadastro
+principal fica mais tempo porque sustenta auditoria e obrigações do contrato.
+
+O prazo conta a partir de `Organization.canceledAt` (migration
+`20260921170408_organization_canceled_at`). Escritório ativo tem a coluna nula e
+nunca entra no expurgo.
+
+### Encerrar um contrato
+
+Tela **Escritórios** no painel, visível apenas para os ids de
+`JURIDICO_SYSTEM_ADMIN_USER_IDS` — o escritório não encerra a si mesmo, porque
+isso agendaria a exclusão dos dados dos clientes dele. Encerrar exige digitar o
+nome do escritório exatamente como aparece, aceita um motivo opcional e grava
+`OFFICE_CANCELED` na auditoria do escritório encerrado, com o autor de fora.
+**Reativar** zera a contagem, mas não devolve o que o expurgo já removeu.
+
+É a única tela que cruza a fronteira entre escritórios, e de propósito: ela
+administra a contratação, não o conteúdo. As rotas `/judicial-offices` devolvem
+nome, slug, datas e contagem de usuários, e nunca processo, lead, conversa,
+contato ou mensagem de outro escritório — coberto por
+`apps/juridico-api/src/judicial-offices.test.ts`.
+
+### Expurgo
+
+```powershell
+bun run juridico:retencao              # simulação: conta e não altera nada
+bun run juridico:retencao --executar   # aplica, depois de backup verificado
+```
+
+Simula por padrão. Sem `--executar` o script só imprime o que sairia, por
+escritório e por categoria.
+
+O que cada prazo faz:
+
+- **Log de acesso**: apaga o `ipAddress` de `AuditLog` com mais de 6 meses e
+  **preserva a linha**. O IP é o dado pessoal; ação, autor e data continuam,
+  porque a trilha de auditoria não é descartável (decisão do responsável,
+  18/09/2026).
+- **Processos de terceiros (30 dias)**: remove o conteúdo do schema `judicial`
+  do escritório — consultas, snapshots, vínculos, intimações, entregas e
+  recebimentos. `judicial.audit` e `judicial.lawyer_oabs` **não** saem nesta
+  fase, e o expurgo fica registrado na própria trilha como
+  `RETENTION_PURGED_CASE_DATA`.
+- **Cadastro principal (5 anos)**: remove a organização inteira, e o
+  `ON DELETE CASCADE` leva usuários, contatos, OABs e a auditoria.
+
+Os dumps em `backups/` guardam os mesmos dados: expurgue os vencidos também,
+senão um backup antigo mantém vivo o que saiu do banco. O backup agendado com
+`-KeepDays` cuida disso.
+
+## Backup do banco jurídico
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\backup-juridico-postgres.ps1
+```
+
+Faz o dump de `pacec_juridico` (schemas `public` e `judicial`) e **prova que ele
+restaura**: recria o banco descartável `pacec_juridico_restore_test` no mesmo
+container, restaura o dump ali e compara a contagem exata de linhas de cada
+tabela com a origem. Diferença em qualquer tabela derruba o comando, imprime
+quais divergiram e apaga o dump — um arquivo que não restaura não fica na pasta
+parecendo backup. O banco descartável é removido sempre, inclusive quando
+falha, e a origem nunca é escrita.
+
+Rode antes de qualquer migration no banco jurídico (guardrails 9). O dump sai
+em `backups/` (fora do versionamento), com o SHA256 no final. Ele contém dados
+pessoais em claro: copie para local criptografado fora deste computador.
+
+`-SkipRestoreTest` pula a verificação. Só para dump rápido em banco sem dado
+real; nunca para o backup que antecede uma migration.
 
 ## Verificações
 
@@ -194,7 +284,7 @@ mantém estado de entrega separado do estado de coleta.
 bun run --filter @pacec/judicial test
 bun run --filter @pacec/juridico-worker test
 bun run --filter @pacec/judicial-store test
-bun run --filter @pacec/auth test
+bun run --filter @pacec/juridico-auth test
 bun run --filter @pacec/djen-collector test
 bun run check
 ```

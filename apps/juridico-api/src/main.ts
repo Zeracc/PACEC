@@ -2,11 +2,11 @@ import 'reflect-metadata';
 
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { disconnectPrisma } from '@pacec/database';
 import {
   configureJudicialDatabase,
   JudicialStore,
 } from '@pacec/judicial-store';
+import { disconnectPrisma } from '@pacec/juridico-database';
 import cookieParser from 'cookie-parser';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
@@ -74,7 +74,13 @@ const spec = SwaggerModule.createDocument(
     .build(),
 );
 SwaggerModule.setup('docs', app, spec);
-await app.listen(Number(process.env.JURIDICO_API_PORT ?? 3101), '127.0.0.1');
+// Em container, escutar só em 127.0.0.1 torna a API inalcançável de fora dele.
+// O padrão continua o loopback: quem publica assume explicitamente a exposição,
+// e ela nunca acontece por esquecimento.
+const host = process.env.JURIDICO_API_HOST?.trim() || '127.0.0.1';
+if (!/^[0-9a-zA-Z.:_-]+$/.test(host))
+  throw new Error('JURIDICO_API_HOST inválido.');
+await app.listen(Number(process.env.JURIDICO_API_PORT ?? 3101), host);
 async function shutdown() {
   await app.get(JudicialStore).close();
   await app.close();

@@ -1,0 +1,166 @@
+# PACEC Jurídico — pilha própria e completa.
+#
+# Não é overlay do docker-compose.yml do Contábil, e não deve ser combinado com
+# ele: os dois produtos têm banco, domínio, instância WhatsApp e segredos
+# próprios (guardrails 3.1). Use sempre com o nome de projeto `pacec-juridico`:
+#
+#   docker compose --env-file .env.juridico -p pacec-juridico \
+#     -f docker-compose.juridico.yml up -d
+#
+# O ambiente vem do .env.juridico e só dele — por isso o `--env-file`, que
+# também manda de onde vêm os ${...} deste arquivo. Sem ele, o Compose
+# interpola a partir do .env da raiz, que é do Contábil (guardrails 3.1).
+# Nenhuma porta é publicada em interface pública: tudo fica em 127.0.0.1 e
+# quem expõe é o Cloudflare Tunnel.
+name: pacec-juridico
+
+services:
+  juridico-db:
+    image: postgres:17-alpine
+    container_name: pacec-juridico-compose-db
+    environment:
+      POSTGRES_DB: pacec_juridico
+      POSTGRES_USER: juridico
+      POSTGRES_PASSWORD: ${JURIDICO_POSTGRES_PASSWORD:?Defina JURIDICO_POSTGRES_PASSWORD}
+    ports:
+      # Só loopback, e porta diferente da 5544 do container local avulso e da
+      # 5545 do banco demo (entrega 013), para os três coexistirem sem disputa.
+      - '127.0.0.1:${JURIDICO_POSTGRES_PORT:-5546}:5432'
+    volumes:
+      - juridico_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U juridico -d pacec_juridico']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  juridico-api:
+    build:
+      context: .
+      dockerfile: apps/juridico-api/Dockerfile
+    container_name: pacec-juridico-api
+    env_file:
+      - .env.juridico
+    environment:
+      # A guarda de produção de apps/juridico-api/src/main.ts continua ativa
+      # até a homologação terminar. Este valor é explícito para que um
+      # NODE_ENV=production esquecido no .env.juridico não passe por engano.
+      # "staging" é o mesmo valor do piloto contábil e um dos três aceitos
+      # pelo schema de ambiente (development, staging, production).
+      NODE_ENV: staging
+      JURIDICO_API_HOST: 0.0.0.0
+      JURIDICO_API_PORT: '3101'
+      JURIDICO_DATABASE_URL: postgresql://juridico:${JURIDICO_POSTGRES_PASSWORD}@juridico-db:5432/pacec_juridico?schema=public
+      DATABASE_URL: postgresql://juridico:${JURIDICO_POSTGRES_PASSWORD}@juridico-db:5432/pacec_juridico?schema=public
+      # O painel é servido pelo nginx na mesma origem, então a origem aceita
+      # pela API é o hostname público do painel.
+      JURIDICO_WEB_ORIGIN: ${JURIDICO_PUBLIC_URL:?Defina JURIDICO_PUBLIC_URL}
+      COOKIE_SECURE: 'true'
+    depends_on:
+      juridico-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  juridico-web:
+    build:
+      context: .
+      dockerfile: apps/juridico-web/Dockerfile
+      args:
+        # Embutido no build: é o navegador do usuário que chama a API, então
+        # precisa ser a URL pública. Mudou a URL, reconstrói a imagem.
+        NEXT_PUBLIC_JURIDICO_API_URL: ${JURIDICO_PUBLIC_URL:?Defina JURIDICO_PUBLIC_URL}/api
+    container_name: pacec-juridico-web
+    environment:
+      PORT: '3102'
+    depends_on:
+      - juridico-api
+    restart: unless-stopped
+
+  juridico-worker:
+    build:
+      context: .
+      dockerfile: apps/juridico-worker/Dockerfile
+    container_name: pacec-juridico-worker
+    env_file:
+      - .env.juridico
+    environment:
+      NODE_ENV: staging
+      JURIDICO_DATABASE_URL: postgresql://juridico:${JURIDICO_POSTGRES_PASSWORD}@juridico-db:5432/pacec_juridico?schema=public
+      DATABASE_URL: postgresql://juridico:${JURIDICO_POSTGRES_PASSWORD}@juridico-db:5432/pacec_juridico?schema=public
+      # O .env.juridico aponta para http://localhost:8088, que é o container
+      # de OCR do Contábil publicado no host — correto no desenvolvimento
+      # (turbo dev na máquina), errado aqui: dentro do container "localhost" é
+      # o próprio worker. Sem esta linha o captcha do eproc falha na pilha.
+      PADDLEOCR_API_URL: http://juridico-ocr:8088
+    depends_on:
+      juridico-db:
+        condition: service_healthy
+      # Só "started", não "healthy": o PaddleOCR baixa modelos na primeira
+      # execução e pode demorar. Consulta do PJe e varredura do DJEN não usam
+      # OCR, e prender o worker inteiro à saúde dele pararia as duas. Sem OCR
+      # no ar, só o eproc falha, com erro explícito (packages/pacec-eproc-collector/src/ocr.ts).
+      juridico-ocr:
+        condition: service_started
+    restart: unless-stopped
+
+  juridico-ocr:
+    build:
+      context: .
+      dockerfile: apps/ocr/Dockerfile
+    container_name: pacec-juridico-ocr
+    # Instância própria, diferente do desenvolvimento local, onde o Jurídico
+    # reaproveita o container do Contábil (docs/operations-runbook.md). Nesta
+    # pilha o Contábil não existe: ela precisa ser completa sozinha. O OCR não
+    # guarda dado de cliente, então não fere a separação da seção 3.1.
+    environment:
+      # Só o que o apps/ocr/app/main.py lê. Nada de env_file aqui: o
+      # .env.juridico tem segredo de banco, JWT e WhatsApp, que não têm o que
+      # fazer dentro de um container de OCR.
+      PADDLEOCR_API_TOKEN: ${PADDLEOCR_API_TOKEN:?Defina PADDLEOCR_API_TOKEN no .env.juridico}
+      PADDLEOCR_LANGUAGE: ${PADDLEOCR_LANGUAGE:-pt}
+      PADDLEOCR_DEVICE: ${PADDLEOCR_DEVICE:-cpu}
+      OCR_MAX_SIZE_BYTES: ${OCR_MAX_SIZE_BYTES:-10485760}
+    # Nenhuma porta publicada: quem fala com ele é o worker, pela rede interna
+    # do projeto. No host, a 8088 continua sendo do container do Contábil.
+    healthcheck:
+      # Mesmo teste da imagem (apps/ocr/Dockerfile), com carência: na primeira
+      # subida o PaddleOCR baixa centenas de MB de modelos e o /health só
+      # responde no fim. Sem `start_period` o container é marcado unhealthy
+      # durante o download, que é trabalho normal, não falha.
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health')",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 600s
+    volumes:
+      - juridico_ocr_models:/home/ocr/.paddlex
+    restart: unless-stopped
+
+  juridico-nginx:
+    image: nginx:1.27-alpine
+    container_name: pacec-juridico-nginx
+    volumes:
+      - ./deploy/nginx.juridico.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      # 8090 = painel e API; 8091 = somente webhook. Nunca aponte o hostname
+      # público de webhook para a 8090: desligar o Access nele publicaria a
+      # tela de login junto.
+      - '127.0.0.1:${JURIDICO_PANEL_PORT:-8090}:8090'
+      - '127.0.0.1:${JURIDICO_HOOKS_PORT:-8091}:8091'
+    depends_on:
+      - juridico-api
+      - juridico-web
+    restart: unless-stopped
+
+volumes:
+  juridico_postgres_data:
+  # Modelos do PaddleOCR, baixados na primeira execução. Sem o volume, cada
+  # recriação do container baixa tudo de novo.
+  juridico_ocr_models:

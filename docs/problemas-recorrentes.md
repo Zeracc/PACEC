@@ -222,3 +222,150 @@ resolva no escuro.
 `git merge --no-ff` e `git push`, que preserva os hashes. Se o merge for feito
 pelo GitHub, use **"Create a merge commit"**; nunca "Squash and merge" enquanto
 houver branches locais saídas daquela.
+
+---
+
+## 11. Decorador do Nest quebra conforme o diretório de onde se roda
+
+**Sintoma:** importar `@pacec/auth` (ou subir a API) morre com
+`TypeError: undefined is not an object (evaluating
+'Object.getOwnPropertyNames(target.prototype)')`, apontando para
+`@nestjs/swagger/dist/decorators/helpers.js` e para
+`packages/auth/src/auth.controller.ts`. O mesmo código funciona quando rodado
+de outro diretório.
+
+**Causa:** o Bun escolhe o `tsconfig.json` pelo diretório de trabalho. Os apps e
+pacotes NestJS declaram `experimentalDecorators` nos próprios tsconfig, mas o
+da **raiz** não declarava. Rodando da raiz — `bun test packages/...`, um script
+avulso, ou `CMD ["bun", "apps/juridico-api/src/main.ts"]` num container —, o
+Bun usava o tsconfig da raiz, compilava os decoradores no padrão TC39 e o
+`@nestjs/swagger` recebia `undefined` no lugar da classe. Rodando de dentro do
+app, pegava o tsconfig certo e funcionava.
+
+Isso derrubou a API dentro do container em 18/09/2026, com o mesmo erro que
+antes parecia "bug do Bun em teste".
+
+**Correção aplicada:** `experimentalDecorators` e `emitDecoratorMetadata`
+passaram a constar também no `tsconfig.json` da raiz, para o comportamento não
+depender mais de onde o comando é executado.
+
+**Como confirmar que voltou:** de dentro de um pacote que dependa de
+`@pacec/auth`, `bun -e "await import('@pacec/auth')"`. Se falhar, confira se o
+tsconfig mais próximo do diretório atual tem as duas flags.
+
+---
+
+## 12. `expect(...).rejects.toThrow()` pendura o `bun:test`
+
+**Sintoma:** um teste fica pendurado até o timeout, sem imprimir nada. Parece
+deadlock de banco ou pool de conexões esgotado.
+
+**Causa:** o matcher `.rejects.toThrow()` do `bun:test` não conclui com as
+exceções do Nest (`NotFoundException` e similares) em alguns arquivos. O código
+sob teste está correto: chamado fora do runner, o mesmo método rejeita
+normalmente com a mensagem esperada.
+
+**Como confirmar:** antes de culpar o banco, rode
+`docker exec <container> psql ... -c "SELECT pid,state,wait_event_type,query
+FROM pg_stat_activity"`. Se não houver sessão bloqueada, o problema é o
+matcher. Depois chame o método num script avulso (`bun arquivo.ts`) e veja se
+ele rejeita.
+
+**Como resolver:** use verificação explícita em vez do matcher — `try/await`,
+`catch` conferindo a mensagem, e um `throw` se a chamada tiver sido concluída.
+Ver `expectRejection` em `packages/crm/src/isolation.integration.test.ts`. A
+mensagem de falha também fica melhor do que a do matcher.
+
+---
+
+## 13. `format:check` acusa dezenas de arquivos sem ninguém ter mexido
+
+**Sintoma:** `bun run format:check` reprova 80+ arquivos, e o diff do Prettier
+mostra o arquivo inteiro como alterado.
+
+**Causa:** fim de linha. O repositório está com `core.autocrlf=true` e **não
+tem `.gitattributes`**, então os arquivos ficam em CRLF no disco e o Prettier
+espera LF. Não é código torto.
+
+**Como confirmar:** `file <arquivo>` mostra `with CRLF line terminators`, e
+`git config core.autocrlf` devolve `true`.
+
+**O que não fazer:** rodar `bun run format` para "corrigir" — reescreve todos
+os arquivos e polui o commit sem resolver a causa. O `bun run check` (que é o
+que o `pre-push` executa) não inclui `format:check`, então isso não bloqueia
+entrega.
+
+**Resolvido em 21/09/2026**, com autorização do responsável: `.gitattributes`
+com `* text=auto eol=lf` fixa LF em qualquer máquina, o que também evita
+scripts quebrados no Linux da implantação (`/bin/sh^M: not found`). O conteúdo
+versionado já era LF, então nada mudou no histórico.
+
+Se aparecer de novo num clone antigo, converta só o fim de linha dos arquivos
+da pasta, preservando o que não foi commitado. Não use `git checkout` nem
+`bun run format`. Logo depois o `git status` lista como modificados arquivos
+cujo `git diff` sai vazio: é o cache do índice, não uma alteração. Confira com
+`git diff --quiet HEAD -- <arquivo>` e dê `git add` só nesses.
+
+O `apps/juridico-web/next-env.d.ts` entrou no `.prettierignore`, como o do
+`apps/web`: o Next.js o reescreve com aspas duplas a cada build.
+
+## 14. Resposta digitada no painel do Jurídico fica "na fila" e não chega
+
+**Sintoma:** a pessoa responde o cliente pela tela de Conversas, a mensagem
+aparece no painel como enviada/na fila e o cliente não recebe nada. As
+respostas automáticas (menu, consulta de processo, avisos) chegam normalmente.
+
+**Causa:** `POST /conversations/:id/messages` (`@pacec/crm`) grava a mensagem
+como `QUEUED` e põe um `WHATSAPP_SEND` na `OutboxMessage`, a fila do worker do
+**Contábil**. O worker do Jurídico não consome essa fila (guardrails 3.3), e
+nada mais no Jurídico transforma a mensagem em envio. Não é configuração nem
+túnel: acontece mesmo com tudo certo. Detalhes e evidências na entrega 018.
+
+**Como confirmar:**
+`SELECT status, count(*) FROM "Message" WHERE direction='OUTBOUND' AND "createdByUserId" IS NOT NULL GROUP BY 1;`
+com mensagens `QUEUED` que não mudam, e
+`SELECT count(*) FROM "OutboxMessage" WHERE type='WHATSAPP_SEND';` crescendo.
+
+**O que não fazer:** ligar o worker do Contábil ao banco do Jurídico para
+"consumir a fila" — é exatamente o incidente do commit `23133f6` (guardrails
+3.1).
+
+**Resolvido em 22/09/2026** (entrega 019): a resposta do painel entra na
+mesma fila das respostas automáticas, como entrega `PANEL_REPLY`, e o worker
+do Jurídico a envia. Se o sintoma voltar, confira se há entrega para a
+mensagem: `SELECT kind, status, failure_code FROM judicial.deliveries WHERE crm_message_id = '<id da mensagem>';`.
+Sem linha, a gravação da entrega não aconteceu; com linha `PENDING` parada, o
+worker não está rodando ou a conexão do escritório está inválida (procure
+`JUDICIAL_DELIVERY_INSTANCE_FAILED` no log).
+
+---
+
+## 15. Consulta do eproc falha no captcha ("OCR indisponível")
+
+**Sintoma:** processo com `tribunal='TJMG_1G_EPROC'` (ou `TJMG_AUTO`
+despachado para o eproc) falha sempre, com erro de conexão ao PaddleOCR no log
+do worker. Consultas do PJe e a varredura do DJEN continuam funcionando.
+
+**Causa:** ninguém consome o `PADDLEOCR_API_URL`. Em desenvolvimento, quase
+sempre é o container de OCR parado — ele é do `docker-compose.yml` da raiz,
+está sob o perfil `ocr` e **não sobe** com `bun run db:up` nem com
+`dev:juridico`, do mesmo jeito que o banco jurídico (item 2).
+
+**Como confirmar:**
+
+```bash
+docker inspect pacec-ocr-1 --format "rodando={{.State.Running}}"
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8088/health   # 200
+```
+
+**Como resolver:** `docker start pacec-ocr-1`, ou
+`docker compose --profile ocr up -d ocr` se o container não existir. O
+`/health` responde `200` sem token; a rota `/v1/ocr` exige o
+`PADDLEOCR_API_TOKEN`, que no desenvolvimento precisa ser **idêntico** ao do
+`.env` da raiz, porque é o mesmo container atendendo os dois produtos.
+
+**Na pilha em container é outro serviço.** Lá existe o `pacec-juridico-ocr`
+próprio, sem porta publicada, e o Compose aponta o worker para
+`http://juridico-ocr:8088`. Se o sintoma aparecer nela, olhe esse container, e
+lembre que na primeira subida ele passa minutos baixando modelos antes de
+responder (entrega 023).

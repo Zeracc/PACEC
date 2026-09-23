@@ -15,18 +15,18 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import type { AuthenticatedUser } from '@pacec/auth';
-import { CurrentUser } from '@pacec/auth';
-import {
-  createRepositories,
-  getPrismaClient,
-  withTransaction,
-} from '@pacec/database';
 import {
   JUDICIAL_SERVICE_DESCRIPTION_LIMIT,
   JUDICIAL_SERVICE_NAME_LIMIT,
 } from '@pacec/judicial';
 import { JudicialMessagingStore, JudicialStore } from '@pacec/judicial-store';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
+import { CurrentUser } from '@pacec/juridico-auth';
+import {
+  createRepositories,
+  getPrismaClient,
+  withTransaction,
+} from '@pacec/juridico-database';
 import { BusinessCalendar } from '@pacec/scheduling';
 import { z } from 'zod';
 

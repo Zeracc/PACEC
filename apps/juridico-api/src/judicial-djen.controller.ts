@@ -19,7 +19,6 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import { type AuthenticatedUser, CurrentUser } from '@pacec/auth';
 import {
   descobrirIdentidades,
   DjenClient,
@@ -28,6 +27,7 @@ import {
   UFS_SECCIONAIS,
 } from '@pacec/djen-collector';
 import { JudicialDjenStore } from '@pacec/judicial-store/djen';
+import { type AuthenticatedUser, CurrentUser } from '@pacec/juridico-auth';
 import { z } from 'zod';
 
 // Intimações e editais do DJEN (comunica.pje.jus.br) por advogado. Ver

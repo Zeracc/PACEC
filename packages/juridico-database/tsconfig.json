@@ -1,0 +1,5 @@
+{
+  "extends": "../typescript-config/library.json",
+  "compilerOptions": { "rootDir": ".", "outDir": "dist" },
+  "include": ["src/**/*.ts", "generated/**/*.ts"]
+}

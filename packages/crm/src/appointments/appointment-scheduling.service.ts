@@ -1,6 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { CalendarProvider } from '@pacec/contracts';
-import type { Repositories } from '@pacec/database';
+import type { Repositories } from '@pacec/juridico-database';
 import { LocalCalendarProvider } from '@pacec/scheduling';
 
 type SchedulableService = {

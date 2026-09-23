@@ -4,13 +4,17 @@ import {
   CASE_UPDATE_MORE_PENDING,
   CASE_UPDATE_NONE_PENDING,
   formatJudicialAppointmentConfirmation,
+  formatJudicialCancellation,
   formatJudicialMenu,
+  formatJudicialReschedulePrompt,
   formatJudicialServicePrompt,
   formatJudicialSlot,
   formatJudicialSlotPrompt,
   formatJudicialSummary,
+  JUDICIAL_SEM_REUNIAO,
   type JudicialInteractive,
   judicialMenu,
+  judicialRescheduleMenu,
   type JudicialSchedulableService,
   judicialServiceMenu,
   judicialSlotMenu,
@@ -117,6 +121,21 @@ export class JudicialMessagingStore {
           'UPDATE "Contact" SET "optedOutAt"=now(),"updatedAt"=now() WHERE "organizationId"=$1 AND phone=ANY($2::text[])',
           [input.organizationId, phones],
         );
+        // A revogação entra no histórico do consentimento, que é imutável e
+        // vai na exportação do contato (docs/uazapi.md).
+        for (const registro of contacts.rows)
+          await db.query(
+            `INSERT INTO "WhatsAppConsent"(id,"organizationId","contactId",action,source,
+               categories,evidence,"occurredAt","createdAt")
+             VALUES($1,$2,$3,'REVOKED','WHATSAPP_OPT_OUT',
+               ARRAY['SERVICE']::"WhatsAppConsentCategory"[],$4,now(),now())`,
+            [
+              randomUUID(),
+              input.organizationId,
+              registro.id,
+              `provider-message:${input.externalId}`,
+            ],
+          );
         // O aviso de atualização vai para o telefone do vínculo, que pode ser
         // a outra forma do mesmo número.
         await db.query(
@@ -154,8 +173,23 @@ export class JudicialMessagingStore {
         });
       }
       if (command.kind === 'schedule') {
-        const services = await this.activeServices(db, input.organizationId);
-        if (!services.length) message = schedulingUnavailable;
+        // Quem já tem horário ouve isso agora, e não depois de percorrer a
+        // lista de serviços e os horários para receber a mesma resposta no
+        // fim (achado 5 da homologação).
+        const marcado = await this.agendamentoVivo(
+          db,
+          input.organizationId,
+          crm.conversationId,
+        );
+        const services = marcado
+          ? []
+          : await this.activeServices(db, input.organizationId);
+        if (marcado)
+          message = this.avisoDeAgendamentoVivo(
+            marcado.startsAt,
+            (await this.organization(db, input.organizationId)).timezone,
+          );
+        else if (!services.length) message = schedulingUnavailable;
         else {
           message = formatJudicialServicePrompt();
           interactive = judicialServiceMenu(services);
@@ -163,15 +197,30 @@ export class JudicialMessagingStore {
       }
       if (command.kind === 'service') {
         const office = await this.organization(db, input.organizationId);
-        const [service] = await this.activeServices(
+        // Mesmo motivo do achado 5: quem já tem horário pode tocar numa lista
+        // de serviços antiga, e ouvir isso aqui é melhor do que escolher um
+        // horário para ser recusado no fim.
+        const marcado = await this.agendamentoVivo(
           db,
           input.organizationId,
-          command.serviceId,
+          crm.conversationId,
         );
+        const [service] = marcado
+          ? []
+          : await this.activeServices(
+              db,
+              input.organizationId,
+              command.serviceId,
+            );
         const slots = service
           ? await this.availableSlots(db, input.organizationId, office, service)
           : [];
-        if (!service) message = schedulingUnavailable;
+        if (marcado)
+          message = this.avisoDeAgendamentoVivo(
+            marcado.startsAt,
+            office.timezone,
+          );
+        else if (!service) message = schedulingUnavailable;
         else if (!slots.length) message = noSlots;
         else {
           message = formatJudicialSlotPrompt(service.name);
@@ -186,6 +235,59 @@ export class JudicialMessagingStore {
           leadId: crm.leadId,
           conversationId: crm.conversationId,
         });
+      }
+      if (command.kind === 'reschedule') {
+        const office = await this.organization(db, input.organizationId);
+        const marcado = await this.agendamentoVivo(
+          db,
+          input.organizationId,
+          crm.conversationId,
+        );
+        const [service] = marcado?.serviceId
+          ? await this.activeServices(
+              db,
+              input.organizationId,
+              marcado.serviceId,
+            )
+          : [];
+        // O horário atual não aparece na lista porque `availableSlots` já
+        // desconta as reuniões marcadas, inclusive a dele.
+        const slots =
+          marcado && service
+            ? await this.availableSlots(
+                db,
+                input.organizationId,
+                office,
+                service,
+              )
+            : [];
+        if (!marcado) message = JUDICIAL_SEM_REUNIAO;
+        else if (!slots.length) message = noSlots;
+        else {
+          message = formatJudicialReschedulePrompt(
+            marcado.startsAt,
+            office.timezone,
+          );
+          interactive = judicialRescheduleMenu(
+            marcado.id,
+            slots,
+            office.timezone,
+          );
+        }
+      }
+      if (command.kind === 'reslot') {
+        message = await this.remarcar(db, input.organizationId, {
+          appointmentId: command.appointmentId,
+          startsAt: command.startsAt,
+          conversationId: crm.conversationId,
+        });
+      }
+      if (command.kind === 'cancel') {
+        message = await this.cancelar(
+          db,
+          input.organizationId,
+          crm.conversationId,
+        );
       }
       if (command.kind === 'team') {
         message =
@@ -311,6 +413,10 @@ export class JudicialMessagingStore {
     instanceId: string,
     providerMessageId: string,
     status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED',
+    // Código do provedor (ex.: META_131026). Sem ele o painel mostra
+    // "Falha no envio" e nada mais, e cada causa pede uma ação diferente:
+    // número inexistente, janela de 24 horas, conta bloqueada, token vencido.
+    failureCode?: string,
   ) {
     const ranks = { ACCEPTED: 0, SENT: 1, DELIVERED: 2, READ: 3 } as const;
     return this.transaction(async (db) => {
@@ -335,17 +441,24 @@ export class JudicialMessagingStore {
         ranks[previous as keyof typeof ranks] >= ranks[status]
       )
         return { updated: false };
+      // O código só acompanha a falha: um SENT posterior não apaga o motivo
+      // de uma falha anterior, e sucesso nenhum inventa código.
+      const code = status === 'FAILED' ? (failureCode ?? null) : null;
       await db.query(
-        `UPDATE judicial.deliveries SET status=$2,finished_at=now() WHERE id=$1`,
-        [current.rows[0].id, status],
+        `UPDATE judicial.deliveries
+            SET status=$2,finished_at=now(),
+                failure_code=CASE WHEN $2='FAILED' THEN $3 ELSE failure_code END
+          WHERE id=$1`,
+        [current.rows[0].id, status, code],
       );
       await db.query(
         `UPDATE "Message" SET status=$3::"MessageStatus",
            "deliveredAt"=CASE WHEN $3 IN ('DELIVERED','READ') THEN COALESCE("deliveredAt",now()) ELSE "deliveredAt" END,
            "readAt"=CASE WHEN $3='READ' THEN now() ELSE "readAt" END,
-           "failedAt"=CASE WHEN $3='FAILED' THEN now() ELSE "failedAt" END
+           "failedAt"=CASE WHEN $3='FAILED' THEN now() ELSE "failedAt" END,
+           "failureCode"=CASE WHEN $3='FAILED' THEN $4 ELSE "failureCode" END
          WHERE "organizationId"=$1 AND "providerMessageId"=$2 AND direction='OUTBOUND'`,
-        [organizationId, providerMessageId, status],
+        [organizationId, providerMessageId, status, code],
       );
       return { updated: true };
     });
@@ -480,6 +593,40 @@ export class JudicialMessagingStore {
    * hours, lead time and conflicts — because the client may answer an old
    * menu, and the panel books against the same organization lock.
    */
+  /**
+   * Reunião futura já marcada nesta conversa, se houver. Consultada em dois
+   * momentos: ao pedir "Agendar consultoria", para não levar o cliente por
+   * todo o funil até descobrir que já tem horário, e dentro do `book`, sob o
+   * mesmo bloqueio do escritório, que é o que de fato impede reserva dupla.
+   */
+  private async agendamentoVivo(
+    db: pg.PoolClient,
+    organizationId: string,
+    conversationId: string,
+  ) {
+    const marcado = await db.query<{
+      id: string;
+      startsAt: Date;
+      serviceId: string | null;
+    }>(
+      `SELECT id,"startsAt","serviceId" FROM "Appointment"
+       WHERE "organizationId"=$1 AND "conversationId"=$2 AND status='SCHEDULED' AND "endsAt">now()
+       ORDER BY "startsAt" LIMIT 1`,
+      [organizationId, conversationId],
+    );
+    if (!marcado.rowCount) return null;
+    const linha = marcado.rows[0]!;
+    return {
+      id: linha.id,
+      startsAt: new Date(linha.startsAt),
+      serviceId: linha.serviceId,
+    };
+  }
+
+  private avisoDeAgendamentoVivo(startsAt: Date, timezone: string) {
+    return `Você já tem um horário marcado para ${formatJudicialSlot(startsAt, timezone)}. Para mudar de horário responda REMARCAR; para desmarcar, CANCELAR.`;
+  }
+
   private async book(
     db: pg.PoolClient,
     organizationId: string,
@@ -503,14 +650,13 @@ export class JudicialMessagingStore {
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
       `appointments:${organizationId}`,
     ]);
-    const booked = await db.query<{ startsAt: Date }>(
-      `SELECT "startsAt" FROM "Appointment"
-       WHERE "organizationId"=$1 AND "conversationId"=$2 AND status='SCHEDULED' AND "endsAt">now()
-       ORDER BY "startsAt" LIMIT 1`,
-      [organizationId, input.conversationId],
+    const marcado = await this.agendamentoVivo(
+      db,
+      organizationId,
+      input.conversationId,
     );
-    if (booked.rowCount)
-      return `Você já tem um horário marcado para ${formatJudicialSlot(new Date(booked.rows[0]!.startsAt), office.timezone)}. Se precisar remarcar ou cancelar, responda por aqui que a equipe ajuda.`;
+    if (marcado)
+      return this.avisoDeAgendamentoVivo(marcado.startsAt, office.timezone);
     const endsAt = new Date(
       input.startsAt.getTime() + service.meetingDurationMinutes * 60_000,
     );
@@ -576,6 +722,132 @@ export class JudicialMessagingStore {
       startsAt: input.startsAt,
       timezone: office.timezone,
     });
+  }
+
+  /**
+   * Move a reunião que já existe, em vez de criar outra. Revalida tudo o que
+   * o `book` revalida — expediente, antecedência e conflito — porque o
+   * cliente pode responder um menu de horários antigo.
+   */
+  private async remarcar(
+    db: pg.PoolClient,
+    organizationId: string,
+    input: { appointmentId: string; startsAt: Date; conversationId: string },
+  ) {
+    const office = await this.organization(db, organizationId);
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      `appointments:${organizationId}`,
+    ]);
+    // A conversa entra na condição: um id de reunião vazado de outra conversa
+    // não move nada.
+    const atual = await db.query<{ serviceId: string | null; startsAt: Date }>(
+      `SELECT "serviceId","startsAt" FROM "Appointment"
+       WHERE id=$1 AND "organizationId"=$2 AND "conversationId"=$3
+         AND status='SCHEDULED' AND "endsAt">now()`,
+      [input.appointmentId, organizationId, input.conversationId],
+    );
+    if (!atual.rowCount) return JUDICIAL_SEM_REUNIAO;
+    const [service] = atual.rows[0]!.serviceId
+      ? await this.activeServices(
+          db,
+          organizationId,
+          atual.rows[0]!.serviceId ?? undefined,
+        )
+      : [];
+    if (!service) return schedulingUnavailable;
+    const endsAt = new Date(
+      input.startsAt.getTime() + service.meetingDurationMinutes * 60_000,
+    );
+    const calendar = new BusinessCalendar(
+      office.timezone,
+      office.businessHours,
+    );
+    if (
+      !calendar.canHost(input.startsAt, endsAt) ||
+      input.startsAt.getTime() <
+        Date.now() + service.meetingLeadTimeHours * 60 * 60_000
+    )
+      return noSlots;
+    const conflito = await db.query(
+      `SELECT 1 FROM "Appointment"
+       WHERE "organizationId"=$1 AND status='SCHEDULED' AND id<>$4
+         AND "startsAt"<$3 AND "endsAt">$2`,
+      [organizationId, input.startsAt, endsAt, input.appointmentId],
+    );
+    if (conflito.rowCount) return slotTaken;
+    await db.query(
+      `UPDATE "Appointment" SET "startsAt"=$2,"endsAt"=$3,"updatedAt"=now() WHERE id=$1`,
+      [input.appointmentId, input.startsAt, endsAt],
+    );
+    await this.notifyTeam(db, organizationId, {
+      type: 'JUDICIAL_APPOINTMENT_RESCHEDULED',
+      entityType: 'Appointment',
+      entityId: input.appointmentId,
+      title: `Consultoria remarcada pelo cliente: ${service.name} — ${formatJudicialSlot(input.startsAt, office.timezone)}`,
+    });
+    await db.query(
+      'INSERT INTO judicial.audit(id,organization_id,actor_id,action,entity_id) VALUES($1,$2,NULL,$3,$4)',
+      [
+        randomUUID(),
+        organizationId,
+        'WHATSAPP_APPOINTMENT_RESCHEDULED',
+        input.appointmentId,
+      ],
+    );
+    return formatJudicialAppointmentConfirmation({
+      serviceName: service.name,
+      startsAt: input.startsAt,
+      timezone: office.timezone,
+      remarcado: true,
+    });
+  }
+
+  /**
+   * Desmarca a reunião do próprio cliente. Não avisa ele de volta além da
+   * confirmação — quem cancelou foi ele; quem precisa saber é a equipe.
+   */
+  private async cancelar(
+    db: pg.PoolClient,
+    organizationId: string,
+    conversationId: string,
+  ) {
+    const office = await this.organization(db, organizationId);
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      `appointments:${organizationId}`,
+    ]);
+    const marcado = await this.agendamentoVivo(
+      db,
+      organizationId,
+      conversationId,
+    );
+    if (!marcado) return JUDICIAL_SEM_REUNIAO;
+    await db.query(
+      `UPDATE "Appointment" SET status='CANCELED',"canceledAt"=now(),
+         "cancellationReason"='Cancelado pelo cliente no WhatsApp',"updatedAt"=now()
+       WHERE id=$1 AND "organizationId"=$2 AND status='SCHEDULED'`,
+      [marcado.id, organizationId],
+    );
+    // O horário volta a ser oferecido a qualquer um, inclusive a ele.
+    await db.query(
+      `UPDATE "Conversation" SET "automationState"='MEETING_CANCELED',"updatedAt"=now() WHERE id=$1`,
+      [conversationId],
+    );
+    await this.notifyTeam(db, organizationId, {
+      type: 'JUDICIAL_APPOINTMENT_CANCELED',
+      entityType: 'Appointment',
+      entityId: marcado.id,
+      title: `Consultoria cancelada pelo cliente: ${formatJudicialSlot(marcado.startsAt, office.timezone)}`,
+    });
+    await db.query(
+      'INSERT INTO judicial.audit(id,organization_id,actor_id,action,entity_id) VALUES($1,$2,NULL,$3,$4)',
+      [
+        randomUUID(),
+        organizationId,
+        'WHATSAPP_APPOINTMENT_CANCELED',
+        marcado.id,
+      ],
+    );
+    return formatJudicialCancellation(marcado.startsAt, office.timezone);
   }
 
   /**
@@ -681,6 +953,45 @@ export class JudicialMessagingStore {
       );
   }
 
+  /**
+   * Opt-in de atendimento do contato que escreveu para o escritório.
+   *
+   * Regra de `docs/uazapi.md`: "o primeiro contato iniciado pelo próprio
+   * usuário registra um opt-in de SERVICE, com o identificador da mensagem
+   * como evidência". Sem esse registro, o painel recusa a resposta digitada
+   * por uma pessoa com `WHATSAPP_CONSENT_REQUIRED` — as respostas automáticas
+   * nunca passaram por aqui, e por isso a falta não aparecia.
+   *
+   * Grava só quando não há concessão mais nova que a última revogação: depois
+   * de um opt-out, mensagem comum não reativa o contato (guardrails 3.4).
+   * O histórico é imutável, então nada é atualizado, só acrescentado.
+   */
+  private async registerServiceConsent(
+    db: pg.PoolClient,
+    input: { organizationId: string; contactId: string; evidence: string },
+  ) {
+    const ultimo = await db.query<{ action: string }>(
+      `SELECT action FROM "WhatsAppConsent"
+        WHERE "organizationId"=$1 AND "contactId"=$2
+        ORDER BY "occurredAt" DESC, "createdAt" DESC LIMIT 1`,
+      [input.organizationId, input.contactId],
+    );
+    if (ultimo.rows[0]?.action === 'GRANTED') return;
+    if (ultimo.rowCount) return; // revogado: só INICIAR ou opt-in administrativo
+    await db.query(
+      `INSERT INTO "WhatsAppConsent"(id,"organizationId","contactId",action,source,
+         categories,evidence,"occurredAt","createdAt")
+       VALUES($1,$2,$3,'GRANTED','WHATSAPP_USER_INITIATED',
+         ARRAY['SERVICE']::"WhatsAppConsentCategory"[],$4,now(),now())`,
+      [
+        randomUUID(),
+        input.organizationId,
+        input.contactId,
+        `provider-message:${input.evidence}`,
+      ],
+    );
+  }
+
   private async registerCrmInbound(db: pg.PoolClient, input: JudicialInbound) {
     // The panel can only reply through a conversation bound to its WhatsApp instance.
     const instance = await db.query(
@@ -717,6 +1028,11 @@ export class JudicialMessagingStore {
           [contactId, input.organizationId, input.phone, input.name ?? null],
         );
     const resolvedContactId: string = contact.rows[0].id;
+    await this.registerServiceConsent(db, {
+      organizationId: input.organizationId,
+      contactId: resolvedContactId,
+      evidence: input.externalId,
+    });
 
     let stage = await db.query(
       `SELECT s.id FROM "PipelineStage" s
@@ -828,8 +1144,34 @@ export class JudicialMessagingStore {
       interactive: JudicialInteractive | null;
       providerMessageId: string | null;
       failureCode: string | null;
+      /** Resposta do painel: a mensagem já existe e é esta que muda. */
+      crmMessageId?: string | null;
     },
   ) {
+    const status = input.providerMessageId ? 'SENT' : 'FAILED';
+    if (input.crmMessageId) {
+      const atualizada = await db.query(
+        `UPDATE "Message" SET status=$3::"MessageStatus","providerMessageId"=$4,
+           "sentAt"=CASE WHEN $3='SENT' THEN now() ELSE "sentAt" END,
+           "failedAt"=CASE WHEN $3='FAILED' THEN now() END,"failureCode"=$5
+         WHERE "organizationId"=$1 AND id=$2
+         RETURNING "conversationId"`,
+        [
+          input.organizationId,
+          input.crmMessageId,
+          status,
+          input.providerMessageId,
+          input.failureCode,
+        ],
+      );
+      const conversationId = atualizada.rows[0]?.conversationId;
+      if (conversationId)
+        await db.query(
+          `UPDATE "Conversation" SET "lastMessageAt"=now(),"updatedAt"=now() WHERE id=$1`,
+          [conversationId],
+        );
+      return;
+    }
     const conversation = await db.query(
       `SELECT v.id FROM "Conversation" v
        JOIN "Contact" c ON c.id=v."contactId" AND c."organizationId"=v."organizationId"
@@ -845,7 +1187,6 @@ export class JudicialMessagingStore {
        LIMIT 1`,
       [input.organizationId, input.instanceId],
     );
-    const status = input.providerMessageId ? 'SENT' : 'FAILED';
     const rawPayload = input.interactive
       ? JSON.stringify({
           kind: 'choice',
@@ -972,10 +1313,12 @@ export class JudicialMessagingStore {
           return;
         }
       }
-      // A janela de 24 horas conta da última mensagem do cliente. Resposta
-      // nasce junto com ela; o aviso de atualização parte do escritório.
+      // A janela de 24 horas conta da última mensagem do cliente. A resposta
+      // automática nasce junto com ela; o aviso de atualização e a resposta
+      // digitada no painel partem do escritório, então precisam olhar para
+      // trás, para a última mensagem recebida daquele número.
       let receivedAt = new Date(delivery.created_at);
-      if (delivery.kind === 'CASE_UPDATE_NOTICE') {
+      if (['CASE_UPDATE_NOTICE', 'PANEL_REPLY'].includes(delivery.kind)) {
         const last = await db.query<{ at: Date | string | null }>(
           'SELECT max(created_at) AS at FROM judicial.inbound WHERE organization_id=$1 AND phone=ANY($2::text[])',
           [org, contactPhoneVariants(delivery.phone)],
@@ -1041,6 +1384,7 @@ export class JudicialMessagingStore {
         interactive: delivery.interactive ?? null,
         providerMessageId: providerId,
         failureCode: providerId ? null : (failureCode ?? status),
+        crmMessageId: delivery.crm_message_id ?? null,
       });
       if (status !== 'ACCEPTED')
         await this.alertUndelivered(db, org, delivery.id, status);

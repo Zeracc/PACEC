@@ -15,7 +15,7 @@
     "test": "bun test src/*.test.ts"
   },
   "dependencies": {
-    "@pacec/database": "workspace:*",
+    "@pacec/juridico-database": "workspace:*",
     "@pacec/judicial": "workspace:*",
     "@pacec/scheduling": "workspace:*",
     "pg": "^8.16.3",

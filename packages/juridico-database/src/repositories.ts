@@ -1,0 +1,2176 @@
+import { getLogContext } from '@pacec/logger';
+
+import type {
+  AppointmentStatus,
+  ConversationStatus,
+  LeadStatus,
+  MessageDirection,
+  MessageStatus,
+  MessageType,
+  PrismaClient,
+  WhatsAppConsentAction,
+  WhatsAppConsentCategory,
+  WhatsAppProvider,
+} from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
+
+export type DatabaseClient = PrismaClient | Prisma.TransactionClient;
+export type OrganizationScope = { organizationId: string };
+
+export function normalizePhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 8 || digits.length > 15) {
+    throw new Error('Phone must contain between 8 and 15 digits.');
+  }
+  return `+${digits}`;
+}
+
+export class OrganizationRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(data: { name: string; slug: string }) {
+    return this.client.organization.create({ data });
+  }
+
+  findById(id: string) {
+    return this.client.organization.findUnique({ where: { id } });
+  }
+
+  findBySlug(slug: string) {
+    return this.client.organization.findUnique({ where: { slug } });
+  }
+
+  updateSettings(
+    id: string,
+    data: {
+      timezone?: string;
+      businessHours?: Prisma.InputJsonValue;
+      postClosingFollowUpsEnabled?: boolean;
+      postClosingFollowUpSettings?: Prisma.InputJsonValue;
+    },
+  ) {
+    return this.client.organization.update({ where: { id }, data });
+  }
+}
+
+export class UserRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      email: string;
+      name: string;
+      passwordHash: string;
+      role?: 'OWNER' | 'ADMIN' | 'MANAGER' | 'AGENT' | 'VIEWER';
+    },
+  ) {
+    return this.client.user.create({
+      data: { organizationId: scope.organizationId, ...data },
+    });
+  }
+
+  findByEmail(scope: OrganizationScope, email: string) {
+    return this.client.user.findUnique({
+      where: {
+        organizationId_email: { organizationId: scope.organizationId, email },
+      },
+    });
+  }
+
+  findById(scope: OrganizationScope, id: string) {
+    return this.client.user.findFirst({
+      where: { id, organizationId: scope.organizationId },
+    });
+  }
+
+  findActiveByEmail(email: string) {
+    return this.client.user.findFirst({ where: { email, isActive: true } });
+  }
+
+  findActiveById(scope: OrganizationScope, id: string) {
+    return this.client.user.findFirst({
+      where: { id, organizationId: scope.organizationId, isActive: true },
+    });
+  }
+
+  list(scope: OrganizationScope) {
+    return this.client.user.findMany({
+      where: { organizationId: scope.organizationId },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  listNotificationRecipients(scope: OrganizationScope) {
+    return this.client.user.findMany({
+      where: {
+        organizationId: scope.organizationId,
+        isActive: true,
+        role: { in: ['OWNER', 'ADMIN', 'MANAGER'] },
+      },
+      select: { id: true },
+    });
+  }
+
+  update(
+    scope: OrganizationScope,
+    id: string,
+    data: {
+      name?: string;
+      role?: 'OWNER' | 'ADMIN' | 'MANAGER' | 'AGENT' | 'VIEWER';
+      isActive?: boolean;
+      // WhatsApp pessoal, opcional — hoje só usado pra alertas internos de
+      // processo jurídico (ver packages/judicial-store), nada de auth.
+      phone?: string | null;
+    },
+  ) {
+    return this.client.user.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data,
+    });
+  }
+
+  recordLogin(scope: OrganizationScope, id: string) {
+    return this.client.user.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { lastLoginAt: new Date() },
+    });
+  }
+}
+
+export class SessionRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(
+    scope: OrganizationScope,
+    data: { id?: string; userId: string; tokenHash: string; expiresAt: Date },
+  ) {
+    return this.client.session.create({
+      data: { organizationId: scope.organizationId, ...data },
+    });
+  }
+
+  findForRefresh(id: string) {
+    return this.client.session.findFirst({
+      where: {
+        id,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        user: { isActive: true },
+      },
+      include: { user: true },
+    });
+  }
+
+  isActive(scope: OrganizationScope, id: string, userId: string) {
+    return this.client.session.findFirst({
+      where: {
+        id,
+        userId,
+        organizationId: scope.organizationId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
+  }
+
+  revoke(scope: OrganizationScope, id: string) {
+    return this.client.session.updateMany({
+      where: { id, organizationId: scope.organizationId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  rotate(
+    scope: OrganizationScope,
+    id: string,
+    data: { id?: string; tokenHash: string; expiresAt: Date; userId: string },
+  ) {
+    return this.client.session
+      .create({ data: { organizationId: scope.organizationId, ...data } })
+      .then(async (next) => {
+        await this.client.session.updateMany({
+          where: { id, organizationId: scope.organizationId, revokedAt: null },
+          data: {
+            revokedAt: new Date(),
+            replacedBySessionId: next.id,
+            lastUsedAt: new Date(),
+          },
+        });
+        return next;
+      });
+  }
+}
+
+export class AuditLogRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  record(
+    scope: OrganizationScope,
+    data: {
+      userId?: string;
+      entityType: string;
+      entityId: string;
+      action: string;
+      before?: Prisma.InputJsonValue;
+      after?: Prisma.InputJsonValue;
+      ipAddress?: string;
+    },
+  ) {
+    const requestContext = getLogContext();
+    return this.client.auditLog.create({
+      data: {
+        organizationId: scope.organizationId,
+        ...data,
+        ipAddress:
+          data.ipAddress ??
+          (typeof requestContext.ipAddress === 'string'
+            ? requestContext.ipAddress
+            : undefined),
+      },
+    });
+  }
+
+  list(
+    scope: OrganizationScope,
+    filters: { entityType?: string; entityId?: string; take?: number } = {},
+  ) {
+    return this.client.auditLog.findMany({
+      where: {
+        organizationId: scope.organizationId,
+        entityType: filters.entityType,
+        entityId: filters.entityId,
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(filters.take ?? 100, 500),
+    });
+  }
+}
+
+export class ContactRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  findByPhone(scope: OrganizationScope, phone: string) {
+    return this.client.contact.findUnique({
+      where: {
+        organizationId_phone: {
+          organizationId: scope.organizationId,
+          phone: normalizePhone(phone),
+        },
+      },
+    });
+  }
+
+  upsert(
+    scope: OrganizationScope,
+    data: {
+      phone: string;
+      name?: string | null;
+      email?: string | null;
+      metadata?: Prisma.InputJsonValue;
+    },
+  ) {
+    const phone = normalizePhone(data.phone);
+    const contact = { ...data, phone };
+    return this.client.contact.upsert({
+      where: {
+        organizationId_phone: { organizationId: scope.organizationId, phone },
+      },
+      create: { organizationId: scope.organizationId, ...contact },
+      update: {
+        phone,
+        name: data.name?.trim() ? data.name : undefined,
+        email: data.email?.trim() ? data.email : undefined,
+        metadata: data.metadata,
+      },
+    });
+  }
+
+  latestWhatsAppConsent(scope: OrganizationScope, contactId: string) {
+    return this.client.whatsAppConsent.findFirst({
+      where: { organizationId: scope.organizationId, contactId },
+      orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  listWhatsAppConsents(scope: OrganizationScope, contactId: string) {
+    return this.client.whatsAppConsent.findMany({
+      where: { organizationId: scope.organizationId, contactId },
+      include: {
+        recordedByUser: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  async recordWhatsAppConsent(
+    scope: OrganizationScope,
+    data: {
+      contactId: string;
+      action: WhatsAppConsentAction;
+      source: string;
+      categories: WhatsAppConsentCategory[];
+      evidence?: string;
+      occurredAt: Date;
+      recordedByUserId?: string;
+      optOutReason?: string;
+    },
+  ) {
+    const consent = await this.client.whatsAppConsent.create({
+      data: {
+        organizationId: scope.organizationId,
+        contactId: data.contactId,
+        recordedByUserId: data.recordedByUserId,
+        action: data.action,
+        source: data.source,
+        categories: data.categories,
+        evidence: data.evidence,
+        occurredAt: data.occurredAt,
+      },
+    });
+    const contact = await this.client.contact.updateMany({
+      where: { id: data.contactId, organizationId: scope.organizationId },
+      data:
+        data.action === 'GRANTED'
+          ? { optedOutAt: null, optOutReason: null }
+          : {
+              optedOutAt: data.occurredAt,
+              optOutReason: data.optOutReason ?? data.source,
+            },
+    });
+    return { consent, contactUpdated: contact.count === 1 };
+  }
+
+  updateName(scope: OrganizationScope, id: string, name: string) {
+    return this.client.contact.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { name: name.trim() },
+    });
+  }
+
+  findByIdWithData(scope: OrganizationScope, id: string) {
+    return this.client.contact.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: {
+        leads: {
+          include: {
+            service: true,
+            pipelineStage: true,
+            qualification: true,
+            history: { orderBy: { createdAt: 'asc' } },
+          },
+        },
+        conversations: {
+          include: {
+            messages: {
+              orderBy: { createdAt: 'asc' },
+            },
+            internalNotes: { orderBy: { createdAt: 'asc' } },
+          },
+          orderBy: { createdAt: 'asc' },
+        },
+        whatsappConsents: {
+          include: {
+            recordedByUser: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: [
+            { occurredAt: 'desc' as const },
+            { createdAt: 'desc' as const },
+          ],
+        },
+      },
+    });
+  }
+
+  findForExport(
+    scope: OrganizationScope,
+    filters: { phone?: string; email?: string },
+  ) {
+    const phone = filters.phone ? normalizePhone(filters.phone) : undefined;
+    return this.client.contact.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        phone,
+        email: filters.email
+          ? { equals: filters.email, mode: 'insensitive' }
+          : undefined,
+      },
+    });
+  }
+}
+
+export class ServiceRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  listActive(scope: OrganizationScope) {
+    return this.client.service.findMany({
+      where: { organizationId: scope.organizationId, isActive: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  list(scope: OrganizationScope) {
+    return this.client.service.findMany({
+      where: { organizationId: scope.organizationId },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  findById(scope: OrganizationScope, id: string) {
+    return this.client.service.findFirst({
+      where: { id, organizationId: scope.organizationId },
+    });
+  }
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      name: string;
+      description?: string;
+      processType?: string;
+      isActive?: boolean;
+      qualificationFields?: Prisma.InputJsonValue;
+      requiresMeeting?: boolean;
+      meetingDurationMinutes?: number;
+      meetingLeadTimeHours?: number;
+    },
+  ) {
+    return this.client.service.create({
+      data: { organizationId: scope.organizationId, ...data },
+    });
+  }
+
+  update(
+    scope: OrganizationScope,
+    id: string,
+    data: {
+      name?: string;
+      description?: string | null;
+      processType?: string;
+      isActive?: boolean;
+      qualificationFields?: Prisma.InputJsonValue;
+      requiresMeeting?: boolean;
+      meetingDurationMinutes?: number;
+      meetingLeadTimeHours?: number;
+    },
+  ) {
+    return this.client.service.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data,
+    });
+  }
+}
+
+export class PipelineRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  findDefaultInitialStage(scope: OrganizationScope) {
+    return this.client.pipelineStage.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        pipeline: { isDefault: true },
+      },
+      orderBy: { position: 'asc' },
+    });
+  }
+
+  listWithStages(scope: OrganizationScope) {
+    return this.client.pipeline.findMany({
+      where: { organizationId: scope.organizationId },
+      include: { stages: { orderBy: { position: 'asc' } } },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  findStage(scope: OrganizationScope, id: string) {
+    return this.client.pipelineStage.findFirst({
+      where: { id, organizationId: scope.organizationId },
+    });
+  }
+
+  findStageByName(scope: OrganizationScope, name: string) {
+    return this.client.pipelineStage.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        name,
+        pipeline: { isDefault: true },
+      },
+    });
+  }
+}
+
+export class WhatsAppInstanceRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  upsert(
+    scope: OrganizationScope,
+    data: {
+      provider: WhatsAppProvider;
+      externalInstanceId: string;
+      displayName: string;
+      phoneNumber?: string | null;
+      accessTokenEncrypted?: string | null;
+      webhookSecretHash?: string | null;
+      uazapiBaseUrl?: string | null;
+      metaWabaId?: string | null;
+      metaApiVersion?: string | null;
+      metaJudicialTemplateName?: string | null;
+      metaJudicialTemplateLanguage?: string | null;
+      isActive?: boolean;
+    },
+  ) {
+    return this.client.whatsAppInstance.upsert({
+      where: {
+        organizationId_provider_externalInstanceId: {
+          organizationId: scope.organizationId,
+          provider: data.provider,
+          externalInstanceId: data.externalInstanceId,
+        },
+      },
+      create: { organizationId: scope.organizationId, ...data },
+      update: data,
+    });
+  }
+
+  list(scope: OrganizationScope) {
+    return this.client.whatsAppInstance.findMany({
+      where: { organizationId: scope.organizationId },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  findByExternalId(
+    scope: OrganizationScope,
+    provider: WhatsAppProvider,
+    externalInstanceId: string,
+  ) {
+    return this.client.whatsAppInstance.findUnique({
+      where: {
+        organizationId_provider_externalInstanceId: {
+          organizationId: scope.organizationId,
+          provider,
+          externalInstanceId,
+        },
+      },
+    });
+  }
+
+  findActiveByProviderExternalId(
+    provider: WhatsAppProvider,
+    externalInstanceId: string,
+  ) {
+    return this.client.whatsAppInstance.findFirst({
+      where: { provider, externalInstanceId, isActive: true },
+    });
+  }
+
+  updateConnectionStatus(
+    scope: OrganizationScope,
+    id: string,
+    connectionStatus: string,
+    occurredAt: Date,
+  ) {
+    return this.client.whatsAppInstance.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: {
+        connectionStatus,
+        connectedAt:
+          connectionStatus.toLowerCase() === 'connected'
+            ? occurredAt
+            : undefined,
+      },
+    });
+  }
+
+  findById(scope: OrganizationScope, id: string) {
+    return this.client.whatsAppInstance.findFirst({
+      where: { id, organizationId: scope.organizationId },
+    });
+  }
+
+  async acquireQualityCircuitPermit(
+    scope: OrganizationScope,
+    id: string,
+    now: Date,
+    cooldownMinutes: number,
+  ) {
+    const instance = await this.findById(scope, id);
+    if (!instance) return { allowed: false as const, reason: 'NOT_FOUND' };
+    if (instance.qualityCircuitState === 'CLOSED') {
+      return { allowed: true as const, probe: false as const, instance };
+    }
+    if (instance.qualityCircuitState === 'HALF_OPEN') {
+      const staleAt = instance.qualityCircuitOpenedAt
+        ? new Date(
+            instance.qualityCircuitOpenedAt.getTime() +
+              cooldownMinutes * 60_000,
+          )
+        : new Date(now.getTime() + cooldownMinutes * 60_000);
+      if (staleAt > now) {
+        return { allowed: false as const, reason: 'PROBE_BUSY' };
+      }
+      const reclaimed = await this.client.whatsAppInstance.updateMany({
+        where: {
+          id,
+          organizationId: scope.organizationId,
+          qualityCircuitState: 'HALF_OPEN',
+          qualityCircuitOpenedAt: instance.qualityCircuitOpenedAt,
+        },
+        data: { qualityCircuitOpenedAt: now },
+      });
+      return reclaimed.count
+        ? { allowed: true as const, probe: true as const, instance }
+        : { allowed: false as const, reason: 'PROBE_BUSY' };
+    }
+    const retryAt = instance.qualityCircuitOpenedAt
+      ? new Date(
+          instance.qualityCircuitOpenedAt.getTime() + cooldownMinutes * 60_000,
+        )
+      : new Date(now.getTime() + cooldownMinutes * 60_000);
+    if (retryAt > now) {
+      return { allowed: false as const, reason: 'OPEN', retryAt };
+    }
+    const claimed = await this.client.whatsAppInstance.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        qualityCircuitState: 'OPEN',
+        qualityCircuitOpenedAt: instance.qualityCircuitOpenedAt,
+      },
+      data: {
+        qualityCircuitState: 'HALF_OPEN',
+        qualityCircuitOpenedAt: now,
+      },
+    });
+    if (!claimed.count) {
+      return { allowed: false as const, reason: 'PROBE_BUSY' };
+    }
+    return { allowed: true as const, probe: true as const, instance };
+  }
+
+  async recordQualitySuccess(scope: OrganizationScope, id: string, now: Date) {
+    const recovered = await this.client.whatsAppInstance.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        qualityCircuitState: 'HALF_OPEN',
+      },
+      data: {
+        qualityCircuitState: 'CLOSED',
+        qualityCircuitOpenedAt: null,
+        qualityCircuitReason: null,
+        qualityConsecutiveFailures: 0,
+        qualityLastSuccessAt: now,
+        qualityWindowStartedAt: now,
+      },
+    });
+    if (recovered.count) return recovered;
+    return this.client.whatsAppInstance.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        qualityCircuitState: 'CLOSED',
+      },
+      data: {
+        qualityConsecutiveFailures: 0,
+        qualityLastSuccessAt: now,
+      },
+    });
+  }
+
+  async recordQualityFailure(scope: OrganizationScope, id: string, now: Date) {
+    await this.client.whatsAppInstance.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: {
+        qualityConsecutiveFailures: { increment: 1 },
+        qualityLastFailureAt: now,
+      },
+    });
+    return this.findById(scope, id);
+  }
+
+  openQualityCircuit(
+    scope: OrganizationScope,
+    id: string,
+    reason: string,
+    now: Date,
+  ) {
+    return this.client.whatsAppInstance.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        qualityCircuitState: { not: 'OPEN' },
+      },
+      data: {
+        qualityCircuitState: 'OPEN',
+        qualityCircuitOpenedAt: now,
+        qualityCircuitReason: reason.slice(0, 255),
+      },
+    });
+  }
+
+  resetQualityCircuit(scope: OrganizationScope, id: string, now: Date) {
+    return this.client.whatsAppInstance.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: {
+        qualityCircuitState: 'CLOSED',
+        qualityCircuitOpenedAt: null,
+        qualityCircuitReason: null,
+        qualityWindowStartedAt: now,
+        qualityConsecutiveFailures: 0,
+      },
+    });
+  }
+
+  async qualitySnapshot(
+    scope: OrganizationScope,
+    id: string,
+    lookbackHours: number,
+    now = new Date(),
+  ) {
+    const instance = await this.findById(scope, id);
+    if (!instance) return null;
+    const lookback = new Date(now.getTime() - lookbackHours * 60 * 60_000);
+    const since =
+      instance.qualityWindowStartedAt > lookback
+        ? instance.qualityWindowStartedAt
+        : lookback;
+    const messageWhere = {
+      organizationId: scope.organizationId,
+      whatsappInstanceId: id,
+      direction: 'OUTBOUND' as const,
+      createdAt: { gte: since },
+      status: {
+        in: ['SENT', 'DELIVERED', 'READ', 'FAILED'] satisfies MessageStatus[],
+      },
+    };
+    const [outboundMessages, failedMessages, contacted, optedOut] =
+      await Promise.all([
+        this.client.message.count({ where: messageWhere }),
+        this.client.message.count({
+          where: { ...messageWhere, status: 'FAILED' },
+        }),
+        this.client.conversation.findMany({
+          where: {
+            organizationId: scope.organizationId,
+            whatsappInstanceId: id,
+            messages: { some: messageWhere },
+          },
+          distinct: ['contactId'],
+          select: { contactId: true },
+        }),
+        this.client.whatsAppConsent.findMany({
+          where: {
+            organizationId: scope.organizationId,
+            action: 'REVOKED',
+            occurredAt: { gte: since },
+            contact: {
+              conversations: {
+                some: {
+                  whatsappInstanceId: id,
+                  messages: { some: messageWhere },
+                },
+              },
+            },
+          },
+          distinct: ['contactId'],
+          select: { contactId: true },
+        }),
+      ]);
+    return {
+      instance,
+      since,
+      consecutiveFailures: instance.qualityConsecutiveFailures,
+      outboundMessages,
+      failedMessages,
+      contactedRecipients: contacted.length,
+      optedOutRecipients: optedOut.length,
+    };
+  }
+}
+
+export class LeadRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      contactId: string;
+      pipelineStageId: string;
+      serviceId?: string;
+      ownerId?: string;
+      source?: string;
+      nextActionAt?: Date;
+    },
+  ) {
+    return this.client.lead.create({
+      data: { organizationId: scope.organizationId, ...data },
+    });
+  }
+
+  findById(scope: OrganizationScope, id: string) {
+    return this.client.lead.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: { service: true },
+    });
+  }
+
+  findActiveForContact(scope: OrganizationScope, contactId: string) {
+    return this.client.lead.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        contactId,
+        status: { in: ['NEW', 'QUALIFYING', 'QUALIFIED', 'NURTURING'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  findActiveForContactAndService(
+    scope: OrganizationScope,
+    contactId: string,
+    serviceId: string,
+  ) {
+    return this.client.lead.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        contactId,
+        serviceId,
+        status: { in: ['NEW', 'QUALIFYING', 'QUALIFIED', 'NURTURING'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  findWithQualification(scope: OrganizationScope, id: string) {
+    return this.client.lead.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: { qualification: true, service: true },
+    });
+  }
+
+  findDetails(scope: OrganizationScope, id: string) {
+    return this.client.lead.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: {
+        contact: true,
+        service: true,
+        pipelineStage: true,
+        owner: { select: { id: true, name: true, email: true } },
+        qualification: true,
+        history: { orderBy: { createdAt: 'desc' } },
+        conversations: {
+          include: {
+            messages: {
+              orderBy: { createdAt: 'asc' },
+            },
+            internalNotes: { orderBy: { createdAt: 'desc' } },
+          },
+          orderBy: { lastMessageAt: 'desc' },
+        },
+        appointments: {
+          include: {
+            assignedUser: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { startsAt: 'asc' },
+        },
+        internalNotes: { orderBy: { createdAt: 'desc' } },
+      },
+    });
+  }
+
+  async list(
+    scope: OrganizationScope,
+    filters: {
+      search?: string;
+      serviceId?: string;
+      pipelineStageId?: string;
+      ownerId?: string;
+      status?: LeadStatus;
+      source?: string;
+      automationActive?: boolean;
+      dateFrom?: Date;
+      dateTo?: Date;
+      page: number;
+      pageSize: number;
+      sort: 'createdAt' | 'updatedAt' | 'nextActionAt';
+      direction: 'asc' | 'desc';
+    },
+  ) {
+    const where: Prisma.LeadWhereInput = {
+      organizationId: scope.organizationId,
+      serviceId: filters.serviceId,
+      pipelineStageId: filters.pipelineStageId,
+      ownerId: filters.ownerId,
+      status: filters.status,
+      source: filters.source,
+      automationActive: filters.automationActive,
+      createdAt:
+        filters.dateFrom || filters.dateTo
+          ? { gte: filters.dateFrom, lte: filters.dateTo }
+          : undefined,
+      contact: filters.search
+        ? {
+            OR: [
+              { name: { contains: filters.search, mode: 'insensitive' } },
+              { phone: { contains: filters.search } },
+            ],
+          }
+        : undefined,
+    };
+    const [items, total] = await Promise.all([
+      this.client.lead.findMany({
+        where,
+        include: {
+          contact: true,
+          service: true,
+          pipelineStage: true,
+          owner: { select: { id: true, name: true } },
+        },
+        orderBy: { [filters.sort]: filters.direction },
+        skip: (filters.page - 1) * filters.pageSize,
+        take: filters.pageSize,
+      }),
+      this.client.lead.count({ where }),
+    ]);
+    return { items, total };
+  }
+
+  listByPipelineStage(scope: OrganizationScope, pipelineStageId: string) {
+    return this.client.lead.findMany({
+      where: { organizationId: scope.organizationId, pipelineStageId },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+
+  updateStatus(scope: OrganizationScope, id: string, status: LeadStatus) {
+    return this.client.lead.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { status },
+    });
+  }
+
+  update(
+    scope: OrganizationScope,
+    id: string,
+    data: {
+      serviceId?: string | null;
+      pipelineStageId?: string;
+      ownerId?: string | null;
+      status?: LeadStatus;
+      nextActionAt?: Date | null;
+      automationActive?: boolean;
+      wonAt?: Date | null;
+      lostAt?: Date | null;
+      lostReason?: string | null;
+    },
+  ) {
+    return this.client.lead.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data,
+    });
+  }
+
+  upsertQualification(
+    scope: OrganizationScope,
+    leadId: string,
+    data: {
+      status?: string;
+      answers?: Prisma.InputJsonValue;
+      score?: number;
+      qualifiedAt?: Date | null;
+    },
+  ) {
+    return this.client.leadQualification.upsert({
+      where: { leadId },
+      create: { organizationId: scope.organizationId, leadId, ...data },
+      update: data,
+    });
+  }
+
+  recordHistory(
+    scope: OrganizationScope,
+    leadId: string,
+    data: {
+      userId?: string;
+      action: string;
+      before?: Prisma.InputJsonValue;
+      after?: Prisma.InputJsonValue;
+    },
+  ) {
+    return this.client.leadHistory.create({
+      data: {
+        organizationId: scope.organizationId,
+        leadId,
+        ...data,
+      },
+    });
+  }
+}
+
+export class ConversationRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      contactId: string;
+      leadId?: string;
+      whatsappInstanceId?: string;
+      assignedUserId?: string;
+    },
+  ) {
+    return this.client.conversation.create({
+      data: { organizationId: scope.organizationId, ...data },
+    });
+  }
+
+  findActive(
+    scope: OrganizationScope,
+    contactId: string,
+    whatsappInstanceId: string,
+  ) {
+    return this.client.conversation.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        contactId,
+        whatsappInstanceId,
+        status: { in: ['OPEN', 'PENDING'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async findOrCreateActive(
+    scope: OrganizationScope,
+    data: {
+      contactId: string;
+      whatsappInstanceId: string;
+      leadId?: string;
+      lastMessageAt: Date;
+    },
+  ) {
+    const existing = await this.findActive(
+      scope,
+      data.contactId,
+      data.whatsappInstanceId,
+    );
+    if (existing) {
+      return this.client.conversation.update({
+        where: { id: existing.id },
+        data: {
+          lastMessageAt: data.lastMessageAt,
+          unreadCount: { increment: 1 },
+          leadId: existing.leadId ?? data.leadId,
+        },
+      });
+    }
+    try {
+      return await this.client.conversation.create({
+        data: {
+          organizationId: scope.organizationId,
+          ...data,
+          unreadCount: 1,
+        },
+      });
+    } catch (error) {
+      if (!isUniqueConstraintError(error)) throw error;
+      const concurrent = await this.findActive(
+        scope,
+        data.contactId,
+        data.whatsappInstanceId,
+      );
+      if (!concurrent) throw error;
+      return concurrent;
+    }
+  }
+
+  updateLastMessage(
+    scope: OrganizationScope,
+    id: string,
+    lastMessageAt: Date | null,
+  ) {
+    return this.client.conversation.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { lastMessageAt },
+    });
+  }
+
+  attachLead(scope: OrganizationScope, id: string, leadId: string) {
+    return this.client.conversation.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { leadId },
+    });
+  }
+
+  setAutomationContext(
+    scope: OrganizationScope,
+    id: string,
+    automationContext: Prisma.InputJsonValue | null,
+  ) {
+    return this.client.conversation.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: {
+        automationContext:
+          automationContext === null ? Prisma.DbNull : automationContext,
+      },
+    });
+  }
+
+  findById(scope: OrganizationScope, id: string) {
+    return this.client.conversation.findFirst({
+      where: { id, organizationId: scope.organizationId },
+    });
+  }
+
+  acquireAutomationStreamLock(streamKey: string) {
+    return this.client
+      .$queryRaw(
+        Prisma.sql`
+        SELECT 1::integer AS locked
+        FROM (
+          SELECT pg_advisory_xact_lock(hashtextextended(${streamKey}, 0))
+        ) acquired
+      `,
+      )
+      .then(() => undefined);
+  }
+
+  findByIdWithDetails(scope: OrganizationScope, id: string) {
+    return this.client.conversation.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: {
+        contact: true,
+        whatsappInstance: true,
+        lead: true,
+      },
+    });
+  }
+
+  findOutboundPolicyContext(scope: OrganizationScope, id: string) {
+    return this.client.conversation.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: {
+        contact: {
+          include: {
+            whatsappConsents: {
+              orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
+              take: 1,
+            },
+          },
+        },
+        whatsappInstance: true,
+        messages: {
+          where: { direction: 'INBOUND' },
+          select: { createdAt: true, providerTimestamp: true },
+          orderBy: [
+            { providerTimestamp: { sort: 'desc', nulls: 'last' } },
+            { createdAt: 'desc' },
+          ],
+          take: 1,
+        },
+      },
+    });
+  }
+
+  listByStatus(scope: OrganizationScope, status: ConversationStatus) {
+    return this.client.conversation.findMany({
+      where: { organizationId: scope.organizationId, status },
+      orderBy: { lastMessageAt: 'desc' },
+    });
+  }
+
+  list(
+    scope: OrganizationScope,
+    filters: {
+      search?: string;
+      status?: ConversationStatus;
+      assignedUserId?: string;
+      automationState?: string;
+      page: number;
+      pageSize: number;
+    },
+  ) {
+    return this.client.conversation.findMany({
+      where: {
+        organizationId: scope.organizationId,
+        status: filters.status,
+        assignedUserId: filters.assignedUserId,
+        automationState: filters.automationState,
+        contact: filters.search
+          ? {
+              OR: [
+                { name: { contains: filters.search, mode: 'insensitive' } },
+                { phone: { contains: filters.search } },
+              ],
+            }
+          : undefined,
+      },
+      include: {
+        contact: true,
+        assignedUser: { select: { id: true, name: true } },
+        lead: { include: { service: true, pipelineStage: true } },
+        messages: { orderBy: { createdAt: 'desc' }, take: 1 },
+      },
+      orderBy: { lastMessageAt: 'desc' },
+      skip: (filters.page - 1) * filters.pageSize,
+      take: filters.pageSize,
+    });
+  }
+
+  count(
+    scope: OrganizationScope,
+    filters: {
+      search?: string;
+      status?: ConversationStatus;
+      assignedUserId?: string;
+      automationState?: string;
+    },
+  ) {
+    return this.client.conversation.count({
+      where: {
+        organizationId: scope.organizationId,
+        status: filters.status,
+        assignedUserId: filters.assignedUserId,
+        automationState: filters.automationState,
+        contact: filters.search
+          ? {
+              OR: [
+                { name: { contains: filters.search, mode: 'insensitive' } },
+                { phone: { contains: filters.search } },
+              ],
+            }
+          : undefined,
+      },
+    });
+  }
+
+  details(
+    scope: OrganizationScope,
+    id: string,
+    messagePage = 1,
+    messagePageSize = 20,
+  ) {
+    return this.client.conversation.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: {
+        contact: {
+          include: {
+            whatsappConsents: {
+              include: {
+                recordedByUser: { select: { id: true, name: true } },
+              },
+              orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
+              take: 10,
+            },
+          },
+        },
+        assignedUser: { select: { id: true, name: true } },
+        lead: {
+          include: {
+            service: true,
+            pipelineStage: true,
+            qualification: true,
+          },
+        },
+        messages: {
+          include: {
+            createdByUser: { select: { id: true, name: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          skip: (messagePage - 1) * messagePageSize,
+          take: messagePageSize,
+        },
+        _count: { select: { messages: true } },
+        internalNotes: {
+          include: { author: { select: { id: true, name: true } } },
+          orderBy: { createdAt: 'desc' },
+        },
+        appointments: {
+          include: {
+            service: true,
+            assignedUser: { select: { id: true, name: true, email: true } },
+          },
+          orderBy: { startsAt: 'asc' },
+        },
+      },
+    });
+  }
+
+  markRead(scope: OrganizationScope, id: string) {
+    return this.client.conversation.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { unreadCount: 0 },
+    });
+  }
+
+  assign(scope: OrganizationScope, id: string, assignedUserId: string | null) {
+    return this.client.conversation.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { assignedUserId },
+    });
+  }
+
+  updateStatus(
+    scope: OrganizationScope,
+    id: string,
+    status: ConversationStatus,
+  ) {
+    return this.client.conversation.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { status },
+    });
+  }
+
+  async transitionAutomation(
+    scope: OrganizationScope,
+    id: string,
+    toState: string,
+    data?: {
+      userId?: string;
+      reason?: string;
+      resetFailureCount?: boolean;
+      incrementFailureCount?: boolean;
+    },
+  ) {
+    const conversation = await this.findById(scope, id);
+    if (!conversation) return null;
+    const updated = await this.client.conversation.update({
+      where: { id },
+      data: {
+        automationState: toState,
+        automationFailureCount: data?.resetFailureCount
+          ? 0
+          : data?.incrementFailureCount
+            ? { increment: 1 }
+            : undefined,
+      },
+    });
+    await this.client.conversationStateTransition.create({
+      data: {
+        organizationId: scope.organizationId,
+        conversationId: id,
+        userId: data?.userId,
+        fromState: conversation.automationState,
+        toState,
+        reason: data?.reason,
+      },
+    });
+    return updated;
+  }
+
+  pauseAutomation(
+    scope: OrganizationScope,
+    id: string,
+    data: { userId?: string; reason?: string; humanRequest?: boolean },
+  ) {
+    return this.client.conversation.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: {
+        automationState: 'PAUSED',
+        automationPausedAt: new Date(),
+        automationPausedById: data.userId,
+        automationPauseReason: data.reason,
+        humanRequestedAt: data.humanRequest ? new Date() : undefined,
+        humanRequestReason: data.humanRequest ? data.reason : undefined,
+      },
+    });
+  }
+
+  requestHuman(
+    scope: OrganizationScope,
+    id: string,
+    reason: string,
+    userId?: string,
+  ) {
+    return this.client.conversation.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: {
+        automationState: 'WAITING_HUMAN',
+        automationPausedAt: new Date(),
+        automationPausedById: userId,
+        automationPauseReason: reason,
+        humanRequestedAt: new Date(),
+        humanRequestReason: reason,
+      },
+    });
+  }
+
+  resumeAutomation(scope: OrganizationScope, id: string, state: string) {
+    return this.client.conversation.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: {
+        automationState: state,
+        automationPausedAt: null,
+        automationPausedById: null,
+        automationPauseReason: null,
+        humanRequestedAt: null,
+        humanRequestReason: null,
+      },
+    });
+  }
+
+  lastStateTransition(scope: OrganizationScope, id: string) {
+    return this.client.conversationStateTransition.findFirst({
+      where: { organizationId: scope.organizationId, conversationId: id },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  addNote(
+    scope: OrganizationScope,
+    data: {
+      conversationId?: string;
+      leadId?: string;
+      authorId: string;
+      content: string;
+    },
+  ) {
+    return this.client.internalNote.create({
+      data: { organizationId: scope.organizationId, ...data },
+    });
+  }
+
+  findNote(scope: OrganizationScope, id: string) {
+    return this.client.internalNote.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: { revisions: { orderBy: { createdAt: 'desc' } } },
+    });
+  }
+
+  async editNote(
+    scope: OrganizationScope,
+    id: string,
+    editorId: string,
+    content: string,
+  ) {
+    const note = await this.findNote(scope, id);
+    if (!note) return null;
+    await this.client.internalNoteRevision.create({
+      data: {
+        organizationId: scope.organizationId,
+        noteId: id,
+        editorId,
+        previousContent: note.content,
+      },
+    });
+    return this.client.internalNote.update({
+      where: { id },
+      data: { content, editedAt: new Date() },
+    });
+  }
+}
+
+export class NotificationRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      userId: string;
+      type: string;
+      entityType: string;
+      entityId: string;
+      title: string;
+    },
+  ) {
+    return this.client.notification.create({
+      data: { organizationId: scope.organizationId, ...data },
+    });
+  }
+
+  createMany(
+    scope: OrganizationScope,
+    input: {
+      userIds: string[];
+      type: string;
+      entityType: string;
+      entityId: string;
+      title: string;
+    },
+  ) {
+    return this.client.notification.createMany({
+      data: input.userIds.map((userId) => ({
+        organizationId: scope.organizationId,
+        userId,
+        type: input.type,
+        entityType: input.entityType,
+        entityId: input.entityId,
+        title: input.title,
+      })),
+    });
+  }
+
+  listForUser(scope: OrganizationScope, userId: string) {
+    return this.client.notification.findMany({
+      where: { organizationId: scope.organizationId, userId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+  }
+
+  markRead(scope: OrganizationScope, userId: string, id: string) {
+    return this.client.notification.updateMany({
+      where: { id, organizationId: scope.organizationId, userId },
+      data: { readAt: new Date() },
+    });
+  }
+}
+
+export class MessageRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      conversationId: string;
+      direction: MessageDirection;
+      providerMessageId?: string;
+      clientMessageId?: string;
+      createdByUserId?: string;
+      whatsappInstanceId?: string;
+      type?: MessageType;
+      status?: 'PENDING' | 'QUEUED' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED';
+      content?: string;
+      rawPayload?: Prisma.InputJsonValue;
+      providerTimestamp?: Date;
+      sentAt?: Date;
+    },
+  ) {
+    return this.client.message.create({
+      data: { organizationId: scope.organizationId, ...data },
+    });
+  }
+
+  async updateProviderStatus(
+    scope: OrganizationScope,
+    providerMessageId: string,
+    status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED',
+    occurredAt: Date,
+    failureCode?: string,
+  ) {
+    const allowedCurrentStatuses = {
+      SENT: ['PENDING', 'QUEUED', 'SENT'],
+      DELIVERED: ['PENDING', 'QUEUED', 'SENT', 'DELIVERED'],
+      READ: ['PENDING', 'QUEUED', 'SENT', 'DELIVERED', 'READ'],
+      FAILED: ['PENDING', 'QUEUED', 'SENT'],
+    } as const;
+    const result = await this.client.message.updateMany({
+      where: {
+        organizationId: scope.organizationId,
+        providerMessageId,
+        status: { in: [...allowedCurrentStatuses[status]] },
+      },
+      data: {
+        status,
+        sentAt: status === 'SENT' ? occurredAt : undefined,
+        deliveredAt: status === 'DELIVERED' ? occurredAt : undefined,
+        readAt: status === 'READ' ? occurredAt : undefined,
+        failedAt: status === 'FAILED' ? occurredAt : undefined,
+        failureCode: status === 'FAILED' ? failureCode : undefined,
+      },
+    });
+    return { ...result, invalidTransition: result.count === 0 };
+  }
+
+  async markSent(
+    scope: OrganizationScope,
+    id: string,
+    providerMessageId: string,
+    sentAt: Date,
+  ) {
+    await this.client.message.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { providerMessageId, sentAt },
+    });
+    return this.client.message.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        OR: [
+          { status: { in: ['PENDING', 'QUEUED', 'SENT'] } },
+          { status: 'FAILED', failureCode: 'META_DELIVERY_UNCERTAIN' },
+        ],
+      },
+      data: { status: 'SENT', failedAt: null, failureCode: null },
+    });
+  }
+
+  markFailed(scope: OrganizationScope, id: string, failureCode: string) {
+    return this.client.message.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        status: { notIn: ['DELIVERED', 'READ'] },
+        ...(failureCode === 'META_DELIVERY_UNCERTAIN'
+          ? { providerMessageId: null }
+          : {}),
+      },
+      data: {
+        status: 'FAILED',
+        failedAt: new Date(),
+        failureCode: failureCode.slice(0, 255),
+      },
+    });
+  }
+
+  markQueuedForRetry(scope: OrganizationScope, id: string) {
+    return this.client.message.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        status: 'FAILED',
+      },
+      data: {
+        status: 'QUEUED',
+        failedAt: null,
+        failureCode: null,
+      },
+    });
+  }
+
+  findByProviderMessageId(scope: OrganizationScope, providerMessageId: string) {
+    return this.client.message.findUnique({
+      where: {
+        organizationId_providerMessageId: {
+          organizationId: scope.organizationId,
+          providerMessageId,
+        },
+      },
+    });
+  }
+
+  findByClientMessageId(scope: OrganizationScope, clientMessageId: string) {
+    return this.client.message.findUnique({
+      where: {
+        organizationId_clientMessageId: {
+          organizationId: scope.organizationId,
+          clientMessageId,
+        },
+      },
+    });
+  }
+
+  findInboundById(scope: OrganizationScope, id: string) {
+    return this.client.message.findFirst({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        direction: 'INBOUND',
+      },
+    });
+  }
+
+  deleteInbound(scope: OrganizationScope, id: string) {
+    return this.client.message.deleteMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        direction: 'INBOUND',
+      },
+    });
+  }
+
+  findLatestForConversation(scope: OrganizationScope, conversationId: string) {
+    return this.client.message.findFirst({
+      where: { organizationId: scope.organizationId, conversationId },
+      select: { createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  findOutboundPolicyContext(scope: OrganizationScope, id: string) {
+    return this.client.message.findFirst({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        direction: 'OUTBOUND',
+      },
+      include: {
+        whatsappInstance: true,
+        conversation: {
+          include: {
+            contact: {
+              include: {
+                whatsappConsents: {
+                  orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
+                  take: 1,
+                },
+              },
+            },
+            messages: {
+              where: { direction: 'INBOUND' },
+              select: { createdAt: true, providerTimestamp: true },
+              orderBy: [
+                { providerTimestamp: { sort: 'desc', nulls: 'last' } },
+                { createdAt: 'desc' },
+              ],
+              take: 1,
+            },
+          },
+        },
+      },
+    });
+  }
+
+  listForConversation(scope: OrganizationScope, conversationId: string) {
+    return this.client.message.findMany({
+      where: { organizationId: scope.organizationId, conversationId },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+}
+
+export class AppointmentRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  acquireOrganizationLock(organizationId: string) {
+    return this.client
+      .$queryRaw(
+        Prisma.sql`
+          SELECT 1::integer AS locked
+          FROM (
+            SELECT pg_advisory_xact_lock(
+              hashtextextended(${`appointments:${organizationId}`}, 0)
+            )
+          ) acquired
+        `,
+      )
+      .then(() => undefined);
+  }
+
+  list(
+    scope: OrganizationScope,
+    filters: {
+      from: Date;
+      to: Date;
+      status?: AppointmentStatus;
+    },
+  ) {
+    return this.client.appointment.findMany({
+      where: {
+        organizationId: scope.organizationId,
+        startsAt: { gte: filters.from, lt: filters.to },
+        status: filters.status,
+      },
+      include: {
+        contact: true,
+        service: true,
+        lead: { select: { id: true, status: true } },
+        conversation: { select: { id: true, status: true } },
+        assignedUser: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { startsAt: 'asc' },
+      take: 500,
+    });
+  }
+
+  findById(scope: OrganizationScope, id: string) {
+    return this.client.appointment.findFirst({
+      where: { id, organizationId: scope.organizationId },
+      include: {
+        contact: true,
+        service: true,
+        lead: true,
+        conversation: { include: { whatsappInstance: true } },
+        assignedUser: { select: { id: true, name: true, email: true } },
+      },
+    });
+  }
+
+  findLatestScheduledForConversation(
+    scope: OrganizationScope,
+    conversationId: string,
+  ) {
+    return this.client.appointment.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        conversationId,
+        status: 'SCHEDULED',
+      },
+      include: {
+        contact: true,
+        service: true,
+        conversation: { include: { whatsappInstance: true } },
+        assignedUser: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { startsAt: 'desc' },
+    });
+  }
+
+  listScheduledBetween(
+    scope: OrganizationScope,
+    startsBefore: Date,
+    endsAfter: Date,
+  ) {
+    return this.client.appointment.findMany({
+      where: {
+        organizationId: scope.organizationId,
+        status: 'SCHEDULED',
+        startsAt: { lt: startsBefore },
+        endsAt: { gt: endsAfter },
+      },
+      orderBy: { startsAt: 'asc' },
+    });
+  }
+
+  findConflict(
+    scope: OrganizationScope,
+    startsAt: Date,
+    endsAt: Date,
+    excludeId?: string,
+  ) {
+    return this.client.appointment.findFirst({
+      where: {
+        organizationId: scope.organizationId,
+        id: excludeId ? { not: excludeId } : undefined,
+        status: 'SCHEDULED',
+        startsAt: { lt: endsAt },
+        endsAt: { gt: startsAt },
+      },
+    });
+  }
+
+  create(
+    scope: OrganizationScope,
+    data: {
+      leadId: string;
+      conversationId: string;
+      contactId: string;
+      serviceId: string;
+      assignedUserId?: string;
+      startsAt: Date;
+      endsAt: Date;
+      timezone: string;
+      source?: string;
+      meetingUrl?: string;
+      meetingLocation?: string;
+      notes?: string;
+    },
+  ) {
+    return this.client.appointment.create({
+      data: { organizationId: scope.organizationId, ...data },
+    });
+  }
+
+  setCalendarEvent(
+    scope: OrganizationScope,
+    id: string,
+    data: {
+      externalCalendarEventId: string;
+      meetingUrl?: string | null;
+      meetingLocation?: string | null;
+    },
+  ) {
+    return this.client.appointment.update({
+      where: { id, organizationId: scope.organizationId },
+      data,
+    });
+  }
+
+  reschedule(
+    scope: OrganizationScope,
+    id: string,
+    data: { startsAt: Date; endsAt: Date },
+  ) {
+    return this.client.appointment.update({
+      where: { id, organizationId: scope.organizationId },
+      data: {
+        ...data,
+        canceledAt: null,
+        cancellationReason: null,
+      },
+    });
+  }
+
+  cancel(scope: OrganizationScope, id: string, reason?: string) {
+    return this.client.appointment.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        status: 'SCHEDULED',
+      },
+      data: {
+        status: 'CANCELED',
+        canceledAt: new Date(),
+        cancellationReason: reason,
+      },
+    });
+  }
+
+  complete(
+    scope: OrganizationScope,
+    id: string,
+    status: 'COMPLETED' | 'NO_SHOW',
+  ) {
+    return this.client.appointment.updateMany({
+      where: {
+        id,
+        organizationId: scope.organizationId,
+        status: 'SCHEDULED',
+      },
+      data: { status, completedAt: new Date() },
+    });
+  }
+
+  assign(scope: OrganizationScope, id: string, assignedUserId: string | null) {
+    return this.client.appointment.updateMany({
+      where: { id, organizationId: scope.organizationId },
+      data: { assignedUserId },
+    });
+  }
+}
+
+export class DashboardRepository {
+  constructor(private readonly client: DatabaseClient) {}
+
+  async summary(scope: OrganizationScope, range: { from: Date; to: Date }) {
+    const createdAt = { gte: range.from, lte: range.to };
+    const [
+      newLeads,
+      qualifiedLeads,
+      awaitingHuman,
+      awaitingReturn,
+      unansweredConversations,
+      wonLeads,
+      lostLeads,
+    ] = await Promise.all([
+      this.client.lead.count({
+        where: { organizationId: scope.organizationId, createdAt },
+      }),
+      this.client.lead.count({
+        where: {
+          organizationId: scope.organizationId,
+          status: 'QUALIFIED',
+          updatedAt: createdAt,
+        },
+      }),
+      this.client.conversation.count({
+        where: {
+          organizationId: scope.organizationId,
+          automationState: 'WAITING_HUMAN',
+          status: { not: 'CLOSED' },
+        },
+      }),
+      this.client.lead.count({
+        where: {
+          organizationId: scope.organizationId,
+          status: 'NURTURING',
+        },
+      }),
+      this.client.conversation.count({
+        where: {
+          organizationId: scope.organizationId,
+          unreadCount: { gt: 0 },
+          status: { not: 'CLOSED' },
+        },
+      }),
+      this.client.lead.count({
+        where: {
+          organizationId: scope.organizationId,
+          status: 'WON',
+          wonAt: createdAt,
+        },
+      }),
+      this.client.lead.count({
+        where: {
+          organizationId: scope.organizationId,
+          status: 'LOST',
+          lostAt: createdAt,
+        },
+      }),
+    ]);
+    return {
+      newLeads,
+      qualifiedLeads,
+      awaitingHuman,
+      awaitingReturn,
+      unansweredConversations,
+      wonLeads,
+      lostLeads,
+      updatedAt: new Date(),
+    };
+  }
+
+  async funnel(
+    scope: OrganizationScope,
+    filters: {
+      from: Date;
+      to: Date;
+      serviceId?: string;
+      ownerId?: string;
+    },
+  ) {
+    const where: Prisma.LeadWhereInput = {
+      organizationId: scope.organizationId,
+      serviceId: filters.serviceId,
+      ownerId: filters.ownerId,
+      createdAt: { gte: filters.from, lte: filters.to },
+    };
+    const [stageCounts, stageDefinitions, status, lossReasons] =
+      await Promise.all([
+        this.client.lead.groupBy({
+          by: ['pipelineStageId'],
+          where,
+          _count: { _all: true },
+        }),
+        this.client.pipelineStage.findMany({
+          where: { organizationId: scope.organizationId },
+          select: { id: true, name: true, position: true },
+          orderBy: { position: 'asc' },
+        }),
+        this.client.lead.groupBy({
+          by: ['status'],
+          where,
+          _count: { _all: true },
+        }),
+        this.client.lead.groupBy({
+          by: ['lostReason'],
+          where: { ...where, status: 'LOST' },
+          _count: { _all: true },
+        }),
+      ]);
+    const total = status.reduce((sum, item) => sum + item._count._all, 0);
+    const won = status.find((item) => item.status === 'WON')?._count._all ?? 0;
+    return {
+      stages: stageDefinitions.map((stage) => ({
+        ...stage,
+        count:
+          stageCounts.find((item) => item.pipelineStageId === stage.id)?._count
+            ._all ?? 0,
+      })),
+      statuses: status,
+      lossReasons,
+      total,
+      conversionRate: total ? won / total : 0,
+    };
+  }
+
+  responseTimes(scope: OrganizationScope, range: { from: Date; to: Date }) {
+    return this.client.$queryRaw<
+      Array<{
+        userId: string | null;
+        userName: string | null;
+        responses: bigint;
+        averageSeconds: number | null;
+        overLimit: bigint;
+      }>
+    >(Prisma.sql`
+      WITH response_pairs AS (
+        SELECT
+          inbound."conversationId",
+          response."createdByUserId" AS "userId",
+          EXTRACT(EPOCH FROM (response."createdAt" - inbound."createdAt")) AS seconds
+        FROM "Message" inbound
+        JOIN LATERAL (
+          SELECT outbound."createdAt", outbound."createdByUserId"
+          FROM "Message" outbound
+          WHERE outbound."organizationId" = inbound."organizationId"
+            AND outbound."conversationId" = inbound."conversationId"
+            AND outbound."direction" = 'OUTBOUND'
+            AND outbound."createdByUserId" IS NOT NULL
+            AND outbound."createdAt" > inbound."createdAt"
+          ORDER BY outbound."createdAt"
+          LIMIT 1
+        ) response ON TRUE
+        WHERE inbound."organizationId" = ${scope.organizationId}::uuid
+          AND inbound."direction" = 'INBOUND'
+          AND inbound."createdAt" BETWEEN ${range.from} AND ${range.to}
+      )
+      SELECT
+        pairs."userId",
+        users."name" AS "userName",
+        COUNT(*) AS responses,
+        AVG(pairs.seconds)::float AS "averageSeconds",
+        COUNT(*) FILTER (WHERE pairs.seconds > 900) AS "overLimit"
+      FROM response_pairs pairs
+      LEFT JOIN "User" users ON users."id" = pairs."userId"
+      GROUP BY pairs."userId", users."name"
+      ORDER BY "averageSeconds" ASC
+    `);
+  }
+
+  async operationalMetrics(scope: OrganizationScope) {
+    const [messageStatuses, waitingHuman, scheduledAppointments] =
+      await Promise.all([
+        this.client.message.groupBy({
+          by: ['status'],
+          where: { organizationId: scope.organizationId },
+          _count: { _all: true },
+        }),
+        this.client.conversation.count({
+          where: {
+            organizationId: scope.organizationId,
+            automationState: 'WAITING_HUMAN',
+            status: { not: 'CLOSED' },
+          },
+        }),
+        this.client.appointment.count({
+          where: {
+            organizationId: scope.organizationId,
+            status: 'SCHEDULED',
+            startsAt: {
+              gte: new Date(),
+              lte: new Date(Date.now() + 7 * 24 * 60 * 60_000),
+            },
+          },
+        }),
+      ]);
+    return {
+      messages: Object.fromEntries(
+        messageStatuses.map((item) => [item.status, item._count._all]),
+      ),
+      waitingHuman,
+      scheduledAppointments,
+      collectedAt: new Date(),
+    };
+  }
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'P2002'
+  );
+}
+
+export type Repositories = {
+  organizations: OrganizationRepository;
+  users: UserRepository;
+  sessions: SessionRepository;
+  auditLogs: AuditLogRepository;
+  whatsappInstances: WhatsAppInstanceRepository;
+  contacts: ContactRepository;
+  services: ServiceRepository;
+  pipelines: PipelineRepository;
+  leads: LeadRepository;
+  conversations: ConversationRepository;
+  messages: MessageRepository;
+  appointments: AppointmentRepository;
+  dashboard: DashboardRepository;
+  notifications: NotificationRepository;
+};
+
+export function createRepositories(client: DatabaseClient): Repositories {
+  return {
+    organizations: new OrganizationRepository(client),
+    users: new UserRepository(client),
+    sessions: new SessionRepository(client),
+    auditLogs: new AuditLogRepository(client),
+    whatsappInstances: new WhatsAppInstanceRepository(client),
+    contacts: new ContactRepository(client),
+    services: new ServiceRepository(client),
+    pipelines: new PipelineRepository(client),
+    leads: new LeadRepository(client),
+    conversations: new ConversationRepository(client),
+    messages: new MessageRepository(client),
+    appointments: new AppointmentRepository(client),
+    dashboard: new DashboardRepository(client),
+    notifications: new NotificationRepository(client),
+  };
+}

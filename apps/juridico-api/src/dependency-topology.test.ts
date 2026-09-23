@@ -3,10 +3,12 @@ import { createRequire } from 'node:module';
 
 import { expect, test } from 'bun:test';
 
+// Só o que é do Jurídico: a API contábil deixou de ser comparada na
+// separação (entrega 017). Uma segunda cópia do Nest entre estes três derruba
+// a injeção de dependência (guardrails 11.1).
 const consumers = [
   new URL('../package.json', import.meta.url),
-  new URL('../../api/package.json', import.meta.url),
-  new URL('../../../packages/auth/package.json', import.meta.url),
+  new URL('../../../packages/juridico-auth/package.json', import.meta.url),
   new URL('../../../packages/crm/package.json', import.meta.url),
 ];
 
@@ -19,7 +21,7 @@ async function resolvedCopies(dependency: string) {
   );
 }
 
-test('dependency topology: both APIs, auth and CRM load the same Nest runtime', async () => {
+test('dependency topology: API, auth and CRM of the Jurídico load the same Nest runtime', async () => {
   for (const dependency of [
     '@nestjs/common',
     '@nestjs/core',

@@ -3,13 +3,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
 import {
   createRepositories,
   getPrismaClient,
   type Prisma,
   withTransaction,
-} from '@pacec/database';
+} from '@pacec/juridico-database';
 
 // Minimal settings surface shared by both products: organization settings,
 // message templates and pipeline stages. Service-catalog management
@@ -23,12 +23,6 @@ export class CrmSettingsService {
 
   listServices(user: AuthenticatedUser): unknown {
     return this.repositories().services.list({
-      organizationId: user.organizationId,
-    });
-  }
-
-  listTemplates(user: AuthenticatedUser): unknown {
-    return this.repositories().templates.list({
       organizationId: user.organizationId,
     });
   }
@@ -137,46 +131,6 @@ export class CrmSettingsService {
         postClosingFollowUpsEnabled: updated.postClosingFollowUpsEnabled,
         postClosingFollowUpSettings: updated.postClosingFollowUpSettings,
       };
-    });
-  }
-
-  async createTemplate(
-    user: AuthenticatedUser,
-    input: {
-      code?: string;
-      content?: string;
-      variables?: string[];
-      isDefault?: boolean;
-    },
-  ) {
-    const code = input.code?.trim().toLowerCase();
-    const content = input.content?.trim();
-    if (!code || !/^[a-z0-9_]+$/.test(code) || !content) {
-      throw new BadRequestException('Invalid template.');
-    }
-    const referencedVariables = [
-      ...content.matchAll(/\{\{([a-zA-Z0-9_]+)\}\}/g),
-    ].map((match) => match[1]);
-    const declared = new Set(input.variables ?? []);
-    if (referencedVariables.some((variable) => !declared.has(variable))) {
-      throw new BadRequestException('Template has undeclared variables.');
-    }
-    return withTransaction(async (repositories) => {
-      const scope = { organizationId: user.organizationId };
-      const template = await repositories.templates.createVersion(scope, {
-        code,
-        content,
-        variables: input.variables ?? [],
-        isDefault: input.isDefault,
-      });
-      await repositories.auditLogs.record(scope, {
-        userId: user.id,
-        entityType: 'MessageTemplate',
-        entityId: template.id,
-        action: 'MESSAGE_TEMPLATE_CREATED',
-        after: { code, version: template.version },
-      });
-      return template;
     });
   }
 }

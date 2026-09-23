@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
 
 /**
  * The service catalogue belongs to whoever runs the system, not to the
@@ -29,9 +29,10 @@ export function isSystemAdmin(
 export function requireSystemAdmin(
   user: Pick<AuthenticatedUser, 'id'>,
   environment: NodeJS.ProcessEnv = process.env,
+  // O que a pessoa tentou fazer, para a recusa dizer qual porta bateu. O
+  // padrão mantém a mensagem do catálogo, que veio primeiro.
+  acao = 'altera o catálogo de serviços',
 ): void {
   if (!isSystemAdmin(user, environment))
-    throw new ForbiddenException(
-      'Somente o responsável pelo sistema altera o catálogo de serviços.',
-    );
+    throw new ForbiddenException(`Somente o responsável pelo sistema ${acao}.`);
 }

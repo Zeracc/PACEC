@@ -1,0 +1,35 @@
+{
+  "name": "@pacec/juridico-auth",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./auth.controller": "./src/auth.controller.ts",
+    "./auth.service": "./src/auth.service.ts",
+    "./password.service": "./src/password.service.ts",
+    "./token.service": "./src/token.service.ts",
+    "./guards": "./src/guards.ts",
+    "./decorators": "./src/decorators.ts",
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test src/*.test.ts"
+  },
+  "dependencies": {
+    "@pacec/config": "workspace:*",
+    "@pacec/juridico-database": "workspace:*",
+    "@pacec/logger": "workspace:*",
+    "jose": "^6.1.3",
+    "express": "^5.2.1",
+    "@types/express": "^5.0.5"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "12.0.3",
+    "@nestjs/core": "12.0.3",
+    "@nestjs/swagger": "12.0.1"
+  }
+}

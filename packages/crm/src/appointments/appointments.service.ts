@@ -3,16 +3,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
+import { panelReplyDelivery } from '@pacec/judicial-store';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
 import {
   type AppointmentStatus,
   createRepositories,
   getPrismaClient,
+  type Prisma,
   type Repositories,
   withTransaction,
-} from '@pacec/database';
+} from '@pacec/juridico-database';
 
-import { followUpRules, scheduleAfter } from '../followups/rules.js';
 import { AppointmentSchedulingService } from './appointment-scheduling.service.js';
 
 const appointmentStatuses: AppointmentStatus[] = [
@@ -65,7 +66,7 @@ export class AppointmentsService {
       throw new BadRequestException('Lead and start time are required.');
     }
     const startsAt = this.date(input.startsAt);
-    return withTransaction(async (repositories) => {
+    return withTransaction(async (repositories, transaction) => {
       const scope = { organizationId: user.organizationId };
       const lead = await repositories.leads.findDetails(scope, input.leadId!);
       if (!lead?.service) {
@@ -131,15 +132,6 @@ export class AppointmentsService {
         'MEETING_SCHEDULED',
         { reason: 'MEETING_SCHEDULED_FROM_PANEL', userId: user.id },
       );
-      await this.scheduleReminders(
-        repositories,
-        user.organizationId,
-        lead.id,
-        conversation.id,
-        appointment.id,
-        appointment.startsAt,
-        appointment.timezone,
-      );
       const detailedAppointment = await repositories.appointments.findById(
         scope,
         appointment.id,
@@ -147,6 +139,8 @@ export class AppointmentsService {
       if (detailedAppointment) {
         await this.enqueueConfirmation(
           repositories,
+          transaction,
+          user.id,
           detailedAppointment,
           appointment,
           'scheduled',
@@ -157,7 +151,7 @@ export class AppointmentsService {
   }
 
   async cancel(user: AuthenticatedUser, id: string, reason?: string) {
-    return withTransaction(async (repositories) => {
+    return withTransaction(async (repositories, transaction) => {
       const scope = { organizationId: user.organizationId };
       const appointment = await repositories.appointments.findById(scope, id);
       if (!appointment) throw new NotFoundException('Appointment not found.');
@@ -189,11 +183,6 @@ export class AppointmentsService {
         'MEETING_CANCELED',
         { reason: 'APPOINTMENT_CANCELED', userId: user.id },
       );
-      await repositories.followUps.cancelPendingForAppointment(
-        scope,
-        appointment.id,
-        'APPOINTMENT_CANCELED',
-      );
       await repositories.leads.recordHistory(scope, appointment.leadId, {
         userId: user.id,
         action: 'APPOINTMENT_CANCELED',
@@ -207,6 +196,17 @@ export class AppointmentsService {
         action: 'APPOINTMENT_CANCELED',
         after: { reason: cancellationReason },
       });
+      // Marcar e remarcar avisavam o cliente; cancelar, não. Quem não é
+      // avisado aparece para uma reunião que não existe mais (achado 6 da
+      // homologação). Concluir segue sem aviso: não há nada a informar.
+      await this.enqueueConfirmation(
+        repositories,
+        transaction,
+        user.id,
+        appointment,
+        appointment,
+        'canceled',
+      );
       return { canceled: true };
     });
   }
@@ -251,13 +251,6 @@ export class AppointmentsService {
         status === 'COMPLETED' ? 'MEETING_COMPLETED' : 'APPOINTMENT_NO_SHOW',
         user.id,
       );
-      await repositories.followUps.cancelPendingForAppointment(
-        scope,
-        appointment.id,
-        status === 'COMPLETED'
-          ? 'APPOINTMENT_COMPLETED'
-          : 'APPOINTMENT_NO_SHOW',
-      );
       await repositories.leads.recordHistory(scope, appointment.leadId, {
         userId: user.id,
         action: status === 'COMPLETED' ? 'APPOINTMENT_COMPLETED' : 'NO_SHOW',
@@ -286,19 +279,6 @@ export class AppointmentsService {
         action: status === 'COMPLETED' ? 'APPOINTMENT_COMPLETED' : 'NO_SHOW',
         after: meetingNotes ? { meetingNotes } : undefined,
       });
-      if (status === 'NO_SHOW') {
-        await repositories.followUps.schedule(scope, {
-          leadId: appointment.leadId,
-          conversationId: appointment.conversationId,
-          appointmentId: appointment.id,
-          purpose: followUpRules.appointmentNoShow.purpose,
-          deduplicationKey: `appointment:${appointment.id}:no-show`,
-          scheduledAt: scheduleAfter(
-            followUpRules.appointmentNoShow.delayMinutes,
-          ),
-          content: followUpRules.appointmentNoShow.content,
-        });
-      }
       return { status };
     });
   }
@@ -331,11 +311,6 @@ export class AppointmentsService {
         lostReason,
         nextActionAt: null,
       });
-      await repositories.followUps.cancelPendingForLead(
-        scope,
-        appointment.leadId,
-        'LEAD_LOST',
-      );
       await repositories.conversations.requestHuman(
         scope,
         appointment.conversationId,
@@ -360,16 +335,6 @@ export class AppointmentsService {
         entityId: appointment.id,
         action: 'LEAD_LOST_AFTER_APPOINTMENT',
         after: { leadId: appointment.leadId, lostReason },
-      });
-      await repositories.outbox.enqueue(scope, {
-        type: 'DOMAIN_EVENT',
-        payload: {
-          eventName: 'LeadLost',
-          aggregateType: 'Lead',
-          aggregateId: appointment.leadId,
-          organizationId: user.organizationId,
-          occurredAt: now.toISOString(),
-        },
       });
       return { status: 'LOST' as const };
     });
@@ -407,7 +372,7 @@ export class AppointmentsService {
     startsAtValue?: string,
   ) {
     const startsAt = this.date(startsAtValue);
-    return withTransaction(async (repositories) => {
+    return withTransaction(async (repositories, transaction) => {
       const scope = { organizationId: user.organizationId };
       const appointment = await repositories.appointments.findById(scope, id);
       if (!appointment) throw new NotFoundException('Appointment not found.');
@@ -428,20 +393,6 @@ export class AppointmentsService {
           'The selected time is outside availability or already reserved.',
         );
       }
-      await repositories.followUps.cancelPendingForAppointment(
-        scope,
-        id,
-        'APPOINTMENT_RESCHEDULED',
-      );
-      await this.scheduleReminders(
-        repositories,
-        user.organizationId,
-        appointment.leadId,
-        appointment.conversationId,
-        id,
-        updated.startsAt,
-        updated.timezone,
-      );
       await repositories.leads.update(scope, appointment.leadId, {
         nextActionAt: updated.startsAt,
       });
@@ -461,6 +412,8 @@ export class AppointmentsService {
       });
       await this.enqueueConfirmation(
         repositories,
+        transaction,
+        user.id,
         appointment,
         updated,
         'rescheduled',
@@ -469,38 +422,10 @@ export class AppointmentsService {
     });
   }
 
-  private async scheduleReminders(
-    repositories: Repositories,
-    organizationId: string,
-    leadId: string,
-    conversationId: string,
-    appointmentId: string,
-    startsAt: Date,
-    timezone: string,
-  ) {
-    const formatted = this.scheduling.formatSlot(startsAt, timezone);
-    for (const { hoursBefore } of followUpRules.appointmentReminders) {
-      const scheduledAt = new Date(
-        startsAt.getTime() - hoursBefore * 60 * 60_000,
-      );
-      if (scheduledAt <= new Date()) continue;
-      await repositories.followUps.schedule(
-        { organizationId },
-        {
-          leadId,
-          conversationId,
-          appointmentId,
-          purpose: 'APPOINTMENT_REMINDER',
-          deduplicationKey: `appointment:${appointmentId}:${hoursBefore}h:${startsAt.toISOString()}`,
-          scheduledAt,
-          content: `Lembrete: sua reunião está marcada para ${formatted}.`,
-        },
-      );
-    }
-  }
-
   private async enqueueConfirmation(
     repositories: Repositories,
+    transaction: Prisma.TransactionClient,
+    userId: string,
     previous: {
       organizationId: string;
       conversationId: string;
@@ -519,17 +444,28 @@ export class AppointmentsService {
       meetingUrl: string | null;
       meetingLocation: string | null;
     },
-    kind: 'scheduled' | 'rescheduled',
+    kind: 'scheduled' | 'rescheduled' | 'canceled',
   ) {
     if (!previous?.conversation.whatsappInstance) return;
     const scope = { organizationId: previous.organizationId };
     const details = appointment.meetingUrl ?? appointment.meetingLocation;
-    const text = `Sua reunião ${
-      kind === 'scheduled' ? 'está agendada' : 'foi reagendada'
-    } para ${this.scheduling.formatSlot(
+    const quando = this.scheduling.formatSlot(
       appointment.startsAt,
       appointment.timezone,
-    )}.${details ? ` Acesso/local: ${details}.` : ''} Caso queira remarcar ou cancelar, responda REMARCAR ou CANCELAR. Se tiver alguma dúvida sobre o encontro, descreva-a aqui; ela será registrada para o especialista.`;
+    );
+    // O texto anterior mandava responder REMARCAR ou CANCELAR; nenhuma das
+    // duas palavras existe no interpretador de comandos do WhatsApp
+    // (`parseJudicialCommand`), então o cliente recebia o menu de volta.
+    // Achado 8 da homologação: prometer comando que não existe é pior do que
+    // não oferecer nenhum.
+    const ajuda =
+      'Se precisar remarcar ou cancelar, responda por aqui que a equipe do escritório ajuda.';
+    const text =
+      kind === 'canceled'
+        ? `Sua reunião de ${quando} foi cancelada. Se quiser marcar outro horário, responda por aqui que a equipe do escritório ajuda.`
+        : `Sua reunião ${
+            kind === 'scheduled' ? 'está agendada' : 'foi reagendada'
+          } para ${quando}.${details ? ` Acesso/local: ${details}.` : ''} ${ajuda} Se tiver alguma dúvida sobre o encontro, descreva-a aqui; ela será registrada para o especialista.`;
     const clientMessageId = randomUUID();
     const message = await repositories.messages.create(scope, {
       conversationId: previous.conversationId,
@@ -540,21 +476,19 @@ export class AppointmentsService {
       status: 'QUEUED',
       content: text,
     });
-    await repositories.outbox.enqueue(scope, {
-      type: 'WHATSAPP_SEND',
-      conversationId: previous.conversationId,
-      messageId: message.id,
-      payload: {
-        organizationId: previous.organizationId,
-        messageId: message.id,
-        clientMessageId,
-        recipientPhone: previous.contact.phone,
-        content: { kind: 'text', text },
-        provider: previous.conversation.whatsappInstance.provider,
-        externalInstanceId:
-          previous.conversation.whatsappInstance.externalInstanceId,
-      },
+    // Mesma fila das respostas do painel e do robô: a outbox do Contábil não
+    // é consumida no Jurídico, então esta confirmação nunca saía (entrega 021,
+    // mesmo defeito da entrega 019).
+    const entrega = panelReplyDelivery({
+      organizationId: previous.organizationId,
+      instanceExternalId:
+        previous.conversation.whatsappInstance.externalInstanceId,
+      phone: previous.contact.phone,
+      text,
+      crmMessageId: message.id,
+      approvedByUserId: userId,
     });
+    await transaction.$executeRawUnsafe(entrega.sql, ...entrega.values);
   }
 
   private async movePipelineStage(

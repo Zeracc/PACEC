@@ -5,16 +5,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
 import {
   evaluateWhatsAppOutboundPolicy,
   WHATSAPP_QUALITY_POLICY,
 } from '@pacec/contracts';
+import { panelReplyDelivery, panelReplyRetry } from '@pacec/judicial-store';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
 import {
   createRepositories,
   getPrismaClient,
   withTransaction,
-} from '@pacec/database';
+} from '@pacec/juridico-database';
 
 @Injectable()
 export class ConversationsService {
@@ -90,7 +91,7 @@ export class ConversationsService {
     }
     const clientMessageId = input.clientMessageId?.trim() || randomUUID();
 
-    return withTransaction(async (repositories) => {
+    return withTransaction(async (repositories, transaction) => {
       const scope = { organizationId: currentUser.organizationId };
       const existingMessage = await repositories.messages.findByClientMessageId(
         scope,
@@ -160,20 +161,18 @@ export class ConversationsService {
         status: 'QUEUED',
         content: text,
       });
-      await repositories.outbox.enqueue(scope, {
-        type: 'WHATSAPP_SEND',
-        conversationId,
-        messageId: message.id,
-        payload: {
-          organizationId: currentUser.organizationId,
-          messageId: message.id,
-          clientMessageId,
-          recipientPhone: conversation.contact.phone,
-          content: { kind: 'text', text },
-          provider: conversation.whatsappInstance.provider,
-          externalInstanceId: conversation.whatsappInstance.externalInstanceId,
-        },
+      // Fila do worker do Jurídico, a mesma das respostas automáticas. Vai na
+      // transação da mensagem: entrega perdida deixaria a resposta parada em
+      // "na fila" para sempre, que era o defeito corrigido na entrega 019.
+      const entrega = panelReplyDelivery({
+        organizationId: currentUser.organizationId,
+        instanceExternalId: conversation.whatsappInstance.externalInstanceId,
+        phone: conversation.contact.phone,
+        text,
+        crmMessageId: message.id,
+        approvedByUserId: currentUser.id,
       });
+      await transaction.$executeRawUnsafe(entrega.sql, ...entrega.values);
       await repositories.conversations.updateLastMessage(
         scope,
         conversationId,
@@ -188,32 +187,19 @@ export class ConversationsService {
     });
   }
 
-  async retryDeadLetter(
-    currentUser: AuthenticatedUser,
-    outboxMessageId: string,
-  ) {
-    return withTransaction(async (repositories) => {
-      const scope = { organizationId: currentUser.organizationId };
-      const result = await repositories.outbox.requeue(scope, outboxMessageId);
-      if (!result.count) throw new NotFoundException('Dead letter not found.');
-      await repositories.auditLogs.record(scope, {
-        userId: currentUser.id,
-        entityType: 'OutboxMessage',
-        entityId: outboxMessageId,
-        action: 'OUTBOX_REQUEUED',
-      });
-      return { requeued: true };
-    });
-  }
-
   async retryFailedMessage(currentUser: AuthenticatedUser, messageId: string) {
-    return withTransaction(async (repositories) => {
+    return withTransaction(async (repositories, transaction) => {
       const scope = { organizationId: currentUser.organizationId };
-      const result = await repositories.outbox.requeueByMessageId(
-        scope,
-        messageId,
+      // Fila do Jurídico: envio incerto não volta por aqui (guardrails 3.4).
+      const retry = panelReplyRetry({
+        organizationId: currentUser.organizationId,
+        crmMessageId: messageId,
+      });
+      const devolvidas = await transaction.$queryRawUnsafe<{ id: string }[]>(
+        retry.sql,
+        ...retry.values,
       );
-      if (!result.count) {
+      if (!devolvidas.length) {
         throw new NotFoundException(
           'Failed message is not available for retry.',
         );
@@ -328,16 +314,6 @@ export class ConversationsService {
             qualificationStatus: 'NOT_STARTED',
           },
         });
-        await repositories.outbox.enqueue(scope, {
-          type: 'DOMAIN_EVENT',
-          payload: {
-            eventName: 'LeadCreated',
-            aggregateType: 'Lead',
-            aggregateId: lead.id,
-            organizationId: currentUser.organizationId,
-            occurredAt: new Date().toISOString(),
-          },
-        });
       }
 
       if (lead.status !== 'LOST') {
@@ -368,28 +344,8 @@ export class ConversationsService {
           before: { status: lead.status },
           after: { status: 'LOST', lostReason: reason },
         });
-        await repositories.outbox.enqueue(scope, {
-          type: 'DOMAIN_EVENT',
-          payload: {
-            eventName: 'LeadLost',
-            aggregateType: 'Lead',
-            aggregateId: lead.id,
-            organizationId: currentUser.organizationId,
-            occurredAt: now.toISOString(),
-          },
-        });
       }
 
-      await repositories.followUps.cancelPendingForConversation(
-        scope,
-        conversationId,
-        'LEAD_LOST',
-      );
-      await repositories.followUps.cancelPendingForLead(
-        scope,
-        lead.id,
-        'LEAD_LOST',
-      );
       await repositories.conversations.transitionAutomation(
         scope,
         conversationId,
@@ -423,12 +379,6 @@ export class ConversationsService {
         id,
         'ASSUMED_BY_AGENT',
         currentUser.id,
-      );
-      await repositories.followUps.cancelPendingForConversation(
-        scope,
-        id,
-        'ASSUMED_BY_AGENT',
-        'LEAD_NURTURE',
       );
       if (conversation.leadId) {
         await repositories.leads.update(scope, conversation.leadId, {
@@ -471,11 +421,6 @@ export class ConversationsService {
           userId: currentUser.id,
           reason,
         });
-        await repositories.followUps.cancelPendingForConversation(
-          scope,
-          id,
-          'AUTOMATION_PAUSED',
-        );
         if (conversation.leadId) {
           await repositories.leads.update(scope, conversation.leadId, {
             nextActionAt: null,

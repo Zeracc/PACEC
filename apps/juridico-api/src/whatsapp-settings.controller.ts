@@ -9,14 +9,14 @@ import {
   Param,
   Post,
 } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
-import { CurrentUser, RequirePermissions } from '@pacec/auth';
 import { decryptSecret, encryptSecret } from '@pacec/config/secret-crypto';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
+import { CurrentUser, RequirePermissions } from '@pacec/juridico-auth';
 import {
   createRepositories,
   getPrismaClient,
   withTransaction,
-} from '@pacec/database';
+} from '@pacec/juridico-database';
 import { MetaCloudWhatsAppProvider } from '@pacec/whatsapp';
 import { z } from 'zod';
 

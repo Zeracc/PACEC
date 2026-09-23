@@ -17,10 +17,10 @@ import {
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
-import { type AuthenticatedUser, CurrentUser } from '@pacec/auth';
 import { JudicialStore } from '@pacec/judicial-store';
 import { JudicialCaseUpdateStore } from '@pacec/judicial-store/case-updates';
 import { loadJudicialWhatsAppEnvironment } from '@pacec/judicial-whatsapp';
+import { type AuthenticatedUser, CurrentUser } from '@pacec/juridico-auth';
 import { z } from 'zod';
 
 // Intimação do DJEN ligada ao processo: revisar, não comunicar ou aprovar o

@@ -5,7 +5,11 @@ import { PGlite } from '@electric-sql/pglite';
 import type { JudicialSnapshot } from '@pacec/judicial';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
-import { JudicialMessagingStore, JudicialStore } from './index.js';
+import {
+  JudicialMessagingStore,
+  JudicialStore,
+  panelReplyDelivery,
+} from './index.js';
 
 // Real SQL engine (Postgres WASM); not a multi-process locking test.
 const db = new PGlite();
@@ -34,7 +38,7 @@ const org = randomUUID(),
   legalInstance = randomUUID();
 beforeAll(async () => {
   const directory = new URL(
-    '../../database/prisma/migrations/',
+    '../../juridico-database/prisma/migrations/',
     import.meta.url,
   );
   for (const name of (await readdir(directory)).sort()) {
@@ -284,14 +288,23 @@ test('WhatsApp SQL: receipt is idempotent, query and reply survive repository re
        (SELECT count(*)::int FROM "Lead" WHERE "organizationId"=$1 AND "contactId"=$2) AS leads,
        (SELECT count(*)::int FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2) AS conversations,
        (SELECT count(*)::int FROM "Message" m JOIN "Conversation" c ON c.id=m."conversationId" WHERE c."organizationId"=$1 AND c."contactId"=$2) AS messages,
-       (SELECT "whatsappInstanceId" FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2) AS instance`,
+       (SELECT "whatsappInstanceId" FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2) AS instance,
+       (SELECT source FROM "Lead" WHERE "organizationId"=$1 AND "contactId"=$2) AS lead_source,
+       (SELECT s.position FROM "Lead" l JOIN "PipelineStage" s ON s.id=l."pipelineStageId"
+        WHERE l."organizationId"=$1 AND l."contactId"=$2) AS stage_position`,
     [org, scenario.contact],
   );
+  // Roteiro de homologação, cenários 5 e 6: o lead nasce com origem WhatsApp
+  // e na primeira etapa do funil, que é o que o painel mostra em Funil.
+  // O evento `LeadCreated` é do Contábil: o fluxo jurídico não usa a outbox
+  // contábil (guardrails 3.3), então não há evento equivalente aqui.
   expect(crm.rows[0]).toEqual({
     leads: 1,
     conversations: 1,
     messages: 1,
     instance: legalInstance,
+    lead_source: 'WHATSAPP',
+    stage_position: 0,
   });
   expect(await store.listQueries(org, scenario.record.id)).toHaveLength(1);
   let body = '';
@@ -653,6 +666,31 @@ test('WhatsApp SQL: bot replies are recorded in the panel conversation and follo
   );
   expect((await outbound())[0]!.status).toBe('READ');
 
+  // A Meta aceita a mensagem e só depois avisa que não entregou, com o
+  // motivo junto. Sem guardar o código, o painel mostra "Falha no envio" e
+  // nada mais — e número inexistente, janela vencida e conta bloqueada
+  // pedem ações diferentes. Achado da homologação, cenário 16.
+  await messaging.updateDeliveryStatus(
+    org,
+    'legal-instance',
+    menu!.provider!,
+    'FAILED',
+    'META_131026',
+  );
+  expect((await outbound())[0]).toMatchObject({
+    status: 'FAILED',
+    failure: 'META_131026',
+  });
+  const entregue = await db.query<{ status: string; failure: string | null }>(
+    `SELECT status, failure_code AS failure FROM judicial.deliveries
+      WHERE organization_id=$1 AND provider_message_id=$2`,
+    [org, menu!.provider!],
+  );
+  expect(entregue.rows[0]).toEqual({
+    status: 'FAILED',
+    failure: 'META_131026',
+  });
+
   await messaging.accept({
     ...scenario.inbound,
     externalId: randomUUID(),
@@ -701,6 +739,14 @@ async function catalogService(isActive = true) {
     [id, org, `Consultoria ${id.slice(0, 8)}`, isActive],
   );
   return id;
+}
+async function countDeliveries(phone: string) {
+  return (
+    await db.query<{ total: number }>(
+      'SELECT count(*)::int AS total FROM judicial.deliveries WHERE organization_id=$1 AND phone=$2',
+      [org, phone],
+    )
+  ).rows[0]!.total;
 }
 async function lastDelivery(phone: string) {
   return (
@@ -790,6 +836,35 @@ test('WhatsApp SQL: catálogo ativo agenda a consultoria na agenda do escritóri
   expect((await lastDelivery(scenario.phone)).message).toContain(
     'já tem um horário marcado',
   );
+
+  // E quem já tem horário ouve isso ao pedir "Agendar consultoria", em vez de
+  // percorrer serviços e horários para receber a mesma resposta no fim
+  // (achado 5 da homologação). O limite de cinco recebimentos por minuto já
+  // foi atingido acima: sem envelhecer os recebimentos, esta mensagem seria
+  // descartada e a asserção leria a entrega anterior, passando por engano.
+  const envelhecer = () =>
+    db.query(
+      `UPDATE judicial.inbound SET created_at=now()-interval '2 minutes'
+        WHERE organization_id=$1 AND phone=$2`,
+      [org, scenario.phone],
+    );
+  await envelhecer();
+  const entregasAntes = await countDeliveries(scenario.phone);
+  expect(
+    await receive('Agendar consultoria', 'judicial:schedule'),
+  ).not.toMatchObject({ limited: true });
+  expect(await countDeliveries(scenario.phone)).toBe(entregasAntes + 1);
+  const reagendar = await lastDelivery(scenario.phone);
+  expect(reagendar.message).toContain('já tem um horário marcado');
+  expect(reagendar.interactive).toBeNull();
+
+  // E tocar num serviço de uma lista antiga também para aqui, em vez de
+  // oferecer horários que a marcação recusaria no fim.
+  await envelhecer();
+  await receive('', `judicial:service:${serviceId}`);
+  const servicoVelho = await lastDelivery(scenario.phone);
+  expect(servicoVelho.message).toContain('já tem um horário marcado');
+  expect(servicoVelho.interactive).toBeNull();
   expect(
     (
       await db.query(
@@ -798,6 +873,74 @@ test('WhatsApp SQL: catálogo ativo agenda a consultoria na agenda do escritóri
       )
     ).rows,
   ).toHaveLength(1);
+
+  // REMARCAR oferece os horários livres e move a reunião que já existe, em
+  // vez de criar outra (entrega 029).
+  await envelhecer();
+  await receive('REMARCAR');
+  const oferta = await lastDelivery(scenario.phone);
+  expect(oferta.message).toContain('Escolha o novo horário');
+  const opcoes = oferta.interactive!.options;
+  expect(opcoes.length).toBeGreaterThan(0);
+  const reuniaoId = (
+    await db.query<{ id: string }>(
+      `SELECT id FROM "Appointment" WHERE "organizationId"=$1 AND "contactId"=$2`,
+      [org, scenario.contact],
+    )
+  ).rows[0]!.id;
+  for (const opcao of opcoes)
+    expect(opcao.id.startsWith(`judicial:reslot:${reuniaoId}:`)).toBe(true);
+  // O horário atual não é reoferecido: está ocupado pela própria reunião.
+  expect(opcoes.map((o) => o.id.split(':').at(-1))).not.toContain(
+    String(Math.floor(new Date(appointment[0]!.startsAt).getTime() / 1000)),
+  );
+
+  await envelhecer();
+  await receive('', opcoes[0]!.id);
+  // O texto precisa dizer que remarcou: repetir "Agendamento confirmado" faz
+  // o cliente achar que criou uma segunda reunião (achado 9).
+  const remarcada = (await lastDelivery(scenario.phone)).message;
+  expect(remarcada).toContain('Reunião remarcada');
+  expect(remarcada).toContain('Novo horário');
+  expect(remarcada).not.toContain('Agendamento confirmado');
+  const depoisDeRemarcar = (
+    await db.query<{ total: number; startsAt: Date }>(
+      `SELECT count(*)::int AS total, min("startsAt") AS "startsAt" FROM "Appointment"
+        WHERE "organizationId"=$1 AND "contactId"=$2 AND status='SCHEDULED'`,
+      [org, scenario.contact],
+    )
+  ).rows[0]!;
+  // Uma reunião, movida — não duas.
+  expect(depoisDeRemarcar.total).toBe(1);
+  expect(Math.floor(new Date(depoisDeRemarcar.startsAt).getTime() / 1000)).toBe(
+    Number(opcoes[0]!.id.split(':').at(-1)),
+  );
+
+  // CANCELAR desmarca e libera o horário; CANCELAR MENSAGENS continua sendo
+  // opt-out, e é a ordem das regras no parser que separa as duas.
+  await envelhecer();
+  await receive('CANCELAR');
+  expect((await lastDelivery(scenario.phone)).message).toContain(
+    'foi cancelada',
+  );
+  const encerradas = (
+    await db.query<{ status: string; motivo: string | null }>(
+      `SELECT status,"cancellationReason" AS motivo FROM "Appointment"
+        WHERE "organizationId"=$1 AND "contactId"=$2`,
+      [org, scenario.contact],
+    )
+  ).rows;
+  expect(encerradas).toHaveLength(1);
+  expect(encerradas[0]!.status).toBe('CANCELED');
+  expect(encerradas[0]!.motivo).toContain('cliente');
+
+  // Sem reunião viva, os dois comandos dizem isso em vez de falhar calados.
+  await envelhecer();
+  await receive('CANCELAR');
+  expect((await lastDelivery(scenario.phone)).message).toContain(
+    'não tem reunião marcada',
+  );
+
   await db.query(
     "UPDATE judicial.deliveries SET status='CANCELED' WHERE organization_id=$1 AND phone=$2 AND status='PENDING'",
     [org, scenario.phone],
@@ -1253,4 +1396,198 @@ test('SQL: mensagem não entregue vira alerta com link para o processo', async (
   });
   expect(alert!.title).toContain(scenario.record.process_number);
   expect(alert!.title).not.toContain(scenario.phone);
+});
+
+// Resposta digitada por uma pessoa na tela Conversas. Antes ia para a outbox
+// do Contábil e nunca era enviada (problemas-recorrentes, item 14).
+test('WhatsApp SQL: painel reply is delivered and the panel message leaves the queue', async () => {
+  const scenario = await messagingScenario();
+  // Uma mensagem recebida ontem: é dela que sai a janela de 24 horas.
+  await messaging.accept({ ...scenario.inbound, text: 'Oi' });
+  await db.query(
+    "UPDATE judicial.inbound SET created_at=now()-interval '3 hours' WHERE organization_id=$1 AND phone=$2",
+    [org, scenario.phone],
+  );
+  const conversationId = (
+    await db.query<{ id: string }>(
+      'SELECT id FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2',
+      [org, scenario.contact],
+    )
+  ).rows[0]!.id;
+
+  // O menu automático já está na fila: esvazia antes, para medir só a
+  // resposta do painel.
+  while (
+    await messaging.dispatchOne(org, 'legal-instance', async () => ({
+      providerMessageId: randomUUID(),
+    }))
+  );
+  const messageId = randomUUID();
+  await db.query(
+    `INSERT INTO "Message"(id,"organizationId","conversationId","whatsappInstanceId",
+       "clientMessageId",direction,type,status,content,"createdAt")
+     VALUES($1,$2,$3,$4,$5,'OUTBOUND','TEXT','QUEUED',$6,now())`,
+    [messageId, org, conversationId, legalInstance, randomUUID(), 'Bom dia!'],
+  );
+  const entrega = panelReplyDelivery({
+    organizationId: org,
+    instanceExternalId: 'legal-instance',
+    phone: scenario.phone,
+    text: 'Bom dia!',
+    crmMessageId: messageId,
+    approvedByUserId: staff,
+  });
+  await db.query(entrega.sql, entrega.values as never[]);
+
+  const enviados: { text: string; receivedAt: Date }[] = [];
+  expect(
+    await messaging.dispatchOne(org, 'legal-instance', async (input) => {
+      enviados.push({ text: input.text, receivedAt: input.receivedAt });
+      return { providerMessageId: 'wamid.painel' };
+    }),
+  ).toBe(true);
+
+  expect(enviados).toHaveLength(1);
+  expect(enviados[0]!.text).toBe('Bom dia!');
+  // A janela conta da última mensagem do cliente, não da hora do clique.
+  expect(Date.now() - enviados[0]!.receivedAt.getTime()).toBeGreaterThan(
+    2 * 60 * 60_000,
+  );
+
+  // A mensagem que já estava na conversa sai da fila; nenhuma outra aparece.
+  const mensagens = (
+    await db.query<{ id: string; status: string; providerMessageId: string }>(
+      `SELECT id, status, "providerMessageId" FROM "Message"
+       WHERE "conversationId"=$1 AND direction='OUTBOUND' AND "createdByUserId" IS NULL
+         AND content='Bom dia!'`,
+      [conversationId],
+    )
+  ).rows;
+  expect(mensagens).toHaveLength(1);
+  expect(mensagens[0]!.id).toBe(messageId);
+  expect(mensagens[0]!.status).toBe('SENT');
+  expect(mensagens[0]!.providerMessageId).toBe('wamid.painel');
+
+  const entregaGravada = (
+    await db.query<{ kind: string; status: string; approved_by: string }>(
+      'SELECT kind, status, approved_by FROM judicial.deliveries WHERE crm_message_id=$1',
+      [messageId],
+    )
+  ).rows[0]!;
+  expect(entregaGravada).toMatchObject({
+    kind: 'PANEL_REPLY',
+    status: 'ACCEPTED',
+    approved_by: staff,
+  });
+});
+
+// Envio recusado precisa aparecer no painel como falha, com o código do
+// provedor, em vez de ficar parecendo enviado.
+test('WhatsApp SQL: a rejected panel reply marks the panel message as failed', async () => {
+  const scenario = await messagingScenario();
+  await messaging.accept({ ...scenario.inbound, text: 'Oi' });
+  const conversationId = (
+    await db.query<{ id: string }>(
+      'SELECT id FROM "Conversation" WHERE "organizationId"=$1 AND "contactId"=$2',
+      [org, scenario.contact],
+    )
+  ).rows[0]!.id;
+  // O menu automático já está na fila: esvazia antes, para medir só a
+  // resposta do painel.
+  while (
+    await messaging.dispatchOne(org, 'legal-instance', async () => ({
+      providerMessageId: randomUUID(),
+    }))
+  );
+  const messageId = randomUUID();
+  await db.query(
+    `INSERT INTO "Message"(id,"organizationId","conversationId","whatsappInstanceId",
+       "clientMessageId",direction,type,status,content,"createdAt")
+     VALUES($1,$2,$3,$4,$5,'OUTBOUND','TEXT','QUEUED',$6,now())`,
+    [messageId, org, conversationId, legalInstance, randomUUID(), 'Boa tarde!'],
+  );
+  const entrega = panelReplyDelivery({
+    organizationId: org,
+    instanceExternalId: 'legal-instance',
+    phone: scenario.phone,
+    text: 'Boa tarde!',
+    crmMessageId: messageId,
+    approvedByUserId: staff,
+  });
+  await db.query(entrega.sql, entrega.values as never[]);
+
+  await messaging.dispatchOne(org, 'legal-instance', async () => {
+    throw Object.assign(new Error('recusado'), { code: 'META_131047' });
+  });
+
+  const mensagem = (
+    await db.query<{ status: string; failureCode: string }>(
+      'SELECT status, "failureCode" FROM "Message" WHERE id=$1',
+      [messageId],
+    )
+  ).rows[0]!;
+  expect(mensagem.status).toBe('FAILED');
+  expect(mensagem.failureCode).toBe('META_131047');
+});
+
+// Sem opt-in registrado, o painel recusa a resposta digitada por uma pessoa
+// com WHATSAPP_CONSENT_REQUIRED. A regra é a de docs/uazapi.md: quem escreve
+// para o escritório registra um opt-in de SERVICE.
+test('WhatsApp SQL: an inbound message records the SERVICE opt-in once', async () => {
+  const scenario = await messagingScenario();
+  const consentimentos = async () =>
+    (
+      await db.query<{
+        action: string;
+        source: string;
+        categories: string[];
+        evidence: string;
+      }>(
+        `SELECT action, source, categories, evidence FROM "WhatsAppConsent"
+          WHERE "organizationId"=$1 AND "contactId"=$2 ORDER BY "createdAt"`,
+        [org, scenario.contact],
+      )
+    ).rows;
+  expect(await consentimentos()).toEqual([]);
+
+  const primeiro = randomUUID();
+  await messaging.accept({
+    ...scenario.inbound,
+    externalId: primeiro,
+    text: 'Oi',
+  });
+  const registrados = await consentimentos();
+  expect(registrados).toHaveLength(1);
+  expect(registrados[0]).toMatchObject({
+    action: 'GRANTED',
+    source: 'WHATSAPP_USER_INITIATED',
+    evidence: `provider-message:${primeiro}`,
+  });
+  // O PGlite devolve array como texto ({SERVICE}); o PostgreSQL real, como lista.
+  expect(String(registrados[0]!.categories)).toContain('SERVICE');
+
+  // Segunda mensagem não repete o registro.
+  await messaging.accept({
+    ...scenario.inbound,
+    externalId: randomUUID(),
+    text: 'Oi de novo',
+  });
+  expect(await consentimentos()).toHaveLength(1);
+
+  // SAIR revoga, e mensagem comum depois disso não reativa o contato.
+  await messaging.accept({
+    ...scenario.inbound,
+    externalId: randomUUID(),
+    text: 'SAIR',
+  });
+  const depoisDoSair = await consentimentos();
+  expect(depoisDoSair).toHaveLength(2);
+  expect(depoisDoSair[1]).toMatchObject({ action: 'REVOKED' });
+
+  await messaging.accept({
+    ...scenario.inbound,
+    externalId: randomUUID(),
+    text: 'Oi',
+  });
+  expect(await consentimentos()).toHaveLength(2);
 });

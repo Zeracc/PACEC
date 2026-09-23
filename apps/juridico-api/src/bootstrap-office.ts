@@ -1,6 +1,6 @@
-import { PasswordService } from '@pacec/auth/password.service';
-import { disconnectPrisma, getPrismaClient } from '@pacec/database';
 import { configureJudicialDatabase } from '@pacec/judicial-store';
+import { PasswordService } from '@pacec/juridico-auth/password.service';
+import { disconnectPrisma, getPrismaClient } from '@pacec/juridico-database';
 
 configureJudicialDatabase();
 const {

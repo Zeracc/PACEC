@@ -20,7 +20,6 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { Public } from '@pacec/auth';
 import { JudicialMessagingStore, JudicialStore } from '@pacec/judicial-store';
 import {
   acceptJudicialMetaEvent,
@@ -29,6 +28,7 @@ import {
   loadJudicialWhatsAppEnvironment,
   resolveJudicialWhatsApp,
 } from '@pacec/judicial-whatsapp';
+import { Public } from '@pacec/juridico-auth';
 import { normalizeMetaWebhooks, verifyMetaWebhook } from '@pacec/whatsapp';
 import type { Request } from 'express';
 

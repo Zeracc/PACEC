@@ -14,6 +14,13 @@ Crie uma branch a partir de `main`, faça mudanças pequenas e coesas e abra uma
 bun run check
 ```
 
+O `check` **exige Docker em execução**: ele inclui `bun run test:crm`, que sobe o
+container `pacec-postgres-test` (porta `5433`), aplica as migrações e valida a
+separação de dados entre organizações contra o PostgreSQL real. O container usa
+`tmpfs`, então é descartável e recriado sozinho a cada execução — não é preciso
+prepará-lo à mão. Com o Docker parado, o `check` falha na subida do container, e
+o hook `pre-push` bloqueia o envio.
+
 Para aplicar a formatação automaticamente, use `bun run format`.
 
 ## Convenções de código

@@ -16,8 +16,8 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import type { AuthenticatedUser } from '@pacec/auth';
-import { CurrentUser, RequirePermissions } from '@pacec/auth';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
+import { CurrentUser, RequirePermissions } from '@pacec/juridico-auth';
 
 import { ConversationsService } from './conversations.service.js';
 
@@ -66,17 +66,6 @@ export class ConversationsController {
     @Body() input: { text?: string; clientMessageId?: string },
   ) {
     return this.conversations.sendMessage(user, conversationId, input);
-  }
-
-  @Post('outbox/:id/retry')
-  @HttpCode(202)
-  @RequirePermissions('conversations:write')
-  @ApiOperation({ summary: 'Reenvia manualmente uma mensagem em dead letter' })
-  retry(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') outboxMessageId: string,
-  ) {
-    return this.conversations.retryDeadLetter(user, outboxMessageId);
   }
 
   @Post('messages/:id/retry')

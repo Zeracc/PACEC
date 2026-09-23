@@ -11,6 +11,7 @@ import {
 import { useCurrentUser } from '../../../src/components/app-shell';
 import { Icon } from '../../../src/components/icons';
 import { api, apiBaseUrl, jsonBody } from '../../../src/lib/api';
+import { refreshIntervalMs } from '../../../src/lib/conversation-refresh';
 import {
   getAutomationStatus,
   getLeadStatus,
@@ -21,6 +22,7 @@ import {
   latestLeadConversationId,
   leadQueryParameter,
 } from '../../../src/lib/lead-links';
+import { podeReenviarMensagem } from '../../../src/lib/message-retry';
 import type {
   Conversation,
   PaginatedConversations,
@@ -158,13 +160,26 @@ export default function ConversationsPage() {
       );
   }, [leadResolved, loadList, openConversation, selected]);
 
+  const intervaloDeAtualizacao = refreshIntervalMs(selected?.messages);
+
   useEffect(() => {
-    const interval = setInterval(() => {
+    const refresh = () => {
       void loadList();
       if (selected) void open(selected.id, messagePage);
-    }, 10_000);
-    return () => clearInterval(interval);
-  }, [loadList, messagePage, open, selected]);
+    };
+    const interval = setInterval(refresh, intervaloDeAtualizacao);
+    // Voltar para a aba atualiza na hora, em vez de esperar o próximo ciclo.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [intervaloDeAtualizacao, loadList, messagePage, open, selected]);
 
   useEffect(() => {
     if (messagePage === 1 && messagesRef.current) {
@@ -582,7 +597,7 @@ export default function ConversationsPage() {
                               ? `: ${message.failureCode}`
                               : ''}
                           </span>
-                          {message.direction === 'OUTBOUND' && canWrite && (
+                          {podeReenviarMensagem(message) && canWrite && (
                             <button
                               className="message-retry"
                               disabled={retryingMessageId === message.id}

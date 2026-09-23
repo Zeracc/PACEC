@@ -3,13 +3,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { AuthenticatedUser } from '@pacec/auth';
+import type { AuthenticatedUser } from '@pacec/juridico-auth';
 import {
   createRepositories,
   getPrismaClient,
   type LeadStatus,
   withTransaction,
-} from '@pacec/database';
+} from '@pacec/juridico-database';
 
 const leadStatuses: LeadStatus[] = [
   'NEW',
@@ -112,17 +112,6 @@ export class LeadsService {
         before: { pipelineStageId: lead.pipelineStageId },
         after: { pipelineStageId: target.id },
       });
-      await repositories.outbox.enqueue(scope, {
-        type: 'DOMAIN_EVENT',
-        payload: {
-          eventName: 'LeadStageChanged',
-          aggregateType: 'Lead',
-          aggregateId: id,
-          organizationId: user.organizationId,
-          pipelineStageId: target.id,
-          occurredAt: new Date().toISOString(),
-        },
-      });
       return { updated: true };
     });
   }
@@ -152,11 +141,6 @@ export class LeadsService {
         lostReason: outcome === 'LOST' ? lostReason?.trim() : null,
         nextActionAt: null,
       });
-      await repositories.followUps.cancelPendingForLead(
-        scope,
-        id,
-        `LEAD_${outcome}`,
-      );
       await repositories.leads.recordHistory(scope, id, {
         userId: user.id,
         action: `LEAD_${outcome}`,
@@ -168,16 +152,6 @@ export class LeadsService {
         entityType: 'Lead',
         entityId: id,
         action: `LEAD_${outcome}`,
-      });
-      await repositories.outbox.enqueue(scope, {
-        type: 'DOMAIN_EVENT',
-        payload: {
-          eventName: outcome === 'WON' ? 'LeadWon' : 'LeadLost',
-          aggregateType: 'Lead',
-          aggregateId: id,
-          organizationId: user.organizationId,
-          occurredAt: now.toISOString(),
-        },
       });
       return { updated: true };
     });
@@ -193,17 +167,6 @@ export class LeadsService {
         if (!owner)
           throw new BadRequestException('Owner must be an active user.');
       }
-      await repositories.outbox.enqueue(scope, {
-        type: 'DOMAIN_EVENT',
-        payload: {
-          eventName: 'LeadOwnerChanged',
-          aggregateType: 'Lead',
-          aggregateId: id,
-          organizationId: user.organizationId,
-          ownerId: ownerId ?? null,
-          occurredAt: new Date().toISOString(),
-        },
-      });
       await repositories.leads.update(scope, id, { ownerId: ownerId ?? null });
       await repositories.leads.recordHistory(scope, id, {
         userId: user.id,

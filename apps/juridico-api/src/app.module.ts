@@ -1,17 +1,11 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import {
-  AuthController,
-  AuthenticationGuard,
-  AuthorizationGuard,
-  AuthService,
-  PasswordService,
-  TokenService,
-} from '@pacec/auth';
-import {
   AppointmentSchedulingService,
   AppointmentsController,
   AppointmentsService,
+  ContactsController,
+  ContactsService,
   ConversationsController,
   ConversationsService,
   CrmSettingsController,
@@ -32,10 +26,19 @@ import {
 } from '@pacec/judicial-store';
 import { JudicialCaseUpdateStore } from '@pacec/judicial-store/case-updates';
 import { JudicialDjenStore } from '@pacec/judicial-store/djen';
+import {
+  AuthController,
+  AuthenticationGuard,
+  AuthorizationGuard,
+  AuthService,
+  PasswordService,
+  TokenService,
+} from '@pacec/juridico-auth';
 
 import { JudicialController, StatusController } from './judicial.controller.js';
 import { JudicialCaseIntimationsController } from './judicial-case-intimations.controller.js';
 import { JudicialDjenController } from './judicial-djen.controller.js';
+import { JudicialOfficesController } from './judicial-offices.controller.js';
 import { JudicialServicesController } from './judicial-services.controller.js';
 import {
   JudicialMetaWhatsAppController,
@@ -45,7 +48,7 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
 
 // The generic CRM (leads, conversations, agenda, funnel, alerts, team and org
 // settings) is shared with the accounting product via @pacec/crm, the same way
-// authentication is shared via @pacec/auth — see
+// authentication is shared via @pacec/juridico-auth — see
 // docs/architecture/juridico.md. "Processos" and the service catalog stay
 // product-specific: judicial case tracking here, business-process/service
 // delivery in apps/api. Neither product imports the other's app internals.
@@ -54,6 +57,7 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
   controllers: [
     AuthController,
     AppointmentsController,
+    ContactsController,
     ConversationsController,
     CrmSettingsController,
     DashboardController,
@@ -64,6 +68,7 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
     JudicialDjenController,
     JudicialCaseIntimationsController,
     JudicialServicesController,
+    JudicialOfficesController,
     StatusController,
     JudicialWhatsAppController,
     JudicialMetaWhatsAppController,
@@ -76,6 +81,7 @@ import { JudicialWhatsAppSettingsController } from './whatsapp-settings.controll
     AppointmentSchedulingService,
     AppointmentsService,
     ConversationsService,
+    ContactsService,
     CrmSettingsService,
     DashboardService,
     LeadsService,

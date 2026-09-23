@@ -45,6 +45,14 @@ const resourceNavigation: {
   // Catálogo de serviços: só o responsável pelo sistema, nunca o escritório
   // (apps/juridico-api/src/system-admin.ts).
   { href: '/catalog', label: 'Catálogo', icon: 'catalog', systemAdmin: true },
+  // Escritórios: a única tela que cruza a fronteira entre escritórios, e só
+  // para administrar o contrato (apps/juridico-api/src/judicial-offices.controller.ts).
+  {
+    href: '/offices',
+    label: 'Escritórios',
+    icon: 'catalog',
+    systemAdmin: true,
+  },
 ];
 
 const CurrentUserContext = createContext<User | null>(null);
