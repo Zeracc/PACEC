@@ -100,8 +100,8 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 | --: | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ | -------- |
 |  24 | Painel reflete o que aconteceu                   | Processos sem consulta, envios por situação e recebidas em 24h batem com o cenário (entrega 020) | OK 23/09 |
 |  25 | Segundo escritório de teste                      | Não enxerga nenhum dado do primeiro em nenhuma tela                                              | OK 23/09 |
-|  26 | Encerrar um escritório pela tela **Escritórios** | Exige o nome digitado, fica na auditoria e começa a contagem da retenção                         | Pendente |
-|  27 | Reiniciar a aplicação com dados do cenário       | Nada se perde; filas retomam de onde pararam                                                     | Pendente |
+|  26 | Encerrar um escritório pela tela **Escritórios** | Exige o nome digitado, fica na auditoria e começa a contagem da retenção                         | OK 23/09 |
+|  27 | Reiniciar a aplicação com dados do cenário       | Nada se perde; filas retomam de onde pararam                                                     | OK 23/09 |
 
 ## Achados
 
@@ -218,6 +218,24 @@ regressão e o teste correspondente deve ser corrigido junto:
 O que a homologação prova e o teste não prova: **a mensagem chegando no
 celular de uma pessoa**, o tribunal respondendo de verdade, o captcha, o texto
 sendo compreensível e o tempo de resposta sendo aceitável.
+
+## Dados criados pela própria homologação
+
+O que foi encenado para exercitar um cenário fica registrado aqui, para que
+ninguém depois leia como acontecimento real:
+
+| O que                                                | Onde                                          | Situação           |
+| ---------------------------------------------------- | --------------------------------------------- | ------------------ |
+| Contatos e conversas de telefone fictício (DDD 20)   | `Contact`, `Conversation`, `judicial.inbound` | apagados em 23/09  |
+| Entrega presa em `SENDING` para provocar o `UNKNOWN` | `judicial.deliveries`                         | apagada em 23/09   |
+| Consultas com `request_key` `homologacao-*`          | `judicial.queries`                            | mantidas, 2 linhas |
+| Escritório vizinho (teste de isolamento)             | `Organization`                                | encerrado em 23/09 |
+
+As duas consultas `homologacao-*` ficam de propósito: são a evidência do
+cenário 27. A primeira foi montada com um vínculo revogado por engano meu e
+terminou `CANCELED / ACCESS_REVOKED` — sem ser sequer executada, o que de
+quebra mostrou a revalidação do vínculo funcionando. A segunda, com vínculo
+ativo, sobreviveu ao reinício e concluiu.
 
 ## Encerramento
 
