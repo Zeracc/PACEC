@@ -11,17 +11,18 @@ continua bloqueado e nenhum envio real acontece sem autorização por escrito.
 
 ## Antes de começar
 
-| Item                                                                                   | Como confirmar                                                             |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Banco do Jurídico exclusivo da homologação, com backup verificado                      | `scripts/backup-juridico-postgres.ps1` termina com "Verified"              |
-| Migrations aplicadas                                                                   | `bun run juridico:db:status` diz "up to date"                              |
-| `dev:juridico` (ou a pilha do Compose) rodando o código atual                          | hora de início do processo na porta 3101 posterior ao último `bun install` |
-| Conexão do escritório cadastrada e ativa                                               | Configurações → Conectar WhatsApp mostra a conexão                         |
-| Túnel ativo apontando para a porta do Jurídico                                         | guardrails 5.2, item 1                                                     |
-| Callback do aplicativo Meta apontando para a rota do Jurídico                          | guardrails 2.3 e 5.2, item 2                                               |
-| Catálogo com pelo menos um serviço ativo e horário de atendimento configurado          | tela Catálogo → "Prévia do WhatsApp" mostra o menu                         |
-| Pelo menos um processo cadastrado e uma OAB na Equipe                                  | telas Processos e Equipe → Advogados                                       |
-| Participante de teste que **consentiu** receber mensagens, com número próprio de teste | combinado por escrito com a pessoa                                         |
+| Item                                                                                   | Como confirmar                                                              |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Banco do Jurídico exclusivo da homologação, com backup verificado                      | `scripts/backup-juridico-postgres.ps1` termina com "Verified"               |
+| Migrations aplicadas                                                                   | `bun run juridico:db:status` diz "up to date"                               |
+| `dev:juridico` (ou a pilha do Compose) rodando o código atual                          | hora de início do processo na porta 3101 posterior ao último `bun install`  |
+| Conexão do escritório cadastrada e ativa                                               | Configurações → Conectar WhatsApp mostra a conexão                          |
+| Túnel ativo apontando para a porta do Jurídico                                         | guardrails 5.2, item 1                                                      |
+| Callback do aplicativo Meta apontando para a rota do Jurídico                          | guardrails 2.3 e 5.2, item 2                                                |
+| Catálogo com pelo menos um serviço ativo e horário de atendimento configurado          | tela Catálogo → "Prévia do WhatsApp" mostra o menu                          |
+| Pelo menos um processo cadastrado e uma OAB na Equipe                                  | telas Processos e Equipe → Advogados                                        |
+| PaddleOCR no ar (captcha do eproc)                                                     | `curl -s -o /dev/null -w "%{http_code}" http://localhost:8088/health` → 200 |
+| Participante de teste que **consentiu** receber mensagens, com número próprio de teste | combinado por escrito com a pessoa                                          |
 
 Uma pessoa faz o papel de cliente pelo WhatsApp e outra opera o painel. Os dois
 papéis podem ser da mesma pessoa, em dois aparelhos.
@@ -62,6 +63,7 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 |   7 | Cliente pede a consulta de novo                   | Consulta entra na fila e o worker executa                                              | Pendente |
 |   8 | Consulta conclui                                  | Resumo chega ao cliente; a primeira consulta **não** apresenta o passado como novidade | Pendente |
 |   9 | Consulta falha (tribunal fora do ar, captcha)     | Mensagem diz que não foi possível consultar e **não** afirma ausência de novidades     | Pendente |
+|  9a | Consulta de processo do **eproc** (captcha)       | O PaddleOCR resolve o captcha e a consulta conclui; sem ele, cai no cenário 9          | Pendente |
 |  10 | Vínculo revogado antes do envio                   | Nada é enviado                                                                         | Pendente |
 
 ### Intimações do DJEN
@@ -123,7 +125,7 @@ sendo compreensível e o tempo de resposta sendo aceitável.
 
 A homologação só está concluída quando:
 
-1. os 27 cenários têm evidência registrada;
+1. os 28 cenários têm evidência registrada;
 2. não há falha bloqueante nem alta em aberto;
 3. o responsável confirma **por escrito** que o fluxo é utilizável.
 

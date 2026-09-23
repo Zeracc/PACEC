@@ -536,12 +536,18 @@ e mantém o CORS trivial.
 
 ### Variáveis obrigatórias
 
-Além do `.env.juridico`, o Compose exige:
+Duas variáveis existem só para a pilha e entram **no próprio `.env.juridico`**
+(o bloco final de `examples/juridico/environment.example`):
 
 ```bash
 JURIDICO_POSTGRES_PASSWORD=<senha gerada na própria máquina>
 JURIDICO_PUBLIC_URL=https://juridico.seudominio.com
 ```
+
+Elas são lidas pela interpolação `${...}` do Compose, que por padrão vem do
+`.env` da raiz — o do **Contábil**. Por isso a subida abaixo passa
+`--env-file .env.juridico`: sem ele, ou a pilha não sobe, ou sobe com valor de
+outro produto (guardrails 3.1).
 
 `JURIDICO_PUBLIC_URL` é usada em dois lugares: como `JURIDICO_WEB_ORIGIN` da
 API e, com o sufixo `/api`, embutida no build do painel. **Trocar o domínio
@@ -550,12 +556,36 @@ exige reconstruir a imagem do painel** — não basta reiniciar.
 ### Subida
 
 ```bash
-docker compose -p pacec-juridico -f docker-compose.juridico.yml up -d --build
+docker compose --env-file .env.juridico -p pacec-juridico \
+  -f docker-compose.juridico.yml up -d --build
 ```
 
 Depois aplique as migrações apontando para o banco da pilha, nunca para o banco
 contábil, e faça backup antes se já houver dados
 (`scripts/backup-juridico-postgres.ps1`).
+
+### OCR: local reaproveita, pilha tem o seu
+
+O PaddleOCR resolve o captcha do eproc e lê documento que não vem como HTML de
+texto. Onde ele está muda conforme o modo de execução, e confundir os dois
+quebra só o eproc — as consultas do PJe e a varredura do DJEN seguem normais:
+
+| Modo                              | Container                               | `PADDLEOCR_API_URL`        |
+| --------------------------------- | --------------------------------------- | -------------------------- |
+| Desenvolvimento (`dev:juridico`)  | o do Contábil, publicado na 8088        | `http://localhost:8088`    |
+| Pilha (`docker-compose.juridico`) | `pacec-juridico-ocr`, sem porta no host | `http://juridico-ocr:8088` |
+
+No desenvolvimento, suba o container compartilhado antes de exercitar o eproc:
+
+```bash
+docker compose --profile ocr up -d ocr   # ou: docker start pacec-ocr-1
+```
+
+Na pilha o Compose sobrescreve a URL sozinho; não mexa no `.env.juridico` por
+causa disso. Na **primeira** subida o container baixa centenas de MB de
+modelos e leva minutos até responder — por isso o healthcheck tem carência de
+10 minutos e o worker depende dele apenas por `service_started`. O volume
+`juridico_ocr_models` guarda os modelos: apagá-lo faz baixar tudo de novo.
 
 ### Validação das negativas do hostname de webhook
 
@@ -572,7 +602,8 @@ As três primeiras devem retornar `404`; a quarta, com `GET`, deve retornar
 ### O que continua bloqueado
 
 As imagens da API e do worker **não** definem `NODE_ENV=production`, e o
-Compose força `NODE_ENV=homologacao`. As guardas de
+Compose força `NODE_ENV=staging` (um dos três valores aceitos pelo schema de
+ambiente; este texto dizia `homologacao`, que não existe). As guardas de
 `apps/juridico-api/src/main.ts` e `apps/juridico-worker/src/main.ts` seguem
 ativas até a homologação terminar (guardrails 3.3). A pilha sobe e funciona
 assim; destravar é decisão separada e por escrito.

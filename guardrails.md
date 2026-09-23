@@ -57,8 +57,10 @@ do `docker-compose.yml` e **não sobe com `bun run db:up`**. Inicie com
 `docker start pacec-juridico-db`.
 
 Única infraestrutura compartilhada e documentada: o container de OCR
-(PaddleOCR, porta 8088), que não armazena dados. Qualquer outro
-compartilhamento é proibido (seção 3.1).
+(PaddleOCR, porta 8088), que não armazena dados, e **só no desenvolvimento
+local**. A pilha em container do Jurídico tem o serviço `juridico-ocr`
+próprio, sem porta publicada, porque no destino o Contábil não existe
+(entrega 023). Qualquer outro compartilhamento é proibido (seção 3.1).
 
 ### 2.2 Pacotes (`packages/*`)
 
@@ -119,6 +121,7 @@ chega", confira onde o callback está apontado (seção 5.2).
 | Proposta, pagamento, OCR, documentos    | `docs/POS_FECHAMENTO.md`, `docs/cloudflare-r2-document-retention.md`                                                                         |
 | Docker, túnel, backup, deploy           | `docs/operations-runbook.md`, `docs/production.md`                                                                                           |
 | Jurídico: implantação em container      | `docs/operations-runbook.md` (seção "PACEC Jurídico: pilha própria")                                                                         |
+| Jurídico: OCR, captcha do eproc         | `docs/entregas/023-juridico-ocr-na-pilha.md`, `docs/operations-runbook.md` (seção "OCR")                                                     |
 | Homologação do Jurídico                 | `docs/juridico-homologation.md`                                                                                                              |
 | Homologação do Contábil (piloto)        | `docs/pilot-homologation.md`                                                                                                                 |
 | Estilos do painel                       | `apps/*/app/styles/README.md`                                                                                                                |
@@ -413,7 +416,7 @@ a cada mudança.
   somente após autorização e homologação.
 - Não use dados reais de clientes antes de concluir a homologação do produto:
   `docs/juridico-homologation.md` (Jurídico) ou `docs/pilot-homologation.md`
-  (Contábil). O roteiro do Jurídico tem 27 cenários e exige confirmação por
+  (Contábil). O roteiro do Jurídico tem 28 cenários e exige confirmação por
   escrito do responsável antes de destravar produção.
 - Segredos de produção são gerados na própria VM; nunca reutilize os locais.
 

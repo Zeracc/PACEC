@@ -33,12 +33,17 @@ JURIDICO_ENABLE_DJEN=false
 JURIDICO_DJEN_INTERVAL_MINUTES=60
 # Captcha do eproc E extração de documentos que não vêm como HTML de texto
 # (PDF escaneado, imagem — ver packages/judicial/src/document-ocr.ts)
-# reaproveitam o MESMO container "ocr" do PACEC Contábil (docker-compose.yml,
-# `docker compose --profile ocr up -d ocr`) — não sobe instância própria.
-# Como o jurídico roda fora do docker-compose (turbo dev), aponte pra porta
-# publicada no host, não pro hostname "ocr" da rede interna. O token precisa
-# ser IDÊNTICO ao PADDLEOCR_API_TOKEN do .env da raiz (é o mesmo container
-# respondendo pros dois produtos).
+# precisam do PaddleOCR. Onde ele está depende de como o Jurídico roda:
+#
+# - desenvolvimento (turbo dev na máquina): reaproveita o MESMO container
+#   "ocr" do PACEC Contábil (docker-compose.yml, `docker compose --profile ocr
+#   up -d ocr`). Aponte pra porta publicada no host, não pro hostname "ocr" da
+#   rede interna, e use um token IDÊNTICO ao PADDLEOCR_API_TOKEN do .env da
+#   raiz — é o mesmo container respondendo pros dois produtos.
+# - pilha em container (docker-compose.juridico.yml): tem OCR próprio, porque
+#   lá o Contábil não existe. O Compose sobrescreve esta URL para
+#   http://juridico-ocr:8088; o token abaixo é o que vale, e não precisa ter
+#   relação com o do Contábil.
 PADDLEOCR_API_URL=http://localhost:8088
 PADDLEOCR_API_TOKEN=SUBSTITUA_PELO_MESMO_TOKEN_DO_ENV_DA_RAIZ
 # Timeout curto: o captcha é uma imagem de 4 caracteres.
@@ -65,3 +70,19 @@ ENCRYPTION_KEY=SUBSTITUA_POR_BASE64_DE_32_BYTES
 META_APP_SECRET=SUBSTITUA_PELO_APP_SECRET_DO_APLICATIVO_META_JURIDICO
 # Token de verificação informado no callback Meta /webhooks/juridico/meta.
 META_WEBHOOK_VERIFY_TOKEN=SUBSTITUA_POR_TOKEN_ALEATORIO_DE_16_OU_MAIS_CARACTERES
+
+# ---------------------------------------------------------------------------
+# Só a pilha em container (docker-compose.juridico.yml) usa daqui pra baixo.
+# No desenvolvimento local (turbo dev) estas linhas não fazem falta.
+#
+# O Compose é chamado com `--env-file .env.juridico`, então é daqui que saem
+# tanto as variáveis dos containers quanto os ${...} do próprio arquivo. Sem
+# esse `--env-file`, o Compose interpolaria a partir do .env da raiz, que é do
+# Contábil (guardrails 3.1).
+# ---------------------------------------------------------------------------
+# Senha do PostgreSQL da pilha, gerada na própria máquina de destino.
+JURIDICO_POSTGRES_PASSWORD=SUBSTITUA_POR_SENHA_GERADA_NA_MAQUINA
+# Hostname público do painel. Entra como JURIDICO_WEB_ORIGIN da API e, com o
+# sufixo /api, é embutido no build do painel: trocar exige reconstruir a
+# imagem do painel.
+JURIDICO_PUBLIC_URL=https://juridico.seudominio.example

@@ -1,0 +1,16 @@
+# Contexto da imagem de OCR. O Dockerfile copia só três caminhos de
+# apps/ocr, mas o contexto é a raiz do monorepo: sem este arquivo, o Docker
+# envia o repositório inteiro (código dos dois produtos, .env, backups) para
+# o daemon a cada build. Aqui tudo fica de fora e só o necessário volta.
+**
+!apps/ocr/requirements.txt
+!apps/ocr/app/**
+!apps/ocr/tests/**
+
+# Nenhuma exceção acima alcança um arquivo de ambiente, dump ou segredo; as
+# linhas abaixo existem para que continue assim se alguém acrescentar uma.
+.env
+.env.*
+backups
+*.dump
+.secrets

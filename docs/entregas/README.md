@@ -32,6 +32,7 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [020](020-juridico-painel-numeros-reais.md)           | Painel com os números do Jurídico no lugar dos do Contábil        | Jurídico | Verificada por teste e no navegador; aguarda validação               |
 | [021](021-juridico-poda-tabelas-contabeis.md)         | Poda das 8 tabelas do Contábil no banco do Jurídico               | Jurídico | Aplicada no banco local; aguarda validação do responsável            |
 | [022](022-juridico-repositorio-proprio.md)            | Separação do Jurídico, etapa 5: repositório próprio com histórico | Jurídico | Gerado e verificado em clone descartável; publicar é decisão sua     |
+| [023](023-juridico-ocr-na-pilha.md)                   | OCR na pilha em container (captcha do eproc)                      | Jurídico | Container subido e verificado; aguarda validação do responsável      |
 
 ## O que foi enviado em 16/09/2026
 

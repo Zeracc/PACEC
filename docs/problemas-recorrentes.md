@@ -337,3 +337,35 @@ mensagem: `SELECT kind, status, failure_code FROM judicial.deliveries WHERE crm_
 Sem linha, a gravação da entrega não aconteceu; com linha `PENDING` parada, o
 worker não está rodando ou a conexão do escritório está inválida (procure
 `JUDICIAL_DELIVERY_INSTANCE_FAILED` no log).
+
+---
+
+## 15. Consulta do eproc falha no captcha ("OCR indisponível")
+
+**Sintoma:** processo com `tribunal='TJMG_1G_EPROC'` (ou `TJMG_AUTO`
+despachado para o eproc) falha sempre, com erro de conexão ao PaddleOCR no log
+do worker. Consultas do PJe e a varredura do DJEN continuam funcionando.
+
+**Causa:** ninguém consome o `PADDLEOCR_API_URL`. Em desenvolvimento, quase
+sempre é o container de OCR parado — ele é do `docker-compose.yml` da raiz,
+está sob o perfil `ocr` e **não sobe** com `bun run db:up` nem com
+`dev:juridico`, do mesmo jeito que o banco jurídico (item 2).
+
+**Como confirmar:**
+
+```bash
+docker inspect pacec-ocr-1 --format "rodando={{.State.Running}}"
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8088/health   # 200
+```
+
+**Como resolver:** `docker start pacec-ocr-1`, ou
+`docker compose --profile ocr up -d ocr` se o container não existir. O
+`/health` responde `200` sem token; a rota `/v1/ocr` exige o
+`PADDLEOCR_API_TOKEN`, que no desenvolvimento precisa ser **idêntico** ao do
+`.env` da raiz, porque é o mesmo container atendendo os dois produtos.
+
+**Na pilha em container é outro serviço.** Lá existe o `pacec-juridico-ocr`
+próprio, sem porta publicada, e o Compose aponta o worker para
+`http://juridico-ocr:8088`. Se o sintoma aparecer nela, olhe esse container, e
+lembre que na primeira subida ele passa minutos baixando modelos antes de
+responder (entrega 023).
