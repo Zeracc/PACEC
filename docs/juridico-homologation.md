@@ -71,9 +71,9 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 |   # | Cenário                                        | Resultado esperado                                               | Status   |
 | --: | ---------------------------------------------- | ---------------------------------------------------------------- | -------- |
 |  11 | Varredura por OAB traz intimação               | Intimação aparece na tela com o inteiro teor                     | OK 23/09 |
-|  12 | Intimação é ligada a um processo do escritório | Vínculo visível na tela do processo                              | Pendente |
-|  13 | Advogado aprova o aviso ao cliente             | Aviso curto é enviado; o resumo só sai quando o cliente responde | Pendente |
-|  14 | Cliente responde pedindo o resumo              | Resumo aprovado chega; nada é enviado sem aprovação              | Pendente |
+|  12 | Intimação é ligada a um processo do escritório | Vínculo visível na tela do processo                              | OK 23/09 |
+|  13 | Advogado aprova o aviso ao cliente             | Aviso curto é enviado; o resumo só sai quando o cliente responde | OK 23/09 |
+|  14 | Cliente responde pedindo o resumo              | Resumo aprovado chega; nada é enviado sem aprovação              | OK 23/09 |
 
 ### Painel e atendimento humano
 
@@ -90,9 +90,9 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 |   # | Cenário                             | Resultado esperado                                            | Status   |
 | --: | ----------------------------------- | ------------------------------------------------------------- | -------- |
 |  20 | Cliente agenda pelo WhatsApp        | Horários respeitam expediente e fuso; a reserva é única       | OK 23/09 |
-|  21 | Reunião aparece no painel           | Agenda e detalhe do lead mostram o mesmo registro             | Pendente |
-|  22 | Equipe marca ou remarca pelo painel | Cliente recebe a confirmação (entrega 021)                    | Pendente |
-|  23 | Equipe conclui ou cancela a reunião | Histórico e auditoria registram; nada é enviado indevidamente | Pendente |
+|  21 | Reunião aparece no painel           | Agenda e detalhe do lead mostram o mesmo registro             | OK 23/09 |
+|  22 | Equipe marca ou remarca pelo painel | Cliente recebe a confirmação (entrega 021)                    | OK 23/09 |
+|  23 | Equipe conclui ou cancela a reunião | Histórico e auditoria registram; nada é enviado indevidamente | Achado 6 |
 
 ### Administração e isolamento
 
@@ -147,6 +147,29 @@ mensagem que falhou, mas o reenvio só aceita resposta digitada por pessoa
 num botão que não deveria estar ali. **Corrigido em 23/09/2026**
 (entrega 025): o link só aparece em mensagem escrita por pessoa, que é a
 única que a fila reenfileira.
+
+### Achado 5 — remarcar pelo WhatsApp percorria o funil inteiro (média)
+
+Cenário 22, 23/09/2026. Quem já tinha reunião e pedia "Agendar consultoria"
+recebia de novo a lista de serviços, escolhia um, recebia os horários,
+escolhia um — e só então ouvia "Você já tem um horário marcado". A trava
+existia, mas só no último passo (`book`).
+
+**Corrigido em 23/09/2026** (entrega 026): a verificação passou a acontecer
+ao pedir o agendamento, antes de listar serviços. A trava dentro do `book`
+continua, sob o bloqueio do escritório — é ela que de fato impede reserva
+dupla; a de cima existe para não fazer o cliente andar à toa.
+
+### Achado 6 — cancelar ou concluir reunião não avisa o cliente (decisão)
+
+Cenário 23. Marcar e remarcar pelo painel enviam confirmação ao cliente;
+**cancelar e concluir não enviam nada**. No código, `enqueueConfirmation` é
+chamado só na criação e no remarcar
+(`packages/crm/src/appointments/appointments.service.ts`).
+
+Para concluir, o silêncio faz sentido. Para cancelar, significa que o cliente
+pode aparecer para uma reunião que não existe mais. **Em aberto**: é decisão
+do responsável se o cancelamento pelo painel deve avisar, e com que texto.
 
 ## O que já está coberto por teste automático
 

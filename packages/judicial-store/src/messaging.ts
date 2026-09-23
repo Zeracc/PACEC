@@ -169,8 +169,23 @@ export class JudicialMessagingStore {
         });
       }
       if (command.kind === 'schedule') {
-        const services = await this.activeServices(db, input.organizationId);
-        if (!services.length) message = schedulingUnavailable;
+        // Quem já tem horário ouve isso agora, e não depois de percorrer a
+        // lista de serviços e os horários para receber a mesma resposta no
+        // fim (achado 5 da homologação).
+        const marcado = await this.agendamentoVivo(
+          db,
+          input.organizationId,
+          crm.conversationId,
+        );
+        const services = marcado
+          ? []
+          : await this.activeServices(db, input.organizationId);
+        if (marcado)
+          message = this.avisoDeAgendamentoVivo(
+            marcado,
+            (await this.organization(db, input.organizationId)).timezone,
+          );
+        else if (!services.length) message = schedulingUnavailable;
         else {
           message = formatJudicialServicePrompt();
           interactive = judicialServiceMenu(services);
@@ -506,6 +521,30 @@ export class JudicialMessagingStore {
    * hours, lead time and conflicts — because the client may answer an old
    * menu, and the panel books against the same organization lock.
    */
+  /**
+   * Reunião futura já marcada nesta conversa, se houver. Consultada em dois
+   * momentos: ao pedir "Agendar consultoria", para não levar o cliente por
+   * todo o funil até descobrir que já tem horário, e dentro do `book`, sob o
+   * mesmo bloqueio do escritório, que é o que de fato impede reserva dupla.
+   */
+  private async agendamentoVivo(
+    db: pg.PoolClient,
+    organizationId: string,
+    conversationId: string,
+  ) {
+    const marcado = await db.query<{ startsAt: Date }>(
+      `SELECT "startsAt" FROM "Appointment"
+       WHERE "organizationId"=$1 AND "conversationId"=$2 AND status='SCHEDULED' AND "endsAt">now()
+       ORDER BY "startsAt" LIMIT 1`,
+      [organizationId, conversationId],
+    );
+    return marcado.rowCount ? new Date(marcado.rows[0]!.startsAt) : null;
+  }
+
+  private avisoDeAgendamentoVivo(startsAt: Date, timezone: string) {
+    return `Você já tem um horário marcado para ${formatJudicialSlot(startsAt, timezone)}. Se precisar remarcar ou cancelar, responda por aqui que a equipe ajuda.`;
+  }
+
   private async book(
     db: pg.PoolClient,
     organizationId: string,
@@ -529,14 +568,12 @@ export class JudicialMessagingStore {
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
       `appointments:${organizationId}`,
     ]);
-    const booked = await db.query<{ startsAt: Date }>(
-      `SELECT "startsAt" FROM "Appointment"
-       WHERE "organizationId"=$1 AND "conversationId"=$2 AND status='SCHEDULED' AND "endsAt">now()
-       ORDER BY "startsAt" LIMIT 1`,
-      [organizationId, input.conversationId],
+    const marcado = await this.agendamentoVivo(
+      db,
+      organizationId,
+      input.conversationId,
     );
-    if (booked.rowCount)
-      return `Você já tem um horário marcado para ${formatJudicialSlot(new Date(booked.rows[0]!.startsAt), office.timezone)}. Se precisar remarcar ou cancelar, responda por aqui que a equipe ajuda.`;
+    if (marcado) return this.avisoDeAgendamentoVivo(marcado, office.timezone);
     const endsAt = new Date(
       input.startsAt.getTime() + service.meetingDurationMinutes * 60_000,
     );

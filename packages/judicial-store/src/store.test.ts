@@ -740,6 +740,14 @@ async function catalogService(isActive = true) {
   );
   return id;
 }
+async function countDeliveries(phone: string) {
+  return (
+    await db.query<{ total: number }>(
+      'SELECT count(*)::int AS total FROM judicial.deliveries WHERE organization_id=$1 AND phone=$2',
+      [org, phone],
+    )
+  ).rows[0]!.total;
+}
 async function lastDelivery(phone: string) {
   return (
     await db.query<{
@@ -828,6 +836,25 @@ test('WhatsApp SQL: catálogo ativo agenda a consultoria na agenda do escritóri
   expect((await lastDelivery(scenario.phone)).message).toContain(
     'já tem um horário marcado',
   );
+
+  // E quem já tem horário ouve isso ao pedir "Agendar consultoria", em vez de
+  // percorrer serviços e horários para receber a mesma resposta no fim
+  // (achado 5 da homologação). O limite de cinco recebimentos por minuto já
+  // foi atingido acima: sem envelhecer os recebimentos, esta mensagem seria
+  // descartada e a asserção leria a entrega anterior, passando por engano.
+  await db.query(
+    `UPDATE judicial.inbound SET created_at=now()-interval '2 minutes'
+      WHERE organization_id=$1 AND phone=$2`,
+    [org, scenario.phone],
+  );
+  const entregasAntes = await countDeliveries(scenario.phone);
+  expect(
+    await receive('Agendar consultoria', 'judicial:schedule'),
+  ).not.toMatchObject({ limited: true });
+  expect(await countDeliveries(scenario.phone)).toBe(entregasAntes + 1);
+  const reagendar = await lastDelivery(scenario.phone);
+  expect(reagendar.message).toContain('já tem um horário marcado');
+  expect(reagendar.interactive).toBeNull();
   expect(
     (
       await db.query(
