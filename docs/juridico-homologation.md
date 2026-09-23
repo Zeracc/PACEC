@@ -80,7 +80,7 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 |   # | Cenário                                           | Resultado esperado                                                                   | Status   |
 | --: | ------------------------------------------------- | ------------------------------------------------------------------------------------ | -------- |
 |  15 | Atendente responde pelo painel                    | Cliente recebe; a mensagem sai de "Na fila" para "Enviada" na tela (entrega 019)     | OK 23/09 |
-|  16 | Envio falha                                       | Painel mostra a falha com o código; "tentar de novo" devolve à fila                  | Achado 1 |
+|  16 | Envio falha                                       | Painel mostra a falha com o código; "tentar de novo" devolve à fila                  | OK 23/09 |
 |  17 | Envio incerto                                     | Não é repetido sozinho; o reenvio exige confirmação e fica na auditoria              | Pendente |
 |  18 | Fora da janela de 24 horas, sem template aprovado | Envio fica bloqueado e aparece no painel; nada sai escondido                         | Pendente |
 |  19 | Cliente manda `SAIR`                              | Pendências canceladas, consentimento revogado; mensagem comum depois **não** reativa | Pendente |
@@ -119,7 +119,15 @@ vencida, conta bloqueada ou token expirado.
 O código vinha da Meta e era lido pelo normalizador
 (`packages/whatsapp/src/meta-cloud.provider.ts`), mas a camada do Jurídico o
 descartava. **Corrigido em 23/09/2026** (entrega 024), com teste de regressão
-nos dois níveis.
+nos dois níveis e confirmado no caminho real: a mesma falha voltou a
+acontecer e gravou `131026`, o código da Meta para mensagem não entregável.
+
+O cenário fechou nas duas metades: uma resposta do painel falhou, o link
+"Tentar novamente" apareceu (porque foi escrita por pessoa), o clique gravou
+`MESSAGE_REQUEUED` na auditoria e a entrega voltou à fila. Note que o reenvio
+pela tela de **Conversas** audita como `MESSAGE_REQUEUED`; o da tela de
+**Processos**, que aceita envio incerto mediante confirmação, audita como
+`WHATSAPP_REQUEUED` (guardrails 3.4). São dois caminhos, não um.
 
 ### Achado 2 — o formulário de conexão exige o token a cada alteração (alta)
 
