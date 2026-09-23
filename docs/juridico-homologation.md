@@ -83,7 +83,7 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 |  16 | Envio falha                                       | Painel mostra a falha com o código; "tentar de novo" devolve à fila                  | OK 23/09 |
 |  17 | Envio incerto                                     | Não é repetido sozinho; o reenvio exige confirmação e fica na auditoria              | OK 23/09 |
 |  18 | Fora da janela de 24 horas, sem template aprovado | Envio fica bloqueado e aparece no painel; nada sai escondido                         | Pendente |
-|  19 | Cliente manda `SAIR`                              | Pendências canceladas, consentimento revogado; mensagem comum depois **não** reativa | Pendente |
+|  19 | Cliente manda `SAIR`                              | Pendências canceladas, consentimento revogado; mensagem comum depois **não** reativa | OK 23/09 |
 
 ### Agenda
 
@@ -92,7 +92,7 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 |  20 | Cliente agenda pelo WhatsApp        | Horários respeitam expediente e fuso; a reserva é única       | OK 23/09 |
 |  21 | Reunião aparece no painel           | Agenda e detalhe do lead mostram o mesmo registro             | OK 23/09 |
 |  22 | Equipe marca ou remarca pelo painel | Cliente recebe a confirmação (entrega 021)                    | OK 23/09 |
-|  23 | Equipe conclui ou cancela a reunião | Histórico e auditoria registram; nada é enviado indevidamente | Achado 6 |
+|  23 | Equipe conclui ou cancela a reunião | Histórico e auditoria registram; nada é enviado indevidamente | OK 23/09 |
 
 ### Administração e isolamento
 
@@ -168,8 +168,9 @@ chamado só na criação e no remarcar
 (`packages/crm/src/appointments/appointments.service.ts`).
 
 Para concluir, o silêncio faz sentido. Para cancelar, significa que o cliente
-pode aparecer para uma reunião que não existe mais. **Em aberto**: é decisão
-do responsável se o cancelamento pelo painel deve avisar, e com que texto.
+pode aparecer para uma reunião que não existe mais. **Corrigido em 23/09/2026**
+(entrega 028), por decisão do responsável: cancelar avisa, concluir segue
+calado.
 
 ### Achado 7 — envio cancelado não aparecia no Painel (baixa)
 
@@ -184,6 +185,21 @@ equipe precisa ver para entender por que um cliente não recebeu.
 **Corrigido em 23/09/2026** (entrega 027): barra própria, e um teste que exige
 que **toda** situação da fila esteja em exatamente um grupo do gráfico — era o
 que faltava para isto não voltar.
+
+### Achado 8 — a confirmação prometia comandos que não existem (média)
+
+Encontrado ao implementar o achado 6. O texto da confirmação de agendamento
+terminava com "Caso queira remarcar ou cancelar, responda REMARCAR ou
+CANCELAR". Nenhuma das duas palavras existe em `parseJudicialCommand`: as duas
+caem em `help` e devolvem o menu. "CANCELAR" sozinho também não é opt-out — a
+regra é `SAIR`, `PARAR` ou `CANCELAR MENSAGENS`.
+
+Era o que estava por trás do sintoma relatado no cenário 22, de o cliente ser
+jogado de volta na lista de serviços ao tentar remarcar.
+
+**Corrigido em 23/09/2026** (entrega 028): os textos passaram a dizer para
+responder por ali que a equipe ajuda, que é o que de fato acontece. Criar os
+comandos `REMARCAR` e `CANCELAR` é decisão de produto, e continua em aberto.
 
 ## O que já está coberto por teste automático
 

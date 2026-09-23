@@ -151,7 +151,7 @@ export class AppointmentsService {
   }
 
   async cancel(user: AuthenticatedUser, id: string, reason?: string) {
-    return withTransaction(async (repositories) => {
+    return withTransaction(async (repositories, transaction) => {
       const scope = { organizationId: user.organizationId };
       const appointment = await repositories.appointments.findById(scope, id);
       if (!appointment) throw new NotFoundException('Appointment not found.');
@@ -196,6 +196,17 @@ export class AppointmentsService {
         action: 'APPOINTMENT_CANCELED',
         after: { reason: cancellationReason },
       });
+      // Marcar e remarcar avisavam o cliente; cancelar, não. Quem não é
+      // avisado aparece para uma reunião que não existe mais (achado 6 da
+      // homologação). Concluir segue sem aviso: não há nada a informar.
+      await this.enqueueConfirmation(
+        repositories,
+        transaction,
+        user.id,
+        appointment,
+        appointment,
+        'canceled',
+      );
       return { canceled: true };
     });
   }
@@ -433,17 +444,28 @@ export class AppointmentsService {
       meetingUrl: string | null;
       meetingLocation: string | null;
     },
-    kind: 'scheduled' | 'rescheduled',
+    kind: 'scheduled' | 'rescheduled' | 'canceled',
   ) {
     if (!previous?.conversation.whatsappInstance) return;
     const scope = { organizationId: previous.organizationId };
     const details = appointment.meetingUrl ?? appointment.meetingLocation;
-    const text = `Sua reunião ${
-      kind === 'scheduled' ? 'está agendada' : 'foi reagendada'
-    } para ${this.scheduling.formatSlot(
+    const quando = this.scheduling.formatSlot(
       appointment.startsAt,
       appointment.timezone,
-    )}.${details ? ` Acesso/local: ${details}.` : ''} Caso queira remarcar ou cancelar, responda REMARCAR ou CANCELAR. Se tiver alguma dúvida sobre o encontro, descreva-a aqui; ela será registrada para o especialista.`;
+    );
+    // O texto anterior mandava responder REMARCAR ou CANCELAR; nenhuma das
+    // duas palavras existe no interpretador de comandos do WhatsApp
+    // (`parseJudicialCommand`), então o cliente recebia o menu de volta.
+    // Achado 8 da homologação: prometer comando que não existe é pior do que
+    // não oferecer nenhum.
+    const ajuda =
+      'Se precisar remarcar ou cancelar, responda por aqui que a equipe do escritório ajuda.';
+    const text =
+      kind === 'canceled'
+        ? `Sua reunião de ${quando} foi cancelada. Se quiser marcar outro horário, responda por aqui que a equipe do escritório ajuda.`
+        : `Sua reunião ${
+            kind === 'scheduled' ? 'está agendada' : 'foi reagendada'
+          } para ${quando}.${details ? ` Acesso/local: ${details}.` : ''} ${ajuda} Se tiver alguma dúvida sobre o encontro, descreva-a aqui; ela será registrada para o especialista.`;
     const clientMessageId = randomUUID();
     const message = await repositories.messages.create(scope, {
       conversationId: previous.conversationId,

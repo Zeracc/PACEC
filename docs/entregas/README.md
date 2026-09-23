@@ -37,6 +37,7 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [025](025-juridico-reenvio-so-onde-funciona.md)       | "Tentar novamente" só onde o reenvio funciona (achado 3)          | Jurídico | Corrigido e testado; falta conferir no painel                        |
 | [026](026-juridico-agendar-com-horario-marcado.md)    | Agendar com horário já marcado responde na hora (achado 5)        | Jurídico | Corrigido e testado; falta conferir no WhatsApp após reiniciar       |
 | [027](027-juridico-envio-cancelado-no-painel.md)      | Envio cancelado passa a aparecer no gráfico do Painel (achado 7)  | Jurídico | Corrigido e testado; falta conferir no Painel                        |
+| [028](028-juridico-aviso-de-cancelamento.md)          | Cliente avisado quando a reunião é cancelada (achados 6 e 8)      | Jurídico | Implementado e testado; falta conferir no painel após reiniciar      |
 
 ## O que foi enviado em 16/09/2026
 

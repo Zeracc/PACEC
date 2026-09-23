@@ -632,6 +632,34 @@ describe('CRM: resposta pelo painel entra na fila do Jurídico', () => {
     );
     expect(entregas).toHaveLength(1);
     expect(entregas[0]!.kind).toBe('PANEL_REPLY');
+
+    // Cancelar também avisa: quem não é avisado aparece para uma reunião que
+    // não existe mais (achado 6 da homologação).
+    await appointments.cancel(officeA.session, reuniao.id, 'teste');
+    const cancelamento = await prisma.message.findFirstOrThrow({
+      where: {
+        organizationId: officeA.organizationId,
+        direction: 'OUTBOUND',
+        content: { contains: 'foi cancelada' },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    const entregaDoCancelamento = await prisma.$queryRawUnsafe<
+      { kind: string }[]
+    >(
+      `SELECT kind FROM judicial.deliveries
+        WHERE organization_id = $1::uuid AND crm_message_id = $2::uuid`,
+      officeA.organizationId,
+      cancelamento.id,
+    );
+    expect(entregaDoCancelamento).toHaveLength(1);
+    expect(entregaDoCancelamento[0]!.kind).toBe('PANEL_REPLY');
+    // E nenhuma das confirmações promete comando que o robô não entende
+    // (achado 8): REMARCAR e CANCELAR não existem em parseJudicialCommand.
+    for (const conteudo of [mensagem.content, cancelamento.content]) {
+      expect(conteudo).not.toContain('responda REMARCAR');
+      expect(conteudo).not.toContain('ou CANCELAR.');
+    }
   });
   test('tentar de novo devolve a falha à fila, mas nunca o envio incerto', async () => {
     const prisma = getPrismaClient();
