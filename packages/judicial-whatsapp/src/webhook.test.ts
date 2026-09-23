@@ -226,6 +226,16 @@ test('Meta Cloud: resolves the office credentials and accepts a signed inbound m
                   timestamp: '1789430401',
                   recipient_id: '5511999990000',
                 },
+                // A Meta aceita e só depois avisa que não entregou, com o
+                // motivo. O código precisa chegar ao painel: sem ele a falha
+                // fica sem causa (homologação, cenário 16).
+                {
+                  id: 'wamid.outbound-2',
+                  status: 'failed',
+                  timestamp: '1789430402',
+                  recipient_id: '5511999990000',
+                  errors: [{ code: 131026, title: 'Message undeliverable' }],
+                },
               ],
             },
           },
@@ -253,7 +263,8 @@ test('Meta Cloud: resolves the office credentials and accepts a signed inbound m
     },
   ]);
   expect(statuses).toEqual([
-    [organizationId, '1234567890', 'wamid.outbound-1', 'DELIVERED'],
+    [organizationId, '1234567890', 'wamid.outbound-1', 'DELIVERED', undefined],
+    [organizationId, '1234567890', 'wamid.outbound-2', 'FAILED', '131026'],
   ]);
   await expect(
     acceptJudicialMetaWebhook(config, store, {

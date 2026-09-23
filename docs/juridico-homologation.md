@@ -49,7 +49,7 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 
 |   # | Cenário                                   | Resultado esperado                                                                        | Status   |
 | --: | ----------------------------------------- | ----------------------------------------------------------------------------------------- | -------- |
-|   1 | Cliente novo manda a primeira mensagem    | Contato, lead na primeira etapa e conversa criados uma vez; opt-in de atendimento gravado | Pendente |
+|   1 | Cliente novo manda a primeira mensagem    | Contato, lead na primeira etapa e conversa criados uma vez; opt-in de atendimento gravado | OK 23/09 |
 |   2 | Cliente recebe o menu                     | Botões "Consultar processo" e "Falar com a equipe"; só serviços ativos na lista           | Pendente |
 |   3 | Cliente pede para falar com a equipe      | Conversa fica aguardando atendimento, equipe é notificada uma vez, menu não se repete     | Pendente |
 |   4 | Cliente manda a mesma mensagem duas vezes | Nada é duplicado (recebimento idempotente)                                                | Pendente |
@@ -58,19 +58,19 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 
 |   # | Cenário                                           | Resultado esperado                                                                     | Status   |
 | --: | ------------------------------------------------- | -------------------------------------------------------------------------------------- | -------- |
-|   5 | Cliente pede consulta de processo **sem** vínculo | Recusa educada; nenhuma informação do processo é revelada                              | Pendente |
-|   6 | Equipe aprova o vínculo no painel                 | Aprovação fica na auditoria com quem aprovou                                           | Pendente |
-|   7 | Cliente pede a consulta de novo                   | Consulta entra na fila e o worker executa                                              | Pendente |
-|   8 | Consulta conclui                                  | Resumo chega ao cliente; a primeira consulta **não** apresenta o passado como novidade | Pendente |
-|   9 | Consulta falha (tribunal fora do ar, captcha)     | Mensagem diz que não foi possível consultar e **não** afirma ausência de novidades     | Pendente |
+|   5 | Cliente pede consulta de processo **sem** vínculo | Recusa educada; nenhuma informação do processo é revelada                              | OK 23/09 |
+|   6 | Equipe aprova o vínculo no painel                 | Aprovação fica na auditoria com quem aprovou                                           | OK 23/09 |
+|   7 | Cliente pede a consulta de novo                   | Consulta entra na fila e o worker executa                                              | OK 23/09 |
+|   8 | Consulta conclui                                  | Resumo chega ao cliente; a primeira consulta **não** apresenta o passado como novidade | OK 23/09 |
+|   9 | Consulta falha (tribunal fora do ar, captcha)     | Mensagem diz que não foi possível consultar e **não** afirma ausência de novidades     | OK 23/09 |
 |  9a | Consulta de processo do **eproc** (captcha)       | O PaddleOCR resolve o captcha e a consulta conclui; sem ele, cai no cenário 9          | Pendente |
-|  10 | Vínculo revogado antes do envio                   | Nada é enviado                                                                         | Pendente |
+|  10 | Vínculo revogado antes do envio                   | Nada é enviado                                                                         | OK 23/09 |
 
 ### Intimações do DJEN
 
 |   # | Cenário                                        | Resultado esperado                                               | Status   |
 | --: | ---------------------------------------------- | ---------------------------------------------------------------- | -------- |
-|  11 | Varredura por OAB traz intimação               | Intimação aparece na tela com o inteiro teor                     | Pendente |
+|  11 | Varredura por OAB traz intimação               | Intimação aparece na tela com o inteiro teor                     | OK 23/09 |
 |  12 | Intimação é ligada a um processo do escritório | Vínculo visível na tela do processo                              | Pendente |
 |  13 | Advogado aprova o aviso ao cliente             | Aviso curto é enviado; o resumo só sai quando o cliente responde | Pendente |
 |  14 | Cliente responde pedindo o resumo              | Resumo aprovado chega; nada é enviado sem aprovação              | Pendente |
@@ -79,8 +79,8 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 
 |   # | Cenário                                           | Resultado esperado                                                                   | Status   |
 | --: | ------------------------------------------------- | ------------------------------------------------------------------------------------ | -------- |
-|  15 | Atendente responde pelo painel                    | Cliente recebe; a mensagem sai de "Na fila" para "Enviada" na tela (entrega 019)     | Pendente |
-|  16 | Envio falha                                       | Painel mostra a falha com o código; "tentar de novo" devolve à fila                  | Pendente |
+|  15 | Atendente responde pelo painel                    | Cliente recebe; a mensagem sai de "Na fila" para "Enviada" na tela (entrega 019)     | OK 23/09 |
+|  16 | Envio falha                                       | Painel mostra a falha com o código; "tentar de novo" devolve à fila                  | Achado 1 |
 |  17 | Envio incerto                                     | Não é repetido sozinho; o reenvio exige confirmação e fica na auditoria              | Pendente |
 |  18 | Fora da janela de 24 horas, sem template aprovado | Envio fica bloqueado e aparece no painel; nada sai escondido                         | Pendente |
 |  19 | Cliente manda `SAIR`                              | Pendências canceladas, consentimento revogado; mensagem comum depois **não** reativa | Pendente |
@@ -89,7 +89,7 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 
 |   # | Cenário                             | Resultado esperado                                            | Status   |
 | --: | ----------------------------------- | ------------------------------------------------------------- | -------- |
-|  20 | Cliente agenda pelo WhatsApp        | Horários respeitam expediente e fuso; a reserva é única       | Pendente |
+|  20 | Cliente agenda pelo WhatsApp        | Horários respeitam expediente e fuso; a reserva é única       | OK 23/09 |
 |  21 | Reunião aparece no painel           | Agenda e detalhe do lead mostram o mesmo registro             | Pendente |
 |  22 | Equipe marca ou remarca pelo painel | Cliente recebe a confirmação (entrega 021)                    | Pendente |
 |  23 | Equipe conclui ou cancela a reunião | Histórico e auditoria registram; nada é enviado indevidamente | Pendente |
@@ -102,6 +102,42 @@ Classifique cada falha como **bloqueante, alta, média ou baixa**.
 |  25 | Segundo escritório de teste                      | Não enxerga nenhum dado do primeiro em nenhuma tela                                              | Pendente |
 |  26 | Encerrar um escritório pela tela **Escritórios** | Exige o nome digitado, fica na auditoria e começa a contagem da retenção                         | Pendente |
 |  27 | Reiniciar a aplicação com dados do cenário       | Nada se perde; filas retomam de onde pararam                                                     | Pendente |
+
+## Achados
+
+Numerados para o Status das tabelas acima. Falha classificada conforme a
+seção "Roteiro": bloqueante, alta, média ou baixa.
+
+### Achado 1 — falha de envio sem o código do provedor (alta)
+
+Cenário 16, 23/09/2026. A Meta aceitou a mensagem, devolveu o `wamid` e três
+segundos depois reportou falha pelo webhook de status. A entrega e a mensagem
+do painel ficaram `FAILED` com `failure_code` **nulo**: o atendente via
+"Falha no envio" e nenhuma causa, sem distinguir número inexistente de janela
+vencida, conta bloqueada ou token expirado.
+
+O código vinha da Meta e era lido pelo normalizador
+(`packages/whatsapp/src/meta-cloud.provider.ts`), mas a camada do Jurídico o
+descartava. **Corrigido em 23/09/2026** (entrega 024), com teste de regressão
+nos dois níveis.
+
+### Achado 2 — o formulário de conexão exige o token a cada alteração (alta)
+
+Ao tentar mudar só a versão da Graph, o painel exigiu reenviar **todos** os
+campos, inclusive o token de acesso. Como a Meta mostra o token de usuário do
+sistema uma única vez, quem não o guardou fora não consegue mais alterar nada
+da conexão — inclusive cadastrar o `metaJudicialTemplateName` de que o
+cenário 18 depende. O schema é `accessToken: z.string().min(1)` em
+`apps/juridico-api/src/whatsapp-settings.controller.ts`. **Em aberto.**
+
+### Achado 3 — "Tentar novamente" aparece onde não funciona (média)
+
+Cenário 16. A tela de Conversas oferece "Tentar novamente" em qualquer
+mensagem que falhou, mas o reenvio só aceita resposta digitada por pessoa
+(`kind='PANEL_REPLY'`). Numa resposta automática o clique devolve
+`Failed message is not available for retry.` — recusa correta, em inglês cru,
+num botão que não deveria estar ali. **Em aberto**: decidir entre esconder o
+link ou permitir o reenvio da resposta automática.
 
 ## O que já está coberto por teste automático
 

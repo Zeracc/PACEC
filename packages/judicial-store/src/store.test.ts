@@ -666,6 +666,31 @@ test('WhatsApp SQL: bot replies are recorded in the panel conversation and follo
   );
   expect((await outbound())[0]!.status).toBe('READ');
 
+  // A Meta aceita a mensagem e só depois avisa que não entregou, com o
+  // motivo junto. Sem guardar o código, o painel mostra "Falha no envio" e
+  // nada mais — e número inexistente, janela vencida e conta bloqueada
+  // pedem ações diferentes. Achado da homologação, cenário 16.
+  await messaging.updateDeliveryStatus(
+    org,
+    'legal-instance',
+    menu!.provider!,
+    'FAILED',
+    'META_131026',
+  );
+  expect((await outbound())[0]).toMatchObject({
+    status: 'FAILED',
+    failure: 'META_131026',
+  });
+  const entregue = await db.query<{ status: string; failure: string | null }>(
+    `SELECT status, failure_code AS failure FROM judicial.deliveries
+      WHERE organization_id=$1 AND provider_message_id=$2`,
+    [org, menu!.provider!],
+  );
+  expect(entregue.rows[0]).toEqual({
+    status: 'FAILED',
+    failure: 'META_131026',
+  });
+
   await messaging.accept({
     ...scenario.inbound,
     externalId: randomUUID(),

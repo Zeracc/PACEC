@@ -33,6 +33,7 @@ qualquer área, leia [`guardrails.md`](../../guardrails.md) e o documento da
 | [021](021-juridico-poda-tabelas-contabeis.md)         | Poda das 8 tabelas do Contábil no banco do Jurídico               | Jurídico | Aplicada no banco local; aguarda validação do responsável            |
 | [022](022-juridico-repositorio-proprio.md)            | Separação do Jurídico, etapa 5: repositório próprio com histórico | Jurídico | Gerado e verificado em clone descartável; publicar é decisão sua     |
 | [023](023-juridico-ocr-na-pilha.md)                   | OCR na pilha em container (captcha do eproc)                      | Jurídico | Container subido e verificado; aguarda validação do responsável      |
+| [024](024-juridico-codigo-da-falha.md)                | Código do provedor na falha de envio (achado 1 da homologação)    | Jurídico | Corrigido e testado; falta conferir no painel após reiniciar         |
 
 ## O que foi enviado em 16/09/2026
 

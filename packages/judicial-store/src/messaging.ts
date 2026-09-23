@@ -326,6 +326,10 @@ export class JudicialMessagingStore {
     instanceId: string,
     providerMessageId: string,
     status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED',
+    // Código do provedor (ex.: META_131026). Sem ele o painel mostra
+    // "Falha no envio" e nada mais, e cada causa pede uma ação diferente:
+    // número inexistente, janela de 24 horas, conta bloqueada, token vencido.
+    failureCode?: string,
   ) {
     const ranks = { ACCEPTED: 0, SENT: 1, DELIVERED: 2, READ: 3 } as const;
     return this.transaction(async (db) => {
@@ -350,17 +354,24 @@ export class JudicialMessagingStore {
         ranks[previous as keyof typeof ranks] >= ranks[status]
       )
         return { updated: false };
+      // O código só acompanha a falha: um SENT posterior não apaga o motivo
+      // de uma falha anterior, e sucesso nenhum inventa código.
+      const code = status === 'FAILED' ? (failureCode ?? null) : null;
       await db.query(
-        `UPDATE judicial.deliveries SET status=$2,finished_at=now() WHERE id=$1`,
-        [current.rows[0].id, status],
+        `UPDATE judicial.deliveries
+            SET status=$2,finished_at=now(),
+                failure_code=CASE WHEN $2='FAILED' THEN $3 ELSE failure_code END
+          WHERE id=$1`,
+        [current.rows[0].id, status, code],
       );
       await db.query(
         `UPDATE "Message" SET status=$3::"MessageStatus",
            "deliveredAt"=CASE WHEN $3 IN ('DELIVERED','READ') THEN COALESCE("deliveredAt",now()) ELSE "deliveredAt" END,
            "readAt"=CASE WHEN $3='READ' THEN now() ELSE "readAt" END,
-           "failedAt"=CASE WHEN $3='FAILED' THEN now() ELSE "failedAt" END
+           "failedAt"=CASE WHEN $3='FAILED' THEN now() ELSE "failedAt" END,
+           "failureCode"=CASE WHEN $3='FAILED' THEN $4 ELSE "failureCode" END
          WHERE "organizationId"=$1 AND "providerMessageId"=$2 AND direction='OUTBOUND'`,
-        [organizationId, providerMessageId, status],
+        [organizationId, providerMessageId, status, code],
       );
       return { updated: true };
     });

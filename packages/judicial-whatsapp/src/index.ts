@@ -256,6 +256,9 @@ export async function acceptJudicialMetaEvent(
           config.instanceId,
           event.providerMessageId,
           status,
+          // A Meta manda o motivo junto com a falha e o normalizador já o
+          // extrai; sem passar aqui, o painel mostra a falha sem causa.
+          event.failureCode,
         );
     }
     return false;
