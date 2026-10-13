@@ -1,10 +1,23 @@
+import { readFileSync } from 'node:fs';
+
 import { afterEach, expect, test } from 'bun:test';
+import dotenv from 'dotenv';
 
 import { loadWorkerEnvironment } from './env.js';
 
 const originalEnvironment = { ...process.env };
 afterEach(() => {
   process.env = { ...originalEnvironment };
+});
+
+test('the committed environment example starts the local mock worker', () => {
+  process.env = dotenv.parse(
+    readFileSync(new URL('../../../../.env.example', import.meta.url)),
+  );
+  const environment = loadWorkerEnvironment();
+  expect(environment.WHATSAPP_PROVIDER).toBe('mock');
+  expect(environment.OCR_PROVIDER).toBe('mock');
+  expect(environment.STORAGE_PROVIDER).toBe('local');
 });
 
 test('per-client worker accepts empty unused UAZAPI variables from Compose', () => {

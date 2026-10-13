@@ -108,10 +108,12 @@ try {
     'dev', 'db:up', 'db:down', 'db:migrate', 'db:deploy', 'db:seed', 'db:reset',
     'db:test:reset', 'db:test:deploy', 'test:database', 'test:auth',
     'test:platform', 'test:whatsapp', 'test:whatsapp-safety', 'test:commercial',
-    'test:processes', 'test:conversations', 'test:worker', 'pilot:configure',
+    'test:processes', 'test:conversations', 'test:worker', 'test:config', 'pilot:configure',
     'pilot:rotate-uazapi', 'uazapi:status'
   )
   foreach ($nome in $scriptsContabeis) { $pacote.scripts.Remove($nome) | Out-Null }
+  # O teste do exemplo .env pertence às apps retiradas do repositório jurídico.
+  $pacote.scripts['check'] = $pacote.scripts['check'].Replace(' && bun run test:config', '')
   $pacote.scripts['db:generate'] = 'bun run --filter @pacec/juridico-database generate'
   $pacote.name = 'pacec-juridico'
   ($pacote | ConvertTo-Json -Depth 10) | Set-Content package.json -Encoding utf8NoBOM
