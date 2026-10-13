@@ -65,14 +65,14 @@ alteração.
 
 ### 3. Configuração da integração Meta (operacional, fora do Git)
 
-| Item                                     | Situação                                                                                                                            |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Item                                                  | Situação                                                                                                                            |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Callback do aplicativo `aplicativo jurídico de teste` | `https://<túnel>/webhooks/juridico/meta`, com o túnel apontando para a porta 3101.                                                  |
-| `.env.juridico`                          | `ENCRYPTION_KEY` e `META_WEBHOOK_VERIFY_TOKEN` próprios, recém-gerados; `META_APP_SECRET` do aplicativo jurídico.                   |
-| `.env` contábil                          | `META_APP_SECRET` e `META_WEBHOOK_VERIFY_TOKEN` do aplicativo jurídico removidos.                                                   |
-| `WhatsAppInstance` no banco contábil     | Conexão do número de teste removida. O Contábil não tem mais vínculo com esse aplicativo.                                             |
-| `WhatsAppInstance` no banco jurídico     | Phone Number ID, WABA e token cadastrados em Configurações → Conectar WhatsApp.                                                     |
-| Token de acesso                          | Token de usuário do sistema (Business Settings), sem expiração, com acesso à WABA do número. Token do Graph API Explorer não serve. |
+| `.env.juridico`                                       | `ENCRYPTION_KEY` e `META_WEBHOOK_VERIFY_TOKEN` próprios, recém-gerados; `META_APP_SECRET` do aplicativo jurídico.                   |
+| `.env` contábil                                       | `META_APP_SECRET` e `META_WEBHOOK_VERIFY_TOKEN` do aplicativo jurídico removidos.                                                   |
+| `WhatsAppInstance` no banco contábil                  | Conexão do número de teste removida. O Contábil não tem mais vínculo com esse aplicativo.                                           |
+| `WhatsAppInstance` no banco jurídico                  | Phone Number ID, WABA e token cadastrados em Configurações → Conectar WhatsApp.                                                     |
+| Token de acesso                                       | Token de usuário do sistema (Business Settings), sem expiração, com acesso à WABA do número. Token do Graph API Explorer não serve. |
 
 Backups feitos antes das alterações, em `backups/` (não versionado):
 `pacec-juridico-20260915T180427Z.dump`, `pacec-juridico-20260915T191620Z.dump`,

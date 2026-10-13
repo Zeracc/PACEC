@@ -217,7 +217,7 @@ ENCRYPTION_KEY=<base64-de-exatamente-32-bytes>
 
 UAZAPI_BASE_URL=https://sua-instancia.uazapi.com
 UAZAPI_TOKEN=<SEU_TOKEN>
-UAZAPI_INSTANCE_ID=demo-instance
+UAZAPI_INSTANCE_ID=<SEU_ID_DE_INSTANCIA>
 UAZAPI_WEBHOOK_SECRET=<segredo-url-safe-de-64-caracteres>
 UAZAPI_WEBHOOK_HMAC_SECRET=
 

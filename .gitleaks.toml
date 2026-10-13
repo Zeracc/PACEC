@@ -1,0 +1,34 @@
+# Regras padrão completas. Exceções limitadas a valores sintéticos exatos.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Frases públicas exatas usadas exclusivamente nos testes de autenticação"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(^|/)(packages/(auth|juridico-auth)/src/auth\.test\.ts|apps/api/src/whatsapp/meta-webhook\.controller\.test\.ts)$''']
+regexes = ['''^(synthetic\-secret\-32\-characters\-long\-aaa|synthetic\-secret\-32\-characters\-long\-bbb|synthetic_jwt_secret_with_32_characters)$''']
+
+[[rules.allowlists]]
+description = "Placeholder explícito do exemplo jurídico, sem credencial real"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(^|/)examples/juridico/environment\.example$''']
+regexes = ['''^SUBSTITUA_POR_UM_SEGREDO_ALEATORIO_DE_32_OU_MAIS_CARACTERES$''']
+
+[[rules.allowlists]]
+description = "Placeholder explícito de pagamento mock na documentação"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(^|/)docs/POS_FECHAMENTO\.md$''']
+regexes = ['''^troque-por-um-segredo-com-16-ou-mais-caracteres$''']
+
+[[rules.allowlists]]
+description = "Placeholder e identificador de instância em exemplo histórico; não são tokens de acesso"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(^|/)docs/production\.md$''']
+regexes = ['''^(<?instance-token-da-instancia-[A-Za-z0-9]+>?|UAZAPI_INSTANCE_ID=[A-Za-z0-9]{6})$''']

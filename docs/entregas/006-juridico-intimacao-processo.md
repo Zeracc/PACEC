@@ -15,7 +15,7 @@ PJe/eproc e recebe as intimações do DJEN por OAB. O responsável pediu que o
 sistema cruze as duas coisas e alerte o advogado no próprio painel:
 
 > Nova intimação relacionada ao processo de Maria Silva.
-> Processo: 9000002-42.2026.8.13.9999
+> Processo: <NUMERO_CNJ_AUTORIZADO_PARA_TESTE>
 > Movimento: Publicação de intimação
 > Ação: revisar e decidir se deseja comunicar o cliente.
 

@@ -82,7 +82,7 @@ alterados passam pelo Prettier.
    caminho do template segue sem teste.
 3. **Limpeza do ensaio**: `bun run juridico:ensaio limpar` remove a
    publicação sintética e os alertas dela. O processo
-   `9000002-42.2026.8.13.9999` continua com o advogado responsável definido
+   `<NUMERO_CNJ_AUTORIZADO_PARA_TESTE>` continua com o advogado responsável definido
    no ensaio.
 4. **Reprocessamento no navegador com sessão** e **reenvio com envio real**
    não foram exercitados.

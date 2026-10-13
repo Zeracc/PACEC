@@ -520,6 +520,67 @@ esta ordem operacional.
 
 ## PACEC Jurídico: pilha própria
 
+### Desenvolvimento local jurídico em clone novo
+
+Este roteiro é para um banco local **novo, vazio e descartável**, sem dados de
+clientes. O Contábil continua usando seu próprio banco e `.env`.
+
+1. Instale dependências na raiz com `bun install --frozen-lockfile`.
+2. Copie `examples/juridico/environment.example` para `.env.juridico`
+   (`Copy-Item` no PowerShell ou `cp` no Linux/macOS).
+3. Escolha uma senha local para o banco. Use essa senha nas duas URLs jurídicas,
+   com host `127.0.0.1`, porta `5544`, usuário `juridico` e banco `pacec_juridico`.
+   Codifique caracteres reservados da senha nas URLs. Não reutilize segredos
+   do Contábil.
+4. Configure `JURIDICO_JWT_SECRET` (32+ caracteres), `ENCRYPTION_KEY` (32 bytes
+   em base64), `META_APP_SECRET` e `META_WEBHOOK_VERIFY_TOKEN` (16+ caracteres)
+   com valores aleatórios próprios. Gere um valor por execução:
+
+   ```bash
+   bun -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+   ```
+
+5. Defina `JURIDICO_OFFICE_NAME`, `JURIDICO_ADMIN_EMAIL` e
+   `JURIDICO_ADMIN_PASSWORD`. Para avaliar somente o painel, mantenha
+   `JURIDICO_ENABLE_WHATSAPP=false`, `JURIDICO_ENABLE_TJMG=false`,
+   `JURIDICO_ENABLE_EPROC=false`, `JURIDICO_ENABLE_DJEN=false` e
+   `NODE_ENV=development`.
+
+Confira se o container já existe (`docker ps -a`) e se a porta 5544 está livre.
+Se já houver banco, não o recrie nem execute bootstrap: siga o roteiro de banco
+existente no [runtime jurídico](juridico-runtime.md). Para criar o container
+avulso local pela primeira vez:
+
+```bash
+docker run -d --name pacec-juridico-db -e POSTGRES_USER=juridico -e POSTGRES_PASSWORD=SUA_SENHA_LOCAL -e POSTGRES_DB=pacec_juridico -p 127.0.0.1:5544:5432 -v pacec_juridico_data:/var/lib/postgresql/data postgres:17-alpine
+docker exec pacec-juridico-db pg_isready -U juridico -d pacec_juridico
+```
+
+Substitua `SUA_SENHA_LOCAL` pela senha escolhida, exclusivamente local. Espere
+o banco aceitar conexões. Confirme o alvo `127.0.0.1:5544/pacec_juridico` exibido
+pelos scripts; migrations em banco com dados exigem backup verificado.
+
+```bash
+bun run juridico:db:deploy
+bun run juridico:migrate
+bun run juridico:bootstrap
+bun --env-file=.env.juridico run turbo dev --filter=@pacec/juridico-api --filter=@pacec/juridico-web
+```
+
+Abra <http://localhost:3102> e entre com o administrador configurado.
+O bootstrap é exclusivo para banco vazio e não deve ser repetido.
+Com coletores desativados, o painel pode ser explorado sem consultar tribunais
+ou enviar WhatsApp; consultas reais não são simuladas por esse roteiro.
+O comando acima inicia somente API e painel: o worker recusa iniciar com
+`JURIDICO_ENABLE_TJMG=false`. Para a pilha completa, instale Node.js 24,
+habilite `JURIDICO_ENABLE_TJMG=true` em homologação, instale Chromium
+com `bunx playwright install chromium`, configure OCR quando necessário e
+execute `bun run dev:juridico`, seguindo o runtime jurídico.
+
+Ao terminar: `Ctrl+C` no terminal e `docker stop pacec-juridico-db`.
+Para retomar: `docker start pacec-juridico-db` e o mesmo comando de API/painel.
+Use perfis de navegador distintos para evitar conflito de cookies locais.
+
 O Jurídico **não** usa nenhuma das sequências acima. Ele tem arquivo Compose,
 imagens, entradas e portas próprios, porque banco, domínio, instância WhatsApp
 e segredos são separados (guardrails 3.1). Nunca combine
