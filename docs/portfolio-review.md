@@ -135,3 +135,5 @@ assim como seu histórico Git.
 
 A entrega reúne o README, as capturas, a configuração local e a sanitização
 autorizada. Os resultados finais da reescrita são registrados separadamente.
+
+Veja o [resultado da sanitização e os cuidados com clones antigos](history-sanitization.md).
