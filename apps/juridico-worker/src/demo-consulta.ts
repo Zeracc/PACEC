@@ -8,7 +8,7 @@
 //   node --env-file=../../.env.juridico --import tsx src/demo-consulta.ts <numero-do-processo>
 //
 // Exemplo:
-//   node --env-file=../../.env.juridico --import tsx src/demo-consulta.ts 9000001-57.2026.8.13.9999
+//   node --env-file=../../.env.juridico --import tsx src/demo-consulta.ts <NUMERO_CNJ_AUTORIZADO_PARA_TESTE>
 //
 // Respeita JURIDICO_HEADLESS do .env.juridico (mesma variável do worker
 // real) — deixe JURIDICO_HEADLESS=false pra ver a janela abrindo, é o
@@ -28,7 +28,7 @@ if (!processNumber) {
   console.error(
     'Uso: node --env-file=../../.env.juridico --import tsx src/demo-consulta.ts <numero-do-processo>',
   );
-  console.error('Exemplo: 9000001-57.2026.8.13.9999');
+  console.error('Exemplo: <NUMERO_CNJ_AUTORIZADO_PARA_TESTE>');
   process.exit(1);
 }
 

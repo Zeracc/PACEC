@@ -15,6 +15,13 @@ coverage
 backups/
 *.dump
 *.dump.enc
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.har
 *.tsbuildinfo
 *.log
 __pycache__/
